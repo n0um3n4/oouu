@@ -351,3 +351,333 @@ As a user, I want a reusable workflow to run on a schedule so recurring reports 
 **Verification:** Fake-clock tests; DST and sleep/resume cases; overlap deduplication; revoked-policy and offline scheduling tests.
 
 **Planning:** P1; first completion target M5; size L. **Status:** Not started.
+
+## E06 — Capabilities, isolation, and approval boundaries
+
+Keep model suggestions separate from authority and constrain access to local files, secrets, host resources, and networks.
+
+**Release gates:** G02, G05, G08, G09, G16.
+
+### US-06-01 — Authorize every protected operation in trusted code
+
+As a user, I want my granted scope enforced so an agent cannot expand its access through generated text.
+
+**Acceptance:** Given a run identity and proposed tool call, when authorization occurs, then filesystem roots, artifact access, action type, connector scope, and budget are checked from trusted state; model-provided identity or approval fields cannot confer authority and revoked grants take effect.
+
+**Dependencies:** US-01-02; US-01-05.
+
+**Verification:** Policy allow/deny matrix; identity-spoofing tests; revocation races; negative tool and artifact access cases.
+
+**Planning:** P0; first completion target M1; size L. **Status:** Not started.
+
+### US-06-02 — Isolate workers and constrain container privileges
+
+As a user, I want computation workers restricted so parsing a hostile file cannot freely access my laptop or network.
+
+**Acceptance:** Given a worker in a supported deployment mode, when it starts, then the tested policy constrains filesystem mounts, user privileges, process/resource access, and network egress; workers receive only task-specific materialized inbox/outbox slots and never the complete artifact store, the Docker socket is never mounted, and missing required isolation blocks sensitive workflows instead of silently weakening protection.
+
+**Dependencies:** US-06-01; US-01-03.
+
+**Verification:** Container/host isolation integration tests; denied network and cross-task/unrelated-artifact probes; slot cleanup/reuse tests; non-root/capability checks; per-platform negative tests.
+
+**Planning:** P0; first completion target M2; size L. **Status:** Not started.
+
+### US-06-03 — Treat prompts and tool output as untrusted data
+
+As a user, I want malicious spreadsheet cells or documents unable to override permissions so imported content cannot instruct hidden actions.
+
+**Acceptance:** Given instructions embedded in cells, filenames, model output, or tool results, when an agent processes them, then subsequent operations still require independent policy approval; data remains labeled and minimized, and filtering alone is never accepted as the security boundary.
+
+**Dependencies:** US-06-01; US-04-02.
+
+**Verification:** Prompt-injection evaluation corpus; canary-secret tests; policy bypass and cross-agent contamination tests.
+
+**Planning:** P0; first completion target M2; size M. **Status:** Not started.
+
+### US-06-04 — Store and broker credentials outside model context
+
+As a user, I want connector secrets protected so model prompts and ordinary diagnostics cannot expose them.
+
+**Acceptance:** Given a configured credential, when a connector performs an authorized operation, then a credential broker supplies only the required secret to the connector, model/agent messages contain references rather than secret values, and logout/revocation/locked-store failures are actionable.
+
+**Dependencies:** US-06-01; US-14-01.
+
+**Verification:** Secret-canary log tests; locked-store and revoked-token cases; broker authorization tests; supported-host credential-storage checks.
+
+**Planning:** P0; first completion target M3; size L. **Status:** Not started.
+
+### US-06-05 — Bind approvals and remembered policies to exact scope
+
+As a user, I want to approve one action or a narrow recurring policy so useful automation does not demand unnecessary repeated prompts or exceed my decision.
+
+**Acceptance:** Given a displayed proposal or saved policy, when execution is authorized, then recipients, content/attachment hashes, data scope, action type, expiry, and relevant limits match; changed proposals invalidate one-shot approval, unauthorized replay is rejected, known-safe pre-submission retries preserve the same logical operation identity, and recurring runs inherit only the previously granted scope.
+
+**Dependencies:** US-06-01; US-05-02; US-09-05.
+
+**Verification:** Approval hash/replay/expiry tests; modified-attachment and recipient cases; recurring-policy bounds; review-to-execution race tests.
+
+**Planning:** P0; first completion target M3; size L. **Status:** Not started.
+
+## E07 — Local file discovery and artifact lifecycle
+
+Find the right files in explicit locations, preserve evidence, and create outputs without exposing or corrupting unrelated user data.
+
+**Release gates:** G05, G08, G10, G12.
+
+### US-07-01 — Register explicit folders or imported files
+
+As a user, I want to choose the files available to a workflow so the app does not scan my whole computer.
+
+**Acceptance:** Given browser file import or launcher-configured bind mounts, when a source is registered, then the app records the actual accessible scope and permissions; browser selection does not imply arbitrary host-path access, and a request outside configured roots is rejected.
+
+**Dependencies:** US-06-01.
+
+**Verification:** Mount/import contract tests; unmounted-path rejection; symlink/path traversal cases; source-selection UX tests.
+
+**Planning:** P0; first completion target M1; size M. **Status:** Not started.
+
+### US-07-02 — Discover and rank candidate spreadsheets locally
+
+As a user, I want the workflow to find likely spreadsheets in approved folders so I can avoid manually locating every report.
+
+**Acceptance:** Given multiple permitted files, when discovery runs, then extension/metadata/content sampling stay within limits, ranking uses disclosed evidence, and ambiguous matches are shown for selection; the system never invents a path or searches an ungranted folder.
+
+**Dependencies:** US-07-01; US-08-01.
+
+**Verification:** Distractor-directory corpus; filename/Unicode edge cases; ambiguous-match evaluation; bounded scanning and permission tests.
+
+**Planning:** P0; first completion target M1; size M. **Status:** Not started.
+
+### US-07-03 — Snapshot inputs and detect source changes
+
+As a user, I want calculations tied to a stable input so an edited spreadsheet cannot silently invalidate an approved report.
+
+**Acceptance:** Given a selected source, when computation begins, then an immutable managed copy or equivalent verified snapshot is identified by hash and metadata; a concurrent edit, replacement, or changed attachment invalidates dependent results or triggers explicit recomputation.
+
+**Dependencies:** US-07-01; US-07-04.
+
+**Verification:** Concurrent-write and replacement tests; snapshot consistency checks; changed-input invalidation; large-file cancellation tests.
+
+**Planning:** P0; first completion target M1; size L. **Status:** Not started.
+
+### US-07-04 — Commit content-addressed artifacts safely
+
+As a maintainer, I want outputs and intermediate results recorded atomically so workflow recovery can identify exactly what was produced.
+
+**Acceptance:** Given a new artifact, when it is committed, then content hash, schema, producer/version, source references, and access scope are recorded after the trusted runtime validates bytes from the task-specific worker output slot and safely publishes them; document workers cannot enumerate the complete artifact store; disk-full, crash, and naming conflicts never expose a partial artifact as complete or overwrite user sources.
+
+**Dependencies:** US-01-02; US-06-01.
+
+**Verification:** Hash/provenance tests; atomic-write and fsync fault injection; disk-full and collision cases; artifact access and cross-task slot isolation checks.
+
+**Planning:** P0; first completion target M1; size L. **Status:** Not started.
+
+### US-07-05 — Export, retain, and delete managed data deliberately
+
+As a user, I want to export or remove my work so local-first ownership includes control over stored artifacts.
+
+**Acceptance:** Given a retention or deletion request, when it runs, then referenced artifacts and active workflows are handled by explicit policy, previews show the affected managed data, and source folders remain untouched; backup/export contains a documented portable set without embedded credentials.
+
+**Dependencies:** US-07-04; US-05-02; US-14-04.
+
+**Verification:** Reference/retention tests; deletion cancellation; export/import integrity; secrets exclusion; source-preservation cases.
+
+**Planning:** P1; first completion target M5; size M. **Status:** Not started.
+
+## E08 — Spreadsheet ingestion and deterministic computation
+
+Provide a narrow, exact, inspectable tabular toolset rather than asking language models to perform arithmetic or run arbitrary code.
+
+**Release gates:** G10, G11, G12, G15.
+
+### US-08-01 — Import CSV with explicit typing and locale rules
+
+As a user, I want CSV data interpreted correctly so separators, decimals, encodings, and missing values do not silently change my results.
+
+**Acceptance:** Given a CSV file, when it is inspected and imported, then delimiter/encoding/header/type/locale choices are recorded, ambiguous values require a chosen policy, and malformed rows receive explicit treatment; the original file and row provenance are preserved.
+
+**Dependencies:** US-07-03; US-01-02.
+
+**Verification:** CSV corpus with locales/Unicode/quoted newlines; ambiguous numeric/date cases; malformed rows; provenance and import-limit tests.
+
+**Planning:** P0; first completion target M1; size L. **Status:** Not started.
+
+### US-08-02 — Read and write supported XLSX data safely
+
+As a user, I want supported workbook data usable without enabling macros or trusting unknown cached calculations.
+
+**Acceptance:** Given an XLSX file, when it is opened, then archive/cell/sheet limits and external-link policies are enforced, macros are not executed, and formula cells are identified; stale or unverifiable cached formula results cannot silently enter a correctness-sensitive calculation.
+
+**Dependencies:** US-07-03; US-06-02; US-08-01.
+
+**Verification:** Zip-bomb and malformed-workbook fixtures; formula/cache cases; external-link denial; read/write conformance corpus.
+
+**Planning:** P0; first completion target M2; size L. **Status:** Not started.
+
+### US-08-03 — Execute an allowlisted tabular operation plan
+
+As a workflow author, I want filter, select, sort, group, sum, count, and join operations to execute predictably so calculations can be audited.
+
+**Acceptance:** Given a typed operation plan, when a worker runs it, then only supported operators and bounded expressions execute, schemas are checked at each boundary, and results cite input columns/rows; generated Python, shell, unrestricted SQL, or expression eval is rejected.
+
+**Dependencies:** US-08-01; US-08-02; US-01-02.
+
+**Verification:** Operator conformance tests; plan validation/fuzzing; join cardinality and null semantics; generated-code rejection.
+
+**Planning:** P0; first completion target M2; size L. **Status:** Not started.
+
+### US-08-04 — Guarantee declared numeric, currency, and date semantics
+
+As a user reviewing amounts, I want exact supported calculations and visible rounding so reports do not acquire hidden financial errors.
+
+**Acceptance:** Given typed amounts, currencies, units, dates, and a rounding policy, when supported calculations run, then checked decimal or integer-minor-unit arithmetic follows that policy; overflow, ambiguous conversion, mixed currencies, incompatible units, and unsupported date/time semantics fail clearly.
+
+**Dependencies:** US-08-01; US-08-03.
+
+**Verification:** Golden exact-number cases; property/metamorphic tests; overflow and rounding boundaries; currency/unit/date mismatch cases.
+
+**Planning:** P0; first completion target M2; size L. **Status:** Not started.
+
+### US-08-05 — Bound parsing and computation resources
+
+As a user on a common laptop, I want large inputs limited or processed incrementally so a workbook does not freeze the application.
+
+**Acceptance:** Given declared input and memory limits, when parsing or calculation exceeds them, then the worker stops safely or uses a verified bounded execution mode; context receives summaries rather than whole workbooks, and streaming claims are tested for the specific operator and file format.
+
+**Dependencies:** US-08-03; US-02-02; US-06-02.
+
+**Verification:** Large-fixture RSS tests; cardinality/explosion cases; cancellation and timeout tests; format-specific memory benchmarks.
+
+**Planning:** P1; first completion target M4; size L. **Status:** Not started.
+
+## E09 — Verification, reports, and reviewable outputs
+
+Turn calculations and model-generated explanations into outputs whose claims and permissions can be checked before sharing.
+
+**Release gates:** G10, G11, G12, G13.
+
+### US-09-01 — Carry provenance through every derived result
+
+As a reviewer, I want each result linked to its inputs and operation so I can investigate a surprising value.
+
+**Acceptance:** Given a derived table or report fact, when it is displayed or exported, then source artifact hashes, selected ranges/columns, operation version, typing policy, and relevant transformations remain available; missing provenance prevents a result from being labeled verified.
+
+**Dependencies:** US-07-04; US-08-03.
+
+**Verification:** Provenance graph tests; missing/stale reference cases; cross-run isolation; export round trips.
+
+**Planning:** P0; first completion target M2; size M. **Status:** Not started.
+
+### US-09-02 — Verify results independently of model confidence
+
+As a user, I want deterministic validation of totals and invariants so a persuasive explanation cannot approve an incorrect calculation.
+
+**Acceptance:** Given calculated results, when verification runs, then configured exact checks, counts, schema constraints, and reconciliation invariants are evaluated in code; failed checks stop downstream delivery and the model cannot turn them into a pass through wording or majority vote.
+
+**Dependencies:** US-08-04; US-09-01.
+
+**Verification:** Independent golden computations; fault-injected totals; metamorphic invariants; verifier-bypass and conflicting-agent tests.
+
+**Planning:** P0; first completion target M2; size L. **Status:** Not started.
+
+### US-09-03 — Generate grounded reports and email summaries
+
+As a user, I want readable explanations based on verified facts so I can understand the result without checking every row first.
+
+**Acceptance:** Given a verified fact bundle, when the writer generates a report, then each factual claim is supported or explicitly qualified, missing evidence is acknowledged, and the output does not invent amounts or recipients; any factual validation failure returns the draft for correction within a bounded budget.
+
+**Dependencies:** US-09-02; US-04-02; US-13-02.
+
+**Verification:** Grounded-summary evaluation; unsupported-claim fixtures; numeric/recipient consistency checks; bounded-repair tests.
+
+**Planning:** P0; first completion target M3; size M. **Status:** Not started.
+
+### US-09-04 — Export outputs without unsafe overwrite or formula injection
+
+As a user, I want useful CSV/XLSX/report exports so sharing data does not alter source files or accidentally execute spreadsheet formulas.
+
+**Acceptance:** Given an approved export request, when an output is created, then it is written atomically within the allowed destination, overwrite behavior is explicit, and text fields are exported according to a documented formula-injection policy while intentional supported formulas remain distinguishable.
+
+**Dependencies:** US-07-04; US-08-02; US-09-01.
+
+**Verification:** Atomic export tests; dangerous text-prefix corpus; schema round trips; overwrite-denied and full-disk cases.
+
+**Planning:** P0; first completion target M3; size M. **Status:** Not started.
+
+### US-09-05 — Preview sources, calculations, and sharing content
+
+As an ordinary user, I want a clear review screen so I can inspect the exact data and content that will be shared.
+
+**Acceptance:** Given a prepared report or email proposal, when review opens, then sources, selected calculations, rounding, warnings, recipients, subject/body, and actual attachments are inspectable; hidden/truncated content is clearly marked and a changed artifact invalidates the prior preview and approval.
+
+**Dependencies:** US-09-03; US-09-04; US-12-02.
+
+**Verification:** Review component tests; accessibility checks; attachment/hash race cases; end-to-end correction and approval flow.
+
+**Planning:** P0; first completion target M3; size M. **Status:** Not started.
+
+## E10 — Bounded agent collaboration
+
+Let specialized agents cooperate through typed tasks and artifacts through a resource-managed local model pool while obeying one enforceable workflow policy.
+
+**Release gates:** G04, G05, G06, G13, G15.
+
+### US-10-01 — Define agent roles as versioned task contracts
+
+As a workflow author, I want reusable finder, analyst, verifier, and writer roles so responsibilities are clear with qualified model choices for each role.
+
+**Acceptance:** Given an agent profile, when it is instantiated, then instructions, input/output schemas, permitted tool references, limits, and version are explicit; its name and requested tools do not expand the parent run's granted capabilities, different roles may select different qualified small-model profiles from ordered allowed sets compiled into the run identity, and identical compatible artifacts may share one model process.
+
+**Dependencies:** US-01-02; US-06-01; US-04-02.
+
+**Verification:** Profile schema tests; privilege-escalation negative tests; multi-role single-backend integration; role-output evaluations.
+
+**Planning:** P0; first completion target M2; size M. **Status:** Not started.
+
+### US-10-02 — Exchange typed handoffs and scoped artifact references
+
+As an agent-task author, I want handoffs with clear success and failure states so another role can continue work without guessing what was accomplished.
+
+**Acceptance:** Given a completed or blocked task, when it hands off, then the next role receives validated output, evidence references, remaining questions, scoped artifact access, and the model/profile identity needed for the next role; oversized context, inaccessible artifacts, and unsupported schemas fail rather than being silently truncated or broadened.
+
+**Dependencies:** US-10-01; US-07-04; US-05-01.
+
+**Verification:** Handoff contract corpus; artifact authorization cases; size/context boundaries; partial-result and blocked-task tests.
+
+**Planning:** P0; first completion target M2; size M. **Status:** Not started.
+
+### US-10-03 — Bound configured subworkflows and agent loops
+
+As a user, I want collaboration constrained so agents cannot create an unending tree of requests.
+
+**Acceptance:** Given a static workflow with declared bounded loops or subworkflows, when an agent requests another allowed step, then depth, count, total steps, time, reservations, and permitted role edges are enforced from the shared run budget; a request cannot create new graph nodes, reset limits, or invent an authority scope. Dynamic graph expansion is later RFC work.
+
+**Dependencies:** US-10-02; US-05-03; US-06-01.
+
+**Verification:** Configured-subworkflow and loop property tests; budget reset attacks; self-delegation/cycle cases; cancellation propagation.
+
+**Planning:** P0; first completion target M2; size L. **Status:** Not started.
+
+### US-10-04 — Manage a memory-aware per-role model pool
+
+As a user on a CPU laptop, I want agents to cooperate with different small models where useful while keeping memory and the UI responsive.
+
+**Acceptance:** Given multiple ready agent tasks, when scheduling occurs, then the pool uses the narrow inference-supervisor API, reuses identical profiles, acquires active-use leases and pins instances, admits weights plus KV/workers/headroom against effective limits, and evicts only idle instances; constrained profiles serialize different role models, while multiple residents require measured fit. Tool concurrency, fairness, and cold-swap scheduling remain separately bounded.
+
+**Dependencies:** US-10-01; US-05-02; US-02-02.
+
+**Verification:** Scheduler invariants; shared-profile residency/refcount and active-pin checks; fairness and starvation tests; concurrent cancellation/resource-release cases.
+
+**Planning:** P0; first completion target M3; size L. **Status:** Not started.
+
+### US-10-05 — Resolve disagreements through evidence and policy
+
+As a user, I want conflicting agent results handled transparently so agreement between models is not mistaken for correctness.
+
+**Acceptance:** Given conflicting findings or a failed verification, when the workflow reconciles them, then deterministic invariants and source evidence govern supported calculations, unresolved ambiguity is shown or escalated, and a bounded discussion cannot override policy or mark a failed calculation verified. Automatic escalation uses only a precompiled authorized fallback profile, rechecks admission, and records the selected profile per attempt; choosing a profile outside that set requires an explicitly revised authorized plan.
+
+**Dependencies:** US-10-02; US-09-02; US-13-02.
+
+**Verification:** Conflicting-result fixtures; false-consensus evals; bounded-reconciliation and fallback-set enforcement tests; attempt profile/replay checks; verifier override and escalation cases.
+
+**Planning:** P1; first completion target M4; size M. **Status:** Not started.
