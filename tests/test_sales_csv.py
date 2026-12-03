@@ -1,0 +1,85 @@
+"""Exercise the fixed CSV policy and its synthetic demo entry point."""
+
+from hashlib import sha256
+import json
+from pathlib import Path
+import runpy
+import shutil
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+import unittest
+
+from tools.sales_csv import CONTRACT_ID, MAX_SOURCE_BYTES, summarize_sales
+from tools.spec_harness import SpecError
+
+
+ROOT = Path(__file__).resolve().parents[1]
+HEADER = b"order_id,currency,amount\n"
+
+
+class SalesCsvTests(unittest.TestCase):
+    def test_exact_total_and_provenance_for_quoted_rows(self) -> None:
+        source = HEADER + b'"first","MXN","0.10"\r\nsecond,MXN,-0.01\r\n'
+        summary = summarize_sales(source)
+        self.assertEqual(summary.total, "0.09")
+        self.assertEqual(summary.source_lines, (2, 3))
+        self.assertEqual(summary.source_sha256, sha256(source).hexdigest())
+
+    def test_rejects_malformed_or_ambiguous_input(self) -> None:
+        cases = (
+            (b"", "requires the header"),
+            (b"order_id,amount,currency\n", "requires the header"),
+            (HEADER, "at least one data row"),
+            (HEADER + b"\xff", "must use UTF-8"),
+            (HEADER + b"a,MXN\n", "line 2 requires exactly three fields"),
+            (HEADER + b'a,MXN,"0.01\n', "malformed sales CSV"),
+            (HEADER + b"'not an ID',MXN,1\n", "invalid order ID"),
+            (HEADER + b"a,MXN,1\na,MXN,2\n", "line 3 repeats an order ID"),
+            (HEADER + b"a,USD,1\n", "requires currency MXN"),
+            (HEADER + b"a,MXN,\n", "canonical decimal string"),
+            (HEADER + b'a,MXN,"1,23"\n', "canonical decimal string"),
+            (HEADER + b"a,MXN,1.234\n", "explicit rounding policy"),
+            (b"x" * (MAX_SOURCE_BYTES + 1), "exceeds the 1 MiB"),
+        )
+        for source, expected in cases:
+            with self.subTest(expected=expected), self.assertRaisesRegex(SpecError, expected):
+                summarize_sales(source)
+
+    def test_loading_demo_does_not_process_data(self) -> None:
+        module = runpy.run_path(str(ROOT / "scripts" / "demo.py"))
+        self.assertTrue(callable(module["main"]))
+
+    def test_demo_reports_same_input_digest_and_does_not_change_source(self) -> None:
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            for name in ("examples/sales.fixture.csv", "scripts/demo.py",
+                         "tools/sales_csv.py", "tools/spec_harness.py", "tools/__init__.py"):
+                target = root / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(ROOT / name, target)
+            (root / "quality").mkdir()
+            source = root / "examples" / "sales.fixture.csv"
+            before = source.read_bytes()
+            result = subprocess.run(
+                [sys.executable, str(root / "scripts" / "demo.py")],
+                cwd=root, capture_output=True, text=True, check=True,
+            )
+            report = json.loads(result.stdout)
+            stored = (root / "quality" / "demo-result.json").read_text(encoding="utf-8")
+            self.assertEqual(report, json.loads(stored))
+            self.assertEqual(source.read_bytes(), before)
+            self.assertEqual(report["source_sha256"], sha256(before).hexdigest())
+            self.assertEqual(report["source_lines"], [2, 3, 4, 5])
+            self.assertEqual(report["csv_contract"], CONTRACT_ID)
+            self.assertEqual(report["total"], "10.00")
+            self.assertEqual(report["inference"], "not_run")
+            self.assertEqual(report["email"], "not_sent")
+            source.write_bytes(HEADER + b"changed,MXN,1.00\n")
+            failed = subprocess.run(
+                [sys.executable, str(root / "scripts" / "demo.py")],
+                cwd=root, capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(failed.returncode, 1)
+            self.assertIn("fixture total changed unexpectedly", failed.stderr)
+            self.assertEqual((root / "quality" / "demo-result.json").read_text(), stored)
