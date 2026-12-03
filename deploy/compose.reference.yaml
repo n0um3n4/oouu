@@ -1,0 +1,79 @@
+# ARCHITECTURE TEMPLATE ONLY. No release images or product commands exist yet.
+# Required variables deliberately block accidental startup. The consumer
+# launcher must provide reviewed image DIGESTS, paths, resource budgets and tokens.
+# This template has not been Docker-runtime tested and is not a runnable product.
+name: local-agent-workflows
+
+services:
+  app:
+    image: ${CORE_IMAGE:?Implementation required; provide a reviewed image digest}
+    user: "10001:10001"
+    read_only: true
+    init: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    ports: ["127.0.0.1:8787:8787"]
+    networks: [private_backend]
+    mem_limit: ${APP_MEMORY_LIMIT:?Run hardware admission first}
+    pids_limit: 128
+    tmpfs: ["/tmp:size=64m,mode=1777"]
+    volumes:
+      - state:/state
+      - artifacts:/artifacts
+      - worker_inbox:/worker/inbox
+      - worker_outbox:/worker/outbox
+      - worker_ipc:/worker/ipc
+    # Product code must validate sessions/CSRF/Origin/Host and internal tokens.
+    # A trusted setup step must initialize volume ownership before non-root use.
+
+  inference:
+    image: ${INFERENCE_IMAGE:?Provide a pinned Rust-supervisor and llama.cpp image}
+    user: "10002:10002"
+    read_only: true
+    init: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [private_backend]
+    mem_limit: ${INFERENCE_MEMORY_LIMIT:?Use the selected model-pool budget}
+    pids_limit: 256
+    tmpfs: ["/tmp:size=64m,mode=1777"]
+    volumes:
+      - type: bind
+        source: ${MODEL_DIRECTORY:?Choose and verify a local model directory}
+        target: /models
+        read_only: true
+    # No published inference port; authenticated profile-ID lifecycle API.
+    # CPU baseline. GPU/host bridges are separate qualified deployment profiles.
+
+  data_worker:
+    image: ${WORKER_IMAGE:?Provide a reviewed deterministic-worker image digest}
+    user: "10003:10003"
+    read_only: true
+    init: true
+    network_mode: none
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: ${WORKER_MEMORY_LIMIT:?Use the admitted worker budget}
+    pids_limit: 64
+    tmpfs: ["/tmp:size=64m,mode=1777"]
+    volumes:
+      - worker_inbox:/inbox:ro
+      - worker_outbox:/outbox
+      - worker_ipc:/ipc
+    # Planned authenticated local IPC via the private Unix-socket volume.
+    # One current job per slot. Reap/revoke/clean before reuse. No global store.
+
+networks:
+  private_backend:
+    internal: true
+
+volumes:
+  state:
+  artifacts:
+  worker_inbox:
+  worker_outbox:
+  worker_ipc:
+
+# Deliberately absent: Docker socket, privileged mode, broad host home mounts,
+# plaintext credentials, :latest images, a real external-email connector, and a
+# general networked downloader. Their bounded roles require separate review.
