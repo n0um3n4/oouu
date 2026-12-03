@@ -1011,3 +1011,209 @@ As a laptop user, I want the application to behave sensibly while idle or suspen
 **Verification:** Sleep/resume host tests; idle unload/reload benchmarks; lease expiry races; deferred-send and user-policy checks.
 
 **Planning:** P1; first completion target M4; size L. **Status:** Not started.
+
+## E16 — Automated assurance, coverage, and supply chain
+
+Build measurable confidence through deterministic tests, fault injection, fuzzing, code coverage, and reviewed dependencies.
+
+**Release gates:** G05, G06, G07, G10, G14, G16.
+
+### US-16-01 — Create fast deterministic test lanes
+
+As a contributor, I want fast offline tests so routine changes receive feedback without downloading models or contacting email providers.
+
+**Acceptance:** Given a clean development environment, when unit and contract lanes run, then deterministic fixtures and fake model/connector adapters exercise normal and failure paths with reproducible results; tests never use private data or send real email, and a fake-backend pass is labeled distinct from model evaluation.
+
+**Dependencies:** US-01-04; US-01-02.
+
+**Verification:** Rust/Python/TypeScript unit and contract suites; test-isolation checks; off-device-egress-denied CI with required local IPC permitted; fixture provenance checks.
+
+**Planning:** P0; first completion target M0; size M. **Status:** Not started.
+
+### US-16-02 — Add property-based, fuzz, and concurrency checks
+
+As a maintainer, I want difficult boundary behavior explored systematically so malformed inputs and scheduling races are not limited to handpicked examples.
+
+**Acceptance:** Given parsers, workflow graphs, numeric plans, path policies, and state transitions, when fuzz/property/concurrency tests run, then invariants are checked under bounded inputs and reproducible failures are minimized into regressions; resource limits prevent the test runner itself from becoming unbounded.
+
+**Dependencies:** US-16-01; US-05-01; US-08-03.
+
+**Verification:** Schema/parser fuzzers; arithmetic metamorphic properties; state-machine sequences; selected concurrency model tests.
+
+**Planning:** P0; first completion target M2; size L. **Status:** Not started.
+
+### US-16-03 — Inject process, storage, and connector failures
+
+As a release owner, I want recovery proven under faults so successful happy-path demos cannot mask duplicate effects or lost state.
+
+**Acceptance:** Given each critical commit/submission boundary, when the process is terminated, storage fills, a lease expires, or a connection loses acknowledgement, then the expected durable state and retry policy hold; supported host sleep/restart paths are also exercised with actual deployment artifacts.
+
+**Dependencies:** US-05-02; US-11-05; US-17-01.
+
+**Verification:** Crash-at-boundary harness; disk-full/corruption scenarios; duplicated events; mail unknown-outcome and sleep/resume tests.
+
+**Planning:** P0; first completion target M5; size L. **Status:** Not started.
+
+### US-16-04 — Measure coverage and enforce meaningful quality gates
+
+As a maintainer, I want component-level coverage and mutation reports so untested policy logic cannot hide behind aggregate percentages.
+
+**Acceptance:** Given first-party code, when quality reports are generated, then Rust core targets 95% line and 90% measurable branch coverage, Python 95%/90%, and UI 90%/85%; critical enumerated scenarios all pass, exclusions are reviewed, and changed-core mutation targets 80% after calibration rather than fabricated precision.
+
+**Dependencies:** US-16-01; US-01-05.
+
+**Verification:** Coverage parser/gate tests; deliberate missing-branch checks; mutation calibration; exclusion audit; unsupported-tool status checks.
+
+**Planning:** P0; first completion target M1 measurement; M5 enforcement; size M. **Status:** Not started.
+
+### US-16-05 — Review dependencies and publish build provenance
+
+As a user, I want verifiable application components so local processing does not require blind trust in mutable downloads.
+
+**Acceptance:** Given a release candidate, when artifacts are built, then dependency versions and image digests are pinned, a bill of materials and license inventory are generated, relevant vulnerabilities are triaged, signatures/provenance are checked where supported, and downloaded model repositories do not run arbitrary setup code.
+
+**Dependencies:** US-03-01; US-17-01; US-01-04.
+
+**Verification:** Lockfile/image-digest validation; SBOM/license checks; tampered-artifact tests; reproducibility/provenance review; dependency-advisory triage.
+
+**Planning:** P1; first completion target M5; size L. **Status:** Not started.
+
+## E17 — Docker distribution, upgrades, and supported host modes
+
+Ship a clearly scoped consumer package that works through a local browser while exposing Docker prerequisites and host-specific limitations honestly.
+
+**Release gates:** G02, G03, G08, G16, G17.
+
+### US-17-01 — Ship a pinned Compose stack and guided launcher
+
+As an ordinary user, I want a supported startup package so I can run the local UI and workers without installing language toolchains.
+
+**Acceptance:** Given a supported host with approved Docker prerequisites, when the launcher starts the pinned stack, then only intended loopback ports are exposed, runtime dependencies are included, managed volumes and explicit source mounts are used, and no Docker socket or broad host-root mount is granted; setup explains missing prerequisites instead of hiding them.
+
+**Dependencies:** US-01-04; US-06-02; US-04-01.
+
+**Verification:** Compose configuration validation; actual Windows/macOS/Linux startup tests; exposed-port scan; no-socket/root-mount assertions; prerequisite errors.
+
+**Planning:** P0; first completion target M3; size L. **Status:** Not started.
+
+### US-17-02 — Provide explicit verified application updates
+
+As a user, I want updates that preserve my work so improvements do not replace trusted artifacts or permissions silently.
+
+**Acceptance:** Given an available release, when the user approves an update, then image/artifact identities and compatibility are checked, downloads are bounded and verified, interruption leaves a recoverable state, and existing model selections and permissions are not broadened; rollback follows the supported data-version policy.
+
+**Dependencies:** US-17-01; US-16-05; US-17-03.
+
+**Verification:** Interrupted/tampered update tests; offline update failure; config/model preservation; rollback and incompatible-schema cases.
+
+**Planning:** P1; first completion target M5; size L. **Status:** Not started.
+
+### US-17-03 — Version and migrate local state safely
+
+As a user, I want my workflows and reports preserved across upgrades so application maintenance does not destroy local history.
+
+**Acceptance:** Given an older supported database/artifact format, when migration runs, then compatibility is checked, a consistent recovery point is created, progress is atomic or resumable, and failures do not falsely label the new schema ready; irreversible migrations explain the recovery path and never auto-send pending mail.
+
+**Dependencies:** US-05-02; US-07-04; US-01-02.
+
+**Verification:** Forward/failed migration matrix; interrupted startup; restored-backup compatibility; pending/unknown outbox preservation.
+
+**Planning:** P1; first completion target M4; size L. **Status:** Not started.
+
+### US-17-04 — Certify each advertised host and inference mode
+
+As a prospective user, I want a truthful compatibility matrix so I know whether my laptop and chosen backend are supported.
+
+**Acceptance:** Given a release candidate, when a host/backend mode is advertised, then actual install/start, filesystem sharing, permission isolation, CPU inference, optional acceleration, browser behavior, restart, and recovery tests pass on that mode; Windows x86-64, macOS ARM64, and Linux x86-64 are evaluated independently and untested modes remain experimental.
+
+**Dependencies:** US-17-01; US-04-04; US-06-02; US-12-04.
+
+**Verification:** Real host/backend release matrix; architecture-specific image tests; mount/path/case behavior; platform evidence audit.
+
+**Planning:** P1; first completion target M5; size L. **Status:** Not started.
+
+### US-17-05 — Stop, uninstall, and clean managed storage safely
+
+As a user, I want to remove the app without losing unrelated documents so trying local automation is reversible.
+
+**Acceptance:** Given a stop/uninstall/cleanup request, when it runs, then the UI or launcher distinguishes containers, images, models, managed state, and user-selected source folders; destructive managed-data deletion requires an explicit choice, active/unknown effects remain documented, and source documents are never removed by blanket cleanup.
+
+**Dependencies:** US-17-01; US-07-05; US-11-05.
+
+**Verification:** Uninstall and restart tests per host; source-preservation assertions; selected-volume cleanup; backup-before-delete and unknown-send cases.
+
+**Planning:** P1; first completion target M5; size M. **Status:** Not started.
+
+## E18 — User pilot, release evidence, and maintenance
+
+Validate usefulness with ordinary users, make limitations explicit, and establish a sustainable path for fixing real failures.
+
+**Release gates:** G12, G13, G14, G17, G18.
+
+### US-18-01 — Observe first-run and workflow usability with non-developers
+
+As a product owner, I want ordinary users to try setup and a realistic workflow so the product is not optimized only for its developers.
+
+**Acceptance:** Given an invited pilot participant and an appropriate synthetic task, when they complete onboarding, model choice, file selection, graph/template configuration, review, draft/local-test-sink handling, and recovery, then obstacles and completion outcomes are recorded without collecting their private files by default; unresolved critical usability failures block broader consumer release.
+
+**Dependencies:** US-12-03; US-17-01; US-09-05.
+
+**Verification:** Observed task protocol; accessibility-inclusive sessions; completion/error log; consented feedback and prioritized fixes.
+
+**Planning:** P0; first completion target M3; size M. **Status:** Not started.
+
+### US-18-02 — Run a bounded real-task operational pilot
+
+As a user, I want a small supervised pilot to establish whether the tool helps my actual work before trusting recurring automation.
+
+**Acceptance:** Given consented users and approved real tasks on certified configurations, when the pilot runs, then allowed folders/recipients and workload limits are narrow, observed failures and corrections are tracked, and external sending can be disabled immediately; synthetic demonstrations are not reported as production adoption.
+
+**Dependencies:** US-11-05; US-13-05; US-17-04; US-18-01.
+
+**Verification:** Pilot operating checklist; task success/correction records; disable/recovery drills; privacy-preserving feedback review.
+
+**Planning:** P1; first completion target M6; size L. **Status:** Not started.
+
+### US-18-03 — Turn real failures into focused regressions
+
+As a maintainer, I want a repeatable triage process so fixes address observed problems without collecting unnecessary private information.
+
+**Acceptance:** Given a user report, when it is investigated, then diagnosis uses opt-in sanitized evidence or a synthetic reproduction, the failure is classified, a focused regression is added, and affected supported profiles are retested; confidential source material is not copied into the repository or public issue by default.
+
+**Dependencies:** US-14-03; US-16-01; US-13-01.
+
+**Verification:** Triage drills; diagnostic redaction checks; regression linkage review; issue-template privacy checks.
+
+**Planning:** P1; first completion target M6; size M. **Status:** Not started.
+
+### US-18-04 — Publish an honest v1 evidence report
+
+As a user or reviewer, I want measured results and limits so I can decide whether the framework suits my laptop and workflow.
+
+**Acceptance:** Given the release evidence register, when v1 is proposed, then it reports tested host/model profiles, sample sizes, supported operations, coverage scopes, performance conditions, known failures, pilot usage, and unrun checks; no statement implies universal spreadsheet compatibility, guaranteed email delivery, or achieved targets without evidence.
+
+**Dependencies:** US-18-02; US-18-03; US-16-04; US-17-04.
+
+**Verification:** Release evidence completeness; link/result verification; independent review of claims; signed-off go/no-go decision.
+
+**Planning:** P1; first completion target M6; size M. **Status:** Not started.
+
+### US-18-05 — Establish compatibility and maintenance policy
+
+As a long-term user, I want predictable support for workflows and models so an update does not abruptly strand my local automation.
+
+**Acceptance:** Given a maintained release, when a schema, model profile, connector, platform, or dependency is deprecated, then affected users receive explicit guidance, compatibility/migration paths and security limits are stated, and automatic updates do not bypass consent or silently activate untested profiles; future features require reviewed RFCs.
+
+**Dependencies:** US-18-04; US-17-02; US-17-03.
+
+**Verification:** Compatibility policy review; deprecation UI tests; migration exercises; catalog/profile withdrawal and offline-user cases.
+
+**Planning:** P1; first completion target M6; size S. **Status:** Not started.
+
+## Deliberately deferred feature candidates
+
+These are not hidden v1 commitments and have no implementation stories until a corresponding RFC is accepted: unrestricted generated-code execution; dynamic runtime graph expansion; arbitrary remote-agent delegation; a public plugin marketplace; full Excel-compatible formula evaluation; multi-user/multi-tenant remote hosting; automatic financial transactions; cloud-model fallback; and multi-device synchronization. Useful later candidates include additional email/provider connectors, more local inference backends, richer visual authoring, optional semantic file search, and a narrowly sandboxed spreadsheet recalculation profile. Each must state its new authority, hardware, compatibility, test, and maintenance costs.
+
+## Backlog maintenance rules
+
+A story is complete only when its acceptance evidence exists. Mark partial implementation explicitly; do not mark a story complete because its type or README exists. Changes to model/template/quantization profiles can invalidate evaluation evidence even when application code is unchanged. Cross-platform certification is independent of container-image compilation. Split stories when their verification scope becomes too large, preserve stable identifiers, and update [the acceptance matrix](ACCEPTANCE_MATRIX.md) and [roadmap](ROADMAP.md) when release scope changes.
