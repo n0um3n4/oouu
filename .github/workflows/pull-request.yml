@@ -1,0 +1,48 @@
+name: Pull request
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize, edited, ready_for_review]
+
+permissions:
+  contents: read
+
+jobs:
+  policy:
+    name: pr-policy
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: python3 .github/policy/pr_policy.py "$GITHUB_EVENT_PATH"
+
+  tests:
+    name: tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+      - name: Install pinned coverage tooling
+        run: |
+          python3 -m venv "$RUNNER_TEMP/policy-venv"
+          "$RUNNER_TEMP/policy-venv/bin/python" -m pip install coverage==7.18.0
+      - name: Run unit and end-to-end tests and enforce coverage
+        working-directory: .github/policy
+        run: |
+          python="$RUNNER_TEMP/policy-venv/bin/python"
+          "$python" -m coverage run --rcfile=coverage.ini --branch --include='*/pr_policy.py' -m unittest discover -s . -p 'test_*.py' -v
+          "$python" -m coverage report --rcfile=coverage.ini
+          "$python" -m coverage json --rcfile=coverage.ini -o "$RUNNER_TEMP/policy-coverage.json"
+          "$python" -c '
+          import json
+          import sys
+
+          totals = json.load(open(sys.argv[1], encoding="utf-8"))["totals"]
+          for covered, total in (("covered_lines", "num_statements"), ("covered_branches", "num_branches")):
+              if not totals[total] or totals[covered] * 100 < totals[total] * 90:
+                  sys.exit(f"Coverage gate failed: {totals[covered]} of {totals[total]} for {covered}")
+          ' "$RUNNER_TEMP/policy-coverage.json"
