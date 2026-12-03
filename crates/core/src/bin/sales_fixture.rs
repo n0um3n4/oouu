@@ -1,0 +1,129 @@
+//! Drive the bundled deterministic workflow using the trusted Python fixture tool.
+
+use std::error::Error;
+use std::io::{self, Write};
+use std::path::{Path, absolute};
+use std::process::{Command, Stdio};
+
+use oouu_core::fixture::compile_json;
+use oouu_core::tool_run::{RunState, ToolCall, ToolPlan};
+
+const WORKFLOW: &[u8] =
+    include_bytes!("../../../../examples/spreadsheet_report_deterministic.json");
+const SALES: &[u8] = include_bytes!("../../../../examples/sales.fixture.csv");
+const TOOLS: &[&str] = &[
+    "files.select_fixture",
+    "tables.summarize_fixture",
+    "reports.preview_fixture",
+];
+
+enum Progress {
+    AwaitSource,
+    Selected(&'static [u8]),
+    Summarized(Vec<u8>),
+    Preview(Vec<u8>),
+}
+
+impl Progress {
+    fn dispatch(self, call: &ToolCall<'_>, python: &Path) -> Result<Self, Box<dyn Error>> {
+        match (self, call.tool) {
+            (Self::AwaitSource, "files.select_fixture")
+                if call.inputs.len() == 1
+                    && call.inputs.get("name").and_then(serde_json::Value::as_str)
+                        == Some("sales.fixture.csv") =>
+            {
+                Ok(Self::Selected(SALES))
+            }
+            (Self::Selected(snapshot), "tables.summarize_fixture") if call.inputs.is_empty() => {
+                invoke_python(python, snapshot).map(Self::Summarized)
+            }
+            (Self::Summarized(report), "reports.preview_fixture") if call.inputs.is_empty() => {
+                Ok(Self::Preview(report))
+            }
+            _ => Err(format!("unexpected fixture operation at {}", call.step.as_str()).into()),
+        }
+    }
+}
+
+fn invoke_python(python: &Path, snapshot: &[u8]) -> Result<Vec<u8>, Box<dyn Error>> {
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/demo.py");
+    let mut child = Command::new(python)
+        .args(["-I", "-B"])
+        .arg(script)
+        .arg("--stdin")
+        .env_clear()
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()?;
+    let written = child
+        .stdin
+        .take()
+        .expect("stdin was piped")
+        .write_all(snapshot);
+    let output = child.wait_with_output()?;
+    written?;
+    if !output.status.success() {
+        return Err(format!("sales fixture tool exited with {}", output.status).into());
+    }
+    let preview: serde_json::Value = serde_json::from_slice(&output.stdout)?;
+    if preview["draft"]["state"] != "DRAFT" || preview["email"] != "not_sent" {
+        return Err("sales fixture tool returned an invalid draft state".into());
+    }
+    Ok(output.stdout)
+}
+
+fn main() -> Result<(), Box<dyn Error>> {
+    let mut arguments = std::env::args_os().skip(1);
+    let python = arguments
+        .next()
+        .ok_or("usage: sales_fixture <python-path>")?;
+    if arguments.next().is_some() || Path::new(&python).file_name() == Some(python.as_os_str()) {
+        return Err("usage: sales_fixture <python-path>".into());
+    }
+    let python = absolute(python)?;
+    let fixture = compile_json(WORKFLOW).map_err(|error| format!("invalid fixture: {error:?}"))?;
+    let plan = ToolPlan::admit(&fixture, TOOLS)
+        .map_err(|error| format!("fixture admission failed: {error:?}"))?;
+    let mut state = plan.start();
+    let mut progress = Progress::AwaitSource;
+    while let RunState::Ready(ready) = state {
+        progress = match progress.dispatch(ready.call(), &python) {
+            Ok(next) => next,
+            Err(error) => {
+                let failure = ready.record_failure();
+                return Err(format!("{failure:?}: {error}").into());
+            }
+        };
+        state = ready.record_success();
+    }
+    let (RunState::Succeeded, Progress::Preview(report)) = (state, progress) else {
+        return Err("fixture did not finish with a preview".into());
+    };
+    io::stdout().lock().write_all(&report)?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use oouu_core::workflow::StepId;
+    use serde_json::Value;
+
+    #[test]
+    fn refuses_unexpected_selection_arguments_without_opening_a_worker() {
+        let step = StepId::new("select").unwrap();
+        let inputs = [("other".to_owned(), Value::from("sales.fixture.csv"))]
+            .into_iter()
+            .collect();
+        let call = ToolCall {
+            step: &step,
+            tool: "files.select_fixture",
+            inputs: &inputs,
+        };
+        assert!(
+            Progress::AwaitSource
+                .dispatch(&call, Path::new("/unused"))
+                .is_err()
+        );
+    }
+}

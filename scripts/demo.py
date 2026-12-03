@@ -8,15 +8,15 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from tools.sales_csv import CONTRACT_ID, CURRENCY  # noqa: E402
+from tools.sales_csv import CONTRACT_ID, CURRENCY, MAX_SOURCE_BYTES  # noqa: E402
 from tools.sales_preview import VerifiedSalesReport, draft_sales_email  # noqa: E402
 from tools.sales_source import SOURCE_NAME, read_sales_fixture  # noqa: E402
 
 
-def main() -> None:
-    report = VerifiedSalesReport.from_snapshot(read_sales_fixture(ROOT / "examples"))
+def build_preview(data: bytes) -> dict[str, object]:
+    report = VerifiedSalesReport.from_snapshot(data)
     summary = report.summary
-    result = {
+    return {
         "source": f"included synthetic {SOURCE_NAME}",
         "source_sha256": summary.source_sha256,
         "source_lines": summary.source_lines,
@@ -29,8 +29,20 @@ def main() -> None:
         "inference": "not_run", "email": "not_sent",
         "scope": "deterministic specification example only",
     }
-    (ROOT / "quality" / "demo-result.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
-    print(json.dumps(result, indent=2))
+
+
+def main() -> None:
+    args = sys.argv[1:]
+    if args == ["--stdin"]:
+        data = sys.stdin.buffer.read(MAX_SOURCE_BYTES + 1)
+    elif not args:
+        data = read_sales_fixture(ROOT / "examples")
+    else:
+        raise SystemExit("usage: demo.py [--stdin]")
+    serialized = json.dumps(build_preview(data), indent=2)
+    if not args:
+        (ROOT / "quality" / "demo-result.json").write_text(serialized + "\n", encoding="utf-8")
+    print(serialized)
 
 
 if __name__ == "__main__":

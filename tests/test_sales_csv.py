@@ -104,6 +104,17 @@ class SalesCsvTests(unittest.TestCase):
             self.assertEqual(report["inference"], "not_run")
             self.assertEqual(report["email"], "not_sent")
             source.write_bytes(HEADER + b"changed,MXN,1.00\n")
+            command = [sys.executable, str(root / "scripts" / "demo.py")]
+            piped = subprocess.run(
+                [*command, "--stdin"], cwd=root, input=before, capture_output=True, check=True,
+            )
+            self.assertEqual(json.loads(piped.stdout), report)
+            self.assertEqual((root / "quality" / "demo-result.json").read_text(encoding="utf-8"), stored)
+            invalid = subprocess.run(
+                [*command, "--unexpected"], cwd=root, capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(invalid.returncode, 1)
+            self.assertIn("usage: demo.py", invalid.stderr)
             failed = subprocess.run(
                 [sys.executable, str(root / "scripts" / "demo.py")],
                 cwd=root, capture_output=True, text=True, check=False,

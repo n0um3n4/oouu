@@ -3,12 +3,12 @@ SHELL := /bin/sh
 PYTHON ?= $(if $(wildcard .venv/bin/python),.venv/bin/python,python3)
 
 .PHONY: help bootstrap test test-spec validate docs-check lint check demo coverage package clean \
-        runtime-check rust-check worker-check ui-check benchmark docker-check
+        runtime-check rust-check rust-demo worker-check ui-check benchmark docker-check
 
 help: ## Show implemented blueprint commands and future-runtime boundaries.
-	@printf '%s\n' 'Implemented: bootstrap test validate docs-check lint check demo coverage package clean' \
-	  'Future implementation gates: runtime-check rust-check worker-check ui-check benchmark docker-check' \
-	  'This repository is a blueprint and specification harness; no product runtime exists yet.'
+	@printf '%s\n' 'Implemented: bootstrap test validate docs-check lint check demo rust-check rust-demo coverage package clean' \
+	  'Future implementation gates: runtime-check worker-check ui-check benchmark docker-check' \
+	  'The Rust fixture driver runs the bundled sales demo. Product runtime gates remain separate.'
 
 bootstrap: ## Install pinned blueprint validation dependencies into .venv (network required).
 	python3 -m venv .venv
@@ -31,6 +31,9 @@ check: lint test validate ## Verify this delivered blueprint only.
 
 demo: ## Compute exact totals from included synthetic CSV; no model or email.
 	"$(PYTHON)" scripts/demo.py
+
+rust-demo: ## Run the deterministic sales fixture through the Rust driver.
+	cargo run --quiet --locked -p oouu-core --bin sales_fixture -- "$$(command -v "$(PYTHON)")"
 
 coverage: ## Measure spec-harness lines/branches, separate from future framework coverage.
 	"$(PYTHON)" -m coverage erase
