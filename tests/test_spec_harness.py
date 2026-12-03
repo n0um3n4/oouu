@@ -626,3 +626,213 @@ class ResidencyTests(unittest.TestCase):
         for item in self.value["agents"].values():
             item["context_mib"] = 0
         self.assertEqual(residency_peaks(self.value), (1792, 3584, 1536))
+
+
+class ExactArithmeticTests(unittest.TestCase):
+    def test_decimal_examples_and_cancellation_are_exact(self):
+        cases = [
+            (["0.10", "0.20"], "0.30"),
+            (["1.25", "-0.25"], "1.00"),
+            (["-1.01", "-2.02"], "-3.03"),
+            (["1", "0.1", "-0.10"], "1.00"),
+            (["-0", "-0.00"], "0.00"),
+            ([], "0.00"),
+        ]
+        for values, expected in cases:
+            with self.subTest(values=values):
+                self.assertEqual(sum_amounts(values), expected)
+
+    def test_scale_zero_and_six_preserve_declared_precision(self):
+        self.assertEqual(sum_amounts(["2", "-5"], scale=0), "-3")
+        self.assertEqual(sum_amounts([], scale=0), "0")
+        self.assertEqual(sum_amounts(["0.000001", "-0.000002"], scale=6), "-0.000001")
+        self.assertEqual(sum_amounts(["2"], scale=6), "2.000000")
+
+    def test_randomized_sums_agree_with_independent_decimal_oracle(self):
+        rng = random.Random(10921)
+        with localcontext() as ctx:
+            ctx.prec = 80
+            for scale in range(7):
+                for trial in range(35):
+                    values = [format(Decimal(rng.randint(-1_000_000, 1_000_000)).scaleb(-scale), "f")
+                              for _ in range(rng.randint(0, 24))]
+                    expected = format(sum((Decimal(value) for value in values), Decimal(0)), f".{scale}f")
+                    with self.subTest(scale=scale, trial=trial):
+                        self.assertEqual(sum_amounts(values, scale=scale), expected)
+                        self.assertEqual(sum_amounts(list(reversed(values)), scale=scale), expected)
+
+    def test_signed_64_bit_input_boundaries_are_inclusive(self):
+        self.assertEqual(sum_amounts(["92233720368547758.07"]), "92233720368547758.07")
+        self.assertEqual(sum_amounts(["-92233720368547758.08"]), "-92233720368547758.08")
+        self.assertEqual(sum_amounts(["9223372036854775807"], scale=0), "9223372036854775807")
+        self.assertEqual(sum_amounts(["-9223372036854775808"], scale=0), "-9223372036854775808")
+
+    def test_inputs_beyond_signed_64_bit_minor_units_are_rejected(self):
+        for value in ["92233720368547758.08", "-92233720368547758.09"]:
+            with self.subTest(value=value), self.assertRaises(SpecError):
+                sum_amounts([value])
+
+    def test_final_total_overflow_is_rejected(self):
+        for values in [["92233720368547758.07", "0.01"], ["-92233720368547758.08", "-0.01"]]:
+            with self.subTest(values=values), self.assertRaises(SpecError):
+                sum_amounts(values)
+
+    def test_balancing_inputs_do_not_lose_precision_or_depend_on_order(self):
+        values = ["92233720368547758.07", "0.01", "-0.01"]
+        self.assertEqual(sum_amounts(values), "92233720368547758.07")
+        self.assertEqual(sum_amounts(list(reversed(values))), "92233720368547758.07")
+        self.assertEqual(sum_amounts(["92233720368547758.07", "-92233720368547758.08"]), "-0.01")
+
+    def test_excess_fraction_is_not_silently_rounded(self):
+        for value in ["1.001", "1.005", "1.000", "-0.001"]:
+            with self.subTest(value=value), self.assertRaisesRegex(SpecError, "rounding"):
+                sum_amounts([value])
+        with self.assertRaises(SpecError):
+            sum_amounts(["1.0"], scale=0)
+
+    def test_rejects_locale_ambiguity_exponents_and_noncanonical_numbers(self):
+        invalid = ["", " ", "1,00", "1,000.00", "1.000,00", " 1.00", "1.00 ", "+1.00",
+                   "01.00", "00", ".50", "1.", "1e2", "NaN", "Infinity", "-Infinity",
+                   "−1.00", "١.٠٠", "1_000", "1.00\n", "1\x00", "-", "9" * 65]
+        for value in invalid:
+            with self.subTest(value=value), self.assertRaises(SpecError):
+                sum_amounts([value])
+
+    def test_float_boolean_and_other_nonstring_amounts_are_rejected(self):
+        for value in [0.1, float("nan"), float("inf"), 1, True, None, [], {}, Decimal("1.00")]:
+            with self.subTest(value=repr(value)), self.assertRaises(SpecError):
+                sum_amounts([value])
+
+    def test_amount_collection_must_be_an_array(self):
+        for value in [None, "1.00", ("1.00",), {"amount": "1.00"}, 1]:
+            with self.subTest(value=value), self.assertRaises(SpecError):
+                sum_amounts(value)
+
+    def test_scale_is_a_bounded_integer(self):
+        for scale in [None, True, False, -1, 7, 1.0, "2", []]:
+            with self.subTest(scale=scale), self.assertRaises(SpecError):
+                sum_amounts(["1"], scale=scale)
+
+    def test_reference_row_limit_is_inclusive_and_bounded(self):
+        self.assertEqual(sum_amounts(["0"] * 100000), "0.00")
+        with self.assertRaises(SpecError):
+            sum_amounts(["0"] * 100001)
+
+    def test_input_list_is_not_modified(self):
+        values = ["2.10", "-0.05"]
+        before = list(values)
+        sum_amounts(values)
+        self.assertEqual(values, before)
+
+
+class MailStateTests(unittest.TestCase):
+    ALLOWED = [
+        ("DRAFT", "authorize", "APPROVED"),
+        ("DRAFT", "cancel", "CANCELLED"),
+        ("APPROVED", "start_submission", "SENDING"),
+        ("APPROVED", "cancel", "CANCELLED"),
+        ("SENDING", "server_accepts", "ACCEPTED"),
+        ("SENDING", "proven_pre_submission_failure", "APPROVED"),
+        ("SENDING", "definitive_rejection", "FAILED"),
+        ("SENDING", "outcome_uncertain", "UNKNOWN"),
+        ("UNKNOWN", "operator_confirms_accepted", "ACCEPTED"),
+        ("UNKNOWN", "operator_requests_new_draft", "DRAFT"),
+    ]
+
+    def test_all_specified_transitions(self):
+        for state, event, expected in self.ALLOWED:
+            with self.subTest(state=state, event=event):
+                self.assertEqual(mail_transition(state, event), expected)
+
+    def test_every_other_known_state_event_pair_is_rejected(self):
+        states = {"DRAFT", "APPROVED", "SENDING", "ACCEPTED", "FAILED", "CANCELLED", "UNKNOWN"}
+        events = {event for _, event, _ in self.ALLOWED}
+        allowed_pairs = {(state, event) for state, event, _ in self.ALLOWED}
+        for state in sorted(states):
+            for event in sorted(events):
+                if (state, event) not in allowed_pairs:
+                    with self.subTest(state=state, event=event), self.assertRaises(SpecError):
+                        mail_transition(state, event)
+
+    def test_unknown_cannot_automatically_retry_or_claim_success(self):
+        for event in ["retry", "start_submission", "authorize", "server_accepts", "proven_pre_submission_failure", "cancel"]:
+            with self.subTest(event=event), self.assertRaises(SpecError):
+                mail_transition("UNKNOWN", event)
+
+    def test_proved_presubmission_failure_preserves_approved_operation_state(self):
+        state = mail_transition("DRAFT", "authorize")
+        state = mail_transition(state, "start_submission")
+        state = mail_transition(state, "proven_pre_submission_failure")
+        self.assertEqual(state, "APPROVED")
+        state = mail_transition(state, "start_submission")
+        self.assertEqual(mail_transition(state, "server_accepts"), "ACCEPTED")
+
+    def test_operator_requested_new_draft_still_needs_authorization(self):
+        state = mail_transition("UNKNOWN", "operator_requests_new_draft")
+        self.assertEqual(state, "DRAFT")
+        with self.assertRaises(SpecError):
+            mail_transition(state, "start_submission")
+
+    def test_malformed_or_unhashable_inputs_are_contract_errors(self):
+        for state, event in [([], "authorize"), ("DRAFT", {}), (None, "authorize"),
+                             ("DRAFT", None), ("made-up", "authorize"), ("DRAFT", "made-up")]:
+            with self.subTest(state=state, event=event), self.assertRaises(SpecError):
+                mail_transition(state, event)
+
+    def test_server_acceptance_is_not_delivery(self):
+        self.assertEqual(mail_transition("SENDING", "server_accepts"), "ACCEPTED")
+        with self.assertRaises(SpecError):
+            mail_transition("ACCEPTED", "delivered")
+
+
+class CanonicalDigestTests(unittest.TestCase):
+    def test_known_encoding_vector_and_utf8(self):
+        value = {"z": [2, 1], "a": "México"}
+        expected_payload = '{"a":"México","z":[2,1]}'.encode("utf-8")
+        self.assertEqual(canonical_digest(value), sha256(expected_payload).hexdigest())
+        self.assertEqual(len(canonical_digest(value)), 64)
+
+    def test_nested_object_order_is_stable(self):
+        first = {"recipients": ["a@example.invalid"], "body": {"text": "hello", "language": "en"}}
+        second = {"body": {"language": "en", "text": "hello"}, "recipients": ["a@example.invalid"]}
+        self.assertEqual(canonical_digest(first), canonical_digest(second))
+
+    def test_operation_fields_and_list_order_change_digest(self):
+        original = {"operation": "send-1", "to": ["a@example.invalid", "b@example.invalid"],
+                    "body": "approved", "attachments": [{"sha256": "a" * 64}]}
+        changes = [
+            ("operation", "send-2"),
+            ("to", ["b@example.invalid", "a@example.invalid"]),
+            ("body", "changed"),
+            ("attachments", [{"sha256": "b" * 64}]),
+        ]
+        for key, changed in changes:
+            altered = deepcopy(original)
+            altered[key] = changed
+            with self.subTest(key=key):
+                self.assertNotEqual(canonical_digest(original), canonical_digest(altered))
+
+    def test_json_scalar_types_have_distinct_digests(self):
+        values = [None, False, True, 0, 1, "1", [], {}]
+        self.assertEqual(len({canonical_digest(value) for value in values}), len(values))
+
+    def test_nonfinite_numbers_are_rejected_at_every_nesting_level(self):
+        for number in [float("nan"), float("inf"), float("-inf")]:
+            for value in [number, [number], {"nested": {"amount": number}}]:
+                with self.subTest(value=repr(value)), self.assertRaises(ValueError):
+                    canonical_digest(value)
+
+    def test_non_json_objects_are_rejected(self):
+        for value in [object(), {1, 2}, b"bytes", Decimal("0.1")]:
+            with self.subTest(value=repr(value)), self.assertRaises(TypeError):
+                canonical_digest(value)
+
+    def test_digest_does_not_modify_input(self):
+        value = {"b": [3, {"c": 2, "a": 1}], "a": True}
+        before = deepcopy(value)
+        canonical_digest(value)
+        self.assertEqual(value, before)
+
+
+if __name__ == "__main__":
+    unittest.main()
