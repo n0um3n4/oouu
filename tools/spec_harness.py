@@ -156,6 +156,10 @@ def validate_model_manifest(value: Any, *, production: bool = False) -> None:
     fixture = manifest.get("fixture_only")
     if not isinstance(fixture, bool):
         raise SpecError("fixture_only must be boolean")
+    qualification = manifest.get("qualification")
+    allowed_qualifications = ("fixture_only",) if fixture else ("candidate", "qualified")
+    if qualification not in allowed_qualifications:
+        raise SpecError("qualification does not match the fixture flag")
     if production and fixture:
         raise SpecError("synthetic manifests cannot be installed")
     if not isinstance(manifest.get("license_id"), str) or not manifest["license_id"].strip():
@@ -171,7 +175,7 @@ def validate_model_manifest(value: Any, *, production: bool = False) -> None:
     if not isinstance(digest, str) or not _HASH.fullmatch(digest):
         raise SpecError("artifact sha256 required")
     _integer(artifact.get("size_bytes"), "artifact.size_bytes", 1)
-    if production and manifest.get("qualification") != "qualified":
+    if production and qualification != "qualified":
         raise SpecError("production admission requires task qualification")
     # This is metadata validation only: it does not fetch bytes, authenticate a
     # publisher, confirm a license, or reproduce qualification evidence.

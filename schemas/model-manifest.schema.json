@@ -1,0 +1,90 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Synthetic model manifest contract",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "id",
+    "fixture_only",
+    "revision",
+    "license_id",
+    "qualification",
+    "artifact"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_-]{0,63}(?![\\s\\S])"
+    },
+    "fixture_only": {
+      "type": "boolean"
+    },
+    "revision": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}(?![\\s\\S])"
+    },
+    "license_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    },
+    "source_note": {
+      "type": "string"
+    },
+    "artifact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "filename",
+        "size_bytes",
+        "sha256"
+      ],
+      "properties": {
+        "filename": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*\\.gguf(?![\\s\\S])"
+        },
+        "size_bytes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}(?![\\s\\S])"
+        }
+      }
+    },
+    "qualification": {}
+  },
+  "$id": "urn:oouu:model-manifest:fixture:v1",
+  "oneOf": [
+    {
+      "properties": {
+        "fixture_only": {
+          "const": true
+        },
+        "qualification": {
+          "const": "fixture_only"
+        }
+      }
+    },
+    {
+      "properties": {
+        "fixture_only": {
+          "const": false
+        },
+        "qualification": {
+          "enum": [
+            "candidate",
+            "qualified"
+          ]
+        }
+      }
+    }
+  ]
+}

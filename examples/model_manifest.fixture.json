@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "id": "synthetic-model-fixture",
+  "fixture_only": true,
+  "revision": "1111111111111111111111111111111111111111",
+  "license_id": "TEST-FIXTURE-NOT-A-MODEL",
+  "qualification": "fixture_only",
+  "artifact": {
+    "filename": "synthetic.gguf",
+    "size_bytes": 123,
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "source_note": "Synthetic schema test. No weights exist or are included. This must never be installed or recommended."
+}

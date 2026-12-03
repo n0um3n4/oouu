@@ -71,6 +71,7 @@ scripts/demo.py
 scripts/package_blueprint.py
 scripts/run_tests.py
 scripts/validate_blueprint.py
+tests/test_model_fixture_contracts.py
 tests/test_package_blueprint.py
 tests/test_run_tests.py
 tests/test_spec_harness.py

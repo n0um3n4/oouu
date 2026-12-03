@@ -1,0 +1,60 @@
+{
+  "schema_version": 1,
+  "source_kind": "hypothetical_fixture",
+  "available_budget_mib": 6144,
+  "application_mib": 512,
+  "worker_mib": 512,
+  "reserve_mib": 512,
+  "models": {
+    "planner": {
+      "fixed_mib": 3584
+    },
+    "extractor": {
+      "fixed_mib": 1792
+    },
+    "writer": {
+      "fixed_mib": 1536
+    }
+  },
+  "agents": {
+    "planner": {
+      "model": "planner",
+      "context_mib": 512
+    },
+    "mapper": {
+      "model": "extractor",
+      "context_mib": 256
+    },
+    "writer": {
+      "model": "writer",
+      "context_mib": 256
+    }
+  },
+  "waves": [
+    {
+      "resident_models": [
+        "extractor"
+      ],
+      "active_agents": [
+        "mapper"
+      ]
+    },
+    {
+      "resident_models": [
+        "planner"
+      ],
+      "active_agents": [
+        "planner"
+      ]
+    },
+    {
+      "resident_models": [
+        "writer"
+      ],
+      "active_agents": [
+        "writer"
+      ]
+    }
+  ],
+  "notes": "All memory figures are hypothetical fixture inputs, NOT measured models or recommended RAM. Budget already excludes unrelated host/VM commitments. Serial waves test admitting distinct specialists. Transitional overlap must be separately reserved."
+}
