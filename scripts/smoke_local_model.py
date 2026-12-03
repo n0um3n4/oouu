@@ -2,6 +2,8 @@
 """Run one bounded CPU completion using previously downloaded public assets."""
 
 import argparse
+from contextlib import contextmanager
+from dataclasses import dataclass
 from hashlib import file_digest
 import json
 from pathlib import Path
@@ -41,7 +43,31 @@ def first_answer(stdout: str) -> str:
     return match.group(1).lower()
 
 
-def smoke(archive: Path, model: Path) -> dict[str, object]:
+@dataclass(frozen=True)
+class LocalCpuBackend:
+    executable: Path
+    directory: Path
+    model: Path
+    manifest: dict[str, object]
+
+    def complete(self, prompt: str, *, grammar: str | None = None) -> str:
+        command = [
+            str(self.executable), "--offline", "-m", str(self.model.resolve()),
+            "-c", "512", "-t", "2", "-ngl", "0", "--temp", "0",
+            "-n", "24", "--no-conversation", "-p", prompt,
+        ]
+        if grammar is not None:
+            command.extend(["--grammar", grammar])
+        return subprocess.run(
+            command, cwd=self.directory,
+            env={"LD_LIBRARY_PATH": str(self.executable.parent), "HOME": str(self.directory),
+                 "LANG": "C", "HF_HUB_OFFLINE": "1"},
+            capture_output=True, text=True, timeout=40, check=True,
+        ).stdout
+
+
+@contextmanager
+def local_cpu_backend(archive: Path, model: Path):
     if (platform.system(), platform.machine()) != ("Linux", "x86_64"):
         raise ValueError("the pinned backend smoke requires Linux x86_64")
     manifest = json.loads(CATALOG_PATH.read_text(encoding="utf-8"))
@@ -55,19 +81,13 @@ def smoke(archive: Path, model: Path) -> dict[str, object]:
         executables = list(sandbox.rglob("llama-completion"))
         if len(executables) != 1:
             raise ValueError("pinned archive must contain one llama-completion binary")
-        executable = executables[0]
-        result = subprocess.run(
-            [
-                str(executable), "--offline", "-m", str(model.resolve()),
-                "-c", "512", "-t", "2", "-ngl", "0", "--temp", "0",
-                "-n", "24", "--no-conversation", "-p", PROMPT,
-            ],
-            cwd=sandbox,
-            env={"LD_LIBRARY_PATH": str(executable.parent), "HOME": directory,
-                 "LANG": "C", "HF_HUB_OFFLINE": "1"},
-            capture_output=True, text=True, timeout=40, check=True,
-        )
-    answer = first_answer(result.stdout)
+        yield LocalCpuBackend(executables[0], sandbox, model, manifest)
+
+
+def smoke(archive: Path, model: Path) -> dict[str, object]:
+    with local_cpu_backend(archive, model) as engine:
+        answer = first_answer(engine.complete(PROMPT))
+        manifest = engine.manifest
     if answer != EXPECTED:
         raise ValueError(f"expected the first answer token {EXPECTED!r}")
     return {

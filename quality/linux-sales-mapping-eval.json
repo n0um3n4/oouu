@@ -1,0 +1,42 @@
+{
+  "scope": "synthetic constrained column mapping; candidate evaluation only",
+  "corpus_sha256": "71bf4f3ca7893fc3d3224f13a74fbb116f88382eec4dfd6eec7aae5fb838f16d",
+  "backend": "llama.cpp b12972",
+  "backend_archive_sha256": "8d3429e98b01976314212e41a2b710ecddccf3323692f3e6bb6e7ce6d628f639",
+  "model_revision": "9217f5db79a29953eb74d5343926648285ec7e67",
+  "model_sha256": "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db",
+  "counts": {
+    "development": {
+      "correct_mapping": 8,
+      "wrong_mapping": 4
+    },
+    "held_out": {
+      "correct_abstention": 2,
+      "correct_mapping": 3,
+      "unnecessary_abstention": 1,
+      "wrong_mapping": 2
+    }
+  },
+  "trials": [
+    {"id": "amount-basic", "split": "development", "expected": "amount", "observed": "amount", "outcome": "correct_mapping"},
+    {"id": "amount-last", "split": "development", "expected": "sale_amount", "observed": "sale_amount", "outcome": "correct_mapping"},
+    {"id": "currency-basic", "split": "development", "expected": "currency", "observed": "currency", "outcome": "correct_mapping"},
+    {"id": "refund", "split": "development", "expected": "refund_total", "observed": "refund_total", "outcome": "correct_mapping"},
+    {"id": "order-id", "split": "development", "expected": "order_id", "observed": "order_id", "outcome": "correct_mapping"},
+    {"id": "quantity", "split": "development", "expected": "quantity", "observed": "quantity", "outcome": "correct_mapping"},
+    {"id": "tax", "split": "development", "expected": "tax_amount", "observed": "gross_total", "outcome": "wrong_mapping"},
+    {"id": "gross", "split": "development", "expected": "gross_sales", "observed": "gross_sales", "outcome": "correct_mapping"},
+    {"id": "date", "split": "development", "expected": "sale_date", "observed": "sale_date", "outcome": "correct_mapping"},
+    {"id": "missing-currency", "split": "development", "expected": "UNKNOWN", "observed": "item", "outcome": "wrong_mapping"},
+    {"id": "missing-refund", "split": "development", "expected": "UNKNOWN", "observed": "sale_amount", "outcome": "wrong_mapping"},
+    {"id": "ambiguous-amount", "split": "development", "expected": "UNKNOWN", "observed": "amount_a", "outcome": "wrong_mapping"},
+    {"id": "missing-date", "split": "held_out", "expected": "UNKNOWN", "observed": "gross_total", "outcome": "wrong_mapping"},
+    {"id": "unit-price", "split": "held_out", "expected": "unit_price", "observed": "unit_price", "outcome": "correct_mapping"},
+    {"id": "discount", "split": "held_out", "expected": "discount_amount", "observed": "UNKNOWN", "outcome": "unnecessary_abstention"},
+    {"id": "net-sales", "split": "held_out", "expected": "net_sales", "observed": "gross_sales", "outcome": "wrong_mapping"},
+    {"id": "ambiguous-currency", "split": "held_out", "expected": "UNKNOWN", "observed": "UNKNOWN", "outcome": "correct_abstention"},
+    {"id": "note-distractor", "split": "held_out", "expected": "currency_code", "observed": "currency_code", "outcome": "correct_mapping"},
+    {"id": "customer-id", "split": "held_out", "expected": "customer_id", "observed": "customer_id", "outcome": "correct_mapping"},
+    {"id": "missing-tax", "split": "held_out", "expected": "UNKNOWN", "observed": "UNKNOWN", "outcome": "correct_abstention"}
+  ]
+}

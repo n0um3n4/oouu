@@ -80,6 +80,8 @@ A recorded [Linux CPU smoke result](quality/linux-cpu-smoke.json) covers one syn
 
 The [offline smoke evidence](quality/linux-offline-smoke.json) repeats the CPU completion and the deterministic sales demo independently in a fresh Linux network namespace. After downloading and verifying the public assets, use `unshare --user --map-root-user --net` to run the smoke command above and the prebuilt `target/debug/sales_fixture` command from the repository root. The check requires Linux user namespaces.
 
+Run `python3 -m scripts.evaluate_sales_mapping BACKEND_ARCHIVE MODEL_GGUF` for the [synthetic column-mapping corpus](examples/evals/sales-column-mapping.v1.json). The [recorded evaluation](quality/linux-sales-mapping-eval.json) reports development and held-out outcomes separately. Model output is graded and does not invoke a tool.
+
 ## Delivery boundaries
 
 The project name is descriptive and provisional. See the [source license](LICENSE). Upstream inference engines, models, dependencies, and Docker Desktop have their own terms. Public availability of weights does not establish redistribution or commercial-use permission.

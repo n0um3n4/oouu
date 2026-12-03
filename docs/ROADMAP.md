@@ -78,6 +78,8 @@ Evaluation, security, and testing begin at M0. Their later milestones mean compl
 
 The deterministic Rust sales demo runs the synthetic CSV-to-draft workflow and records results, tool attempts, and recovery outcomes. The [Linux CPU smoke result](../quality/linux-cpu-smoke.json) establishes that the pinned evaluation candidate can generate a synthetic completion. The M1 exit still requires a model in the workflow, task-level evaluation, and observed offline execution of the integrated workflow. Separate [offline smoke checks](../quality/linux-offline-smoke.json) passed in a Linux network namespace with only loopback. The production worker, UI, and Compose stack remain open release gates.
 
+The [first constrained sales-mapping evaluation](../quality/linux-sales-mapping-eval.json) scored 13 of 20, including 5 of 8 held-out cases. The candidate remains unqualified. The deterministic fixture workflow is still the verified calculation path.
+
 ## 5. Workstream sequencing
 
 ### Build a complete thin workflow first

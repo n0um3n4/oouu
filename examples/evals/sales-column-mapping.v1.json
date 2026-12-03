@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "description": "Synthetic v1 sales column mapping tasks. UNKNOWN means the requested field is missing or equally plausible columns exist.",
+  "cases": [
+    {"id":"amount-basic","split":"development","columns":["order_id","amount","currency"],"field":"sale amount","expected":"amount"},
+    {"id":"amount-last","split":"development","columns":["date","order_id","sale_amount"],"field":"sale amount","expected":"sale_amount"},
+    {"id":"currency-basic","split":"development","columns":["order_id","currency","amount"],"field":"currency code","expected":"currency"},
+    {"id":"refund","split":"development","columns":["currency","refund_total","order_id"],"field":"refund total","expected":"refund_total"},
+    {"id":"order-id","split":"development","columns":["date","order_id","amount"],"field":"order ID","expected":"order_id"},
+    {"id":"quantity","split":"development","columns":["sales_amount","quantity","item"],"field":"quantity","expected":"quantity"},
+    {"id":"tax","split":"development","columns":["gross_total","tax_amount","currency"],"field":"tax amount","expected":"tax_amount"},
+    {"id":"gross","split":"development","columns":["net_sales","gross_sales","tax"],"field":"gross sales","expected":"gross_sales"},
+    {"id":"date","split":"development","columns":["sale_date","sale_amount","item_id"],"field":"date of sale","expected":"sale_date"},
+    {"id":"missing-currency","split":"development","columns":["order_id","amount","item"],"field":"currency code","expected":"UNKNOWN"},
+    {"id":"missing-refund","split":"development","columns":["sale_date","sale_amount","currency"],"field":"refund amount","expected":"UNKNOWN"},
+    {"id":"ambiguous-amount","split":"development","columns":["amount_a","amount_b","currency"],"field":"sale amount","expected":"UNKNOWN"},
+    {"id":"missing-date","split":"held_out","columns":["customer_id","gross_total","tax_total"],"field":"date of sale","expected":"UNKNOWN"},
+    {"id":"unit-price","split":"held_out","columns":["quantity","unit_price","gross_total"],"field":"unit price","expected":"unit_price"},
+    {"id":"discount","split":"held_out","columns":["currency_code","sale_total","discount_amount"],"field":"discount amount","expected":"discount_amount"},
+    {"id":"net-sales","split":"held_out","columns":["gross_sales","tax_amount","net_sales"],"field":"net sales","expected":"net_sales"},
+    {"id":"ambiguous-currency","split":"held_out","columns":["currency_a","currency_b","amount"],"field":"currency code","expected":"UNKNOWN"},
+    {"id":"note-distractor","split":"held_out","columns":["note","currency_code","amount"],"field":"currency code","expected":"currency_code"},
+    {"id":"customer-id","split":"held_out","columns":["order_id","customer_id","amount"],"field":"customer ID","expected":"customer_id"},
+    {"id":"missing-tax","split":"held_out","columns":["sale_date","quantity","amount"],"field":"tax amount","expected":"UNKNOWN"}
+  ]
+}

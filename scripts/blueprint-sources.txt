@@ -73,6 +73,7 @@ docs/rfcs/RFC-005.md
 docs/rfcs/RFC-006.md
 docs/rfcs/RFC-007.md
 docs/rfcs/RFC-008.md
+examples/evals/sales-column-mapping.v1.json
 examples/model_manifest.fixture.json
 examples/model_residency.fixture.json
 examples/sales-previous.fixture.csv
@@ -90,6 +91,7 @@ quality/future-target-checks.json
 quality/gates.json
 quality/linux-cpu-smoke.json
 quality/linux-offline-smoke.json
+quality/linux-sales-mapping-eval.json
 quality/test-results.json
 requirements-dev.txt
 rust-toolchain.toml
@@ -99,10 +101,12 @@ schemas/workflow.schema.json
 scripts/blueprint-sources.txt
 scripts/check_coverage.py
 scripts/demo.py
+scripts/evaluate_sales_mapping.py
 scripts/package_blueprint.py
 scripts/run_tests.py
 scripts/smoke_local_model.py
 scripts/validate_blueprint.py
+tests/test_evaluate_sales_mapping.py
 tests/test_model_fixture_contracts.py
 tests/test_package_blueprint.py
 tests/test_run_tests.py
