@@ -3,7 +3,11 @@
 use std::error::Error;
 use std::io::{self, Write};
 use std::path::{Path, absolute};
-use std::process::{Command, Stdio};
+use std::process::Command;
+use std::time::{Duration, Instant};
+
+#[path = "sales_fixture/worker.rs"]
+mod worker;
 
 use oouu_core::fixture::compile_json;
 use oouu_core::tool_run::{RunState, ToolCall, ToolPlan};
@@ -25,7 +29,12 @@ enum Progress {
 }
 
 impl Progress {
-    fn dispatch(self, call: &ToolCall<'_>, python: &Path) -> Result<Self, Box<dyn Error>> {
+    fn dispatch(
+        self,
+        call: &ToolCall<'_>,
+        python: &Path,
+        deadline: Instant,
+    ) -> Result<Self, Box<dyn Error>> {
         match (self, call.tool) {
             (Self::AwaitSource, "files.select_fixture")
                 if call.inputs.len() == 1
@@ -35,7 +44,7 @@ impl Progress {
                 Ok(Self::Selected(SALES))
             }
             (Self::Selected(snapshot), "tables.summarize_fixture") if call.inputs.is_empty() => {
-                invoke_python(python, snapshot).map(Self::Summarized)
+                invoke_python(python, snapshot, deadline).map(Self::Summarized)
             }
             (Self::Summarized(report), "reports.preview_fixture") if call.inputs.is_empty() => {
                 Ok(Self::Preview(report))
@@ -45,31 +54,24 @@ impl Progress {
     }
 }
 
-fn invoke_python(python: &Path, snapshot: &[u8]) -> Result<Vec<u8>, Box<dyn Error>> {
+fn invoke_python(
+    python: &Path,
+    snapshot: &[u8],
+    deadline: Instant,
+) -> Result<Vec<u8>, Box<dyn Error>> {
     let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/demo.py");
-    let mut child = Command::new(python)
+    let mut command = Command::new(python);
+    command
         .args(["-I", "-B"])
         .arg(script)
         .arg("--stdin")
-        .env_clear()
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()?;
-    let written = child
-        .stdin
-        .take()
-        .expect("stdin was piped")
-        .write_all(snapshot);
-    let output = child.wait_with_output()?;
-    written?;
-    if !output.status.success() {
-        return Err(format!("sales fixture tool exited with {}", output.status).into());
-    }
-    let preview: serde_json::Value = serde_json::from_slice(&output.stdout)?;
+        .env_clear();
+    let output = worker::capture(command, snapshot, deadline)?;
+    let preview: serde_json::Value = serde_json::from_slice(&output)?;
     if preview["draft"]["state"] != "DRAFT" || preview["email"] != "not_sent" {
         return Err("sales fixture tool returned an invalid draft state".into());
     }
-    Ok(output.stdout)
+    Ok(output)
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -84,10 +86,12 @@ fn main() -> Result<(), Box<dyn Error>> {
     let fixture = compile_json(WORKFLOW).map_err(|error| format!("invalid fixture: {error:?}"))?;
     let plan = ToolPlan::admit(&fixture, TOOLS)
         .map_err(|error| format!("fixture admission failed: {error:?}"))?;
+    let deadline =
+        Instant::now() + Duration::from_secs(u64::from(fixture.plan().timeout_seconds().get()));
     let mut state = plan.start();
     let mut progress = Progress::AwaitSource;
     while let RunState::Ready(ready) = state {
-        progress = match progress.dispatch(ready.call(), &python) {
+        progress = match progress.dispatch(ready.call(), &python, deadline) {
             Ok(next) => next,
             Err(error) => {
                 let failure = ready.record_failure();
@@ -122,7 +126,7 @@ mod tests {
         };
         assert!(
             Progress::AwaitSource
-                .dispatch(&call, Path::new("/unused"))
+                .dispatch(&call, Path::new("/unused"), Instant::now())
                 .is_err()
         );
     }

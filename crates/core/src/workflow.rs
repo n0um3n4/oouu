@@ -69,6 +69,10 @@ impl CompiledWorkflow {
         self.order.iter().copied()
     }
 
+    pub fn timeout_seconds(&self) -> NonZeroU32 {
+        self.workflow.timeout_seconds
+    }
+
     pub(crate) fn network_mode(&self) -> NetworkMode {
         self.workflow.mode
     }
