@@ -1,0 +1,65 @@
+# Developer workflow and Makefile contract
+
+## What is implemented in this delivery
+
+This package contains a dependency-free Python specification harness for workflow graph validation, metadata checks, hypothetical model-residency accounting, exact single-currency fixture arithmetic, canonical JSON fixture digests, and email state transitions. It also contains JSON Schemas, synthetic examples, tests, documentation validation, and reproducible packaging tooling.
+
+The specification harness is deliberately small. It does not load models, authenticate users, sandbox workers, implement a durable scheduler, inspect real XLSX files, or submit email. An approval ancestor in a DAG is a useful lint, not proof of a valid content-bound authorization. A model manifest accepted as metadata is not a verified publisher, downloaded artifact, or licensing decision. Hypothetical MiB values exercise accounting logic only.
+
+## Prerequisites and commands
+
+Contributors need Python 3.12+ and GNU Make for blueprint work. End users of the proposed application will use packaged services and a launcher instead. The Makefile uses a local `.venv/bin/python` if one exists; otherwise it uses `python3`. Override `PYTHON` when needed.
+
+| Command | Actual behavior now |
+| --- | --- |
+| `make help` | Show implemented commands and blocked product targets. |
+| `make bootstrap` | Create `.venv` and install the pinned schema/coverage packages; requires package-registry access. |
+| `make test` | Run semantic and JSON Schema tests with unittest and the pinned schema library; empty discovery fails. |
+| `make validate` | Check JSON Schemas, example semantics, local links, code fences, backlog fields/dependencies, RFC/ADR counts. |
+| `make lint` | Compile delivered Python for syntax. This is not the future Rust/Python-worker/TypeScript lint suite. |
+| `make check` | Run syntax checks, tests, and blueprint validation. |
+| `make demo` | Calculate the synthetic fixture's exact MXN total and record that no model/email ran. |
+| `make coverage` | Measure lines and branches for `tools/spec_harness.py`, with separate thresholds. |
+| `make package` | Recheck, then write the consolidated guide and source ZIP. |
+| `make clean` | Delete reproducible `dist` output and selected Python caches; preserve examples, reports, user/model directories. |
+| `make rust-check` | Fail explicitly until Rust source and a lockfile exist; then run format, clippy, tests. |
+| `make worker-check`, `make ui-check` | Fail explicitly until real components and their check commands are wired. |
+| `make benchmark`, `make docker-check` | Fail explicitly because there is no implemented runtime, measured model lane, or release Compose stack yet. |
+
+`requirements-dev.txt` pins the directly used Python tools. A future product release must additionally produce reviewed transitive dependency locks and integrity information for all build/runtime environments. The blueprint's direct pins are not represented as a completed supply-chain lock.
+
+## Planned repository layout
+
+| Future path | Responsibility | First implementation milestone |
+| --- | --- | --- |
+| `crates/contracts` | Versioned types, errors, artifact references | M0 |
+| `crates/core` | Workflow compiler, scheduler, event/state ownership | M1–M2 |
+| `crates/policy` | Capabilities, approvals, resource admission | M1–M4 |
+| `crates/inference` | Model catalog, local adapters, role-profile selection | M1–M3 |
+| `crates/inference-supervisor` | Bounded child-engine lifecycle, leases and cancellation | M1–M3 |
+| `crates/api` | Authenticated local HTTP/UI service and progress | M1–M3 |
+| `crates/mail` | Frozen outbox, TLS submission, UNKNOWN reconciliation | M4 |
+| `workers/data` | Restricted deterministic spreadsheet/table tools | M1–M4 |
+| `apps/ui` | TypeScript task templates and workflow editor | M2–M3 |
+| `launcher` | Thin platform preflight/setup/session helper | M2–M3 |
+| `evals` | Versioned task datasets and local-model eval runners | Starts M0, expands continuously |
+| `benchmarks` | Named hardware, model/profile and whole-workflow measurements | Starts M0 |
+| `deploy` | Qualified images, Compose profiles, upgrade/install scripts | M2–M5 |
+
+Do not create empty placeholder modules merely to make build commands pass. Replace the blocked Makefile targets with real reproducible checks as each component lands. Keep unavailable platforms and optional GPU lanes visible in release evidence.
+
+## CI lanes to implement
+
+1. Fast deterministic lane: formatting, schema compatibility, static types, unit/property tests, artifact integrity, and documentation links.
+2. Integration lane: real SQLite and temporary artifacts, process boundaries, fake model/SMTP services, crash/restart, and resource limits.
+3. Browser lane: consumer flows, accessibility, hostile-origin tests, content-bound approval, cancellation, and history.
+4. Live-model lane: pinned model/engine/template/configuration tuples with synthetic or explicitly authorized test data.
+5. Hardware/release lane: named physical laptops plus OS installation, upgrade/rollback, offline boundary, low-memory, battery/thermal behavior, and connector conformance.
+
+Pin CI actions and release base images to reviewed immutable revisions. Run untrusted pull requests without release credentials or access to private data. A live-model evaluation should not be required for every documentation edit; run affected gates based on the changed risk. Release-critical gates must still have current evidence.
+
+## First working slice
+
+Implement one CSV import, one model-driven column-mapping role, one exact calculation, one deterministic verifier, and one drafting role. Run the roles against both a shared model and a serial specialist plan. Persist the steps and prove restart behavior. Add real XLSX and external mail only after the relevant contracts and failure gates exist.
+
+Keep a separate record of measured results and proposed targets. The accompanying [validation report](../quality/VALIDATION_REPORT.md) reports only work actually executed for this blueprint.
