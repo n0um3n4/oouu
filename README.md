@@ -62,6 +62,12 @@ To also save the preview, pass an existing local artifact directory as the secon
 cargo run --quiet --locked -p oouu-core --bin sales_fixture -- "$(command -v python3)" /path/to/artifacts
 ```
 
+Set `preview_sha256` to the reported hash without the `.blob` suffix to reopen a stored preview. Replay checks the stored bytes and does not start Python.
+
+```bash
+cargo run --quiet --locked -p oouu-core --bin sales_fixture -- replay /path/to/artifacts "$preview_sha256"
+```
+
 ## Delivery boundaries
 
 The project name is descriptive and provisional. See the [source license](LICENSE). Upstream inference engines, models, dependencies, and Docker Desktop have their own terms. Public availability of weights does not establish redistribution or commercial-use permission.

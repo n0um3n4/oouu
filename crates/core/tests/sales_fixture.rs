@@ -73,3 +73,42 @@ fn stores_only_successful_previews_when_given_an_artifact_directory() {
     assert_eq!(std::fs::read(entries[0].path()).unwrap(), previews[0]);
     assert_eq!(previews[0], previews[1]);
 }
+
+#[test]
+fn replays_the_saved_preview_in_a_new_process_and_rejects_tampering() {
+    let directory = tempfile::tempdir().unwrap();
+    let preview = Command::new(DRIVER)
+        .arg("/usr/bin/python3")
+        .arg(directory.path())
+        .output()
+        .unwrap();
+    assert!(preview.status.success());
+    let saved = std::fs::read_dir(directory.path())
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let digest = saved.file_stem().unwrap();
+    let replay = || {
+        Command::new(DRIVER)
+            .arg("replay")
+            .arg(directory.path())
+            .arg(digest)
+            .output()
+            .unwrap()
+    };
+    let reopened = replay();
+    assert!(
+        reopened.status.success(),
+        "{}",
+        String::from_utf8_lossy(&reopened.stderr)
+    );
+    assert_eq!(reopened.stdout, preview.stdout);
+
+    std::fs::write(&saved, b"corrupt preview").unwrap();
+    let corrupt = replay();
+    assert!(!corrupt.status.success());
+    assert!(corrupt.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&corrupt.stderr).contains("do not match the address"));
+}

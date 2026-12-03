@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 #[path = "sales_fixture/worker.rs"]
 mod worker;
 
-use oouu_core::artifact::ArtifactStore;
+use oouu_core::artifact::{ArtifactId, ArtifactStore};
 use oouu_core::fixture::compile_json;
 use oouu_core::tool_run::{RunState, ToolCall, ToolPlan};
 
@@ -68,17 +68,39 @@ fn invoke_python(
         .arg("--stdin")
         .env_clear();
     let output = worker::capture(command, snapshot, deadline)?;
-    let preview: serde_json::Value = serde_json::from_slice(&output)?;
+    validate_preview(&output)?;
+    Ok(output)
+}
+
+fn validate_preview(bytes: &[u8]) -> Result<(), Box<dyn Error>> {
+    let preview: serde_json::Value = serde_json::from_slice(bytes)?;
     if preview["draft"]["state"] != "DRAFT" || preview["email"] != "not_sent" {
         return Err("sales fixture tool returned an invalid draft state".into());
     }
-    Ok(output)
+    Ok(())
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
     const USAGE: &str = "usage: sales_fixture <python-path> [artifact-directory]";
     let mut arguments = std::env::args_os().skip(1);
     let python = arguments.next().ok_or(USAGE)?;
+    if python == "replay" {
+        let directory = arguments
+            .next()
+            .ok_or("usage: sales_fixture replay <artifact-directory> <sha256>")?;
+        let hash = arguments
+            .next()
+            .and_then(|value| value.into_string().ok())
+            .ok_or("replay requires a SHA-256 artifact ID")?;
+        if arguments.next().is_some() {
+            return Err("usage: sales_fixture replay <artifact-directory> <sha256>".into());
+        }
+        let bytes =
+            ArtifactStore::open(Path::new(&directory))?.read(hash.parse::<ArtifactId>()?)?;
+        validate_preview(&bytes)?;
+        io::stdout().lock().write_all(&bytes)?;
+        return Ok(());
+    }
     let artifact_directory = arguments.next();
     if arguments.next().is_some() || Path::new(&python).file_name() == Some(python.as_os_str()) {
         return Err(USAGE.into());

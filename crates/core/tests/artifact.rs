@@ -54,3 +54,40 @@ fn rejects_invalid_root_and_accepts_the_size_limit_inclusively() {
         ErrorKind::InvalidInput
     );
 }
+
+#[test]
+fn reopens_by_canonical_id_and_rejects_invalid_storage() {
+    let directory = tempfile::tempdir().unwrap();
+    let target = directory.path().join(BLOB);
+    let id = BLOB.strip_suffix(".blob").unwrap().parse().unwrap();
+    let reopened = ArtifactStore::open(directory.path()).unwrap();
+    assert_eq!(reopened.read(id).unwrap_err().kind(), ErrorKind::NotFound);
+    for invalid in [
+        "../abc".to_owned(),
+        "z".repeat(64),
+        "A".repeat(64),
+        format!("{}{BLOB}", "a".repeat(64)),
+        format!("{}é", "a".repeat(62)),
+    ] {
+        assert_eq!(
+            invalid
+                .parse::<oouu_core::artifact::ArtifactId>()
+                .unwrap_err()
+                .kind(),
+            ErrorKind::InvalidInput,
+        );
+    }
+
+    fs::write(&target, CONTENT).unwrap();
+    assert_eq!(reopened.read(id).unwrap(), CONTENT);
+    fs::write(&target, b"xyz").unwrap();
+    assert_eq!(
+        reopened.read(id).unwrap_err().kind(),
+        ErrorKind::InvalidData
+    );
+    fs::write(&target, vec![0; 65_537]).unwrap();
+    assert_eq!(
+        reopened.read(id).unwrap_err().kind(),
+        ErrorKind::InvalidData
+    );
+}

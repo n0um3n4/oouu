@@ -4,6 +4,7 @@ use std::fmt;
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
+use std::str::FromStr;
 
 use sha2::{Digest, Sha256};
 
@@ -18,6 +19,37 @@ impl fmt::Display for ArtifactId {
             write!(formatter, "{byte:02x}")?;
         }
         Ok(())
+    }
+}
+
+impl ArtifactId {
+    fn of(bytes: &[u8]) -> Self {
+        Self(Sha256::digest(bytes).into())
+    }
+}
+
+impl FromStr for ArtifactId {
+    type Err = io::Error;
+
+    fn from_str(text: &str) -> io::Result<Self> {
+        let invalid = || {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "artifact ID must be 64 lowercase hexadecimal digits",
+            )
+        };
+        if text.len() != 64
+            || !text
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || matches!(byte, b'a'..=b'f'))
+        {
+            return Err(invalid());
+        }
+        let mut bytes = [0; 32];
+        for (byte, pair) in bytes.iter_mut().zip((0..64).step_by(2)) {
+            *byte = u8::from_str_radix(&text[pair..pair + 2], 16).map_err(|_| invalid())?;
+        }
+        Ok(Self(bytes))
     }
 }
 
@@ -52,8 +84,8 @@ impl ArtifactStore {
                 "artifact exceeds 64 KiB",
             ));
         }
-        let id = ArtifactId(Sha256::digest(bytes).into());
-        let target = self.root.join(format!("{id}.blob"));
+        let id = ArtifactId::of(bytes);
+        let target = self.path(id);
 
         let mut staged = tempfile::NamedTempFile::new_in(&self.root)?;
         staged.write_all(bytes)?;
@@ -64,7 +96,12 @@ impl ArtifactStore {
             Ok(_) => {}
             Err(error) if error.error.kind() == io::ErrorKind::AlreadyExists => {
                 drop(error.file);
-                verify_existing(&target, bytes)?;
+                if self.read(id)? != bytes {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "existing artifact differs from the bytes being published",
+                    ));
+                }
             }
             Err(error) => return Err(error.error),
         }
@@ -74,25 +111,31 @@ impl ArtifactStore {
             byte_len: bytes.len(),
         })
     }
-}
 
-fn verify_existing(target: &Path, expected: &[u8]) -> io::Result<()> {
-    let metadata = fs::symlink_metadata(target)?;
-    if !metadata.is_file() || metadata.len() != expected.len() as u64 {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "artifact path contains an invalid blob",
-        ));
+    pub fn read(&self, id: ArtifactId) -> io::Result<Vec<u8>> {
+        let path = self.path(id);
+        let metadata = fs::symlink_metadata(&path)?;
+        if !metadata.is_file() || metadata.len() > MAX_BLOB_BYTES as u64 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "artifact path contains an invalid blob",
+            ));
+        }
+
+        let mut bytes = Vec::new();
+        File::open(path)?
+            .take(MAX_BLOB_BYTES as u64 + 1)
+            .read_to_end(&mut bytes)?;
+        if bytes.len() > MAX_BLOB_BYTES || ArtifactId::of(&bytes) != id {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "artifact bytes do not match the address",
+            ));
+        }
+        Ok(bytes)
     }
-    let mut actual = Vec::new();
-    File::open(target)?
-        .take(expected.len() as u64 + 1)
-        .read_to_end(&mut actual)?;
-    if actual != expected {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "artifact bytes do not match the address",
-        ));
+
+    fn path(&self, id: ArtifactId) -> PathBuf {
+        self.root.join(format!("{id}.blob"))
     }
-    Ok(())
 }
