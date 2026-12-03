@@ -74,5 +74,6 @@ scripts/validate_blueprint.py
 tests/test_package_blueprint.py
 tests/test_run_tests.py
 tests/test_spec_harness.py
+tests/test_workflow_turn_budget.py
 tools/__init__.py
 tools/spec_harness.py
