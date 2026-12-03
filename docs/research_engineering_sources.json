@@ -1,0 +1,185 @@
+{
+  "reviewed_at": "2026-12-03",
+  "type": "primary technical documentation",
+  "note": "Framework policies, numeric targets and future gates are engineering proposals. Sources describe dependency/platform behavior; no performance or coverage measurements are asserted.",
+  "sources": [
+    {
+      "id": "tokio-blocking",
+      "title": "Tokio spawn_blocking",
+      "url": "https://docs.rs/tokio/latest/tokio/task/fn.spawn_blocking.html",
+      "supports": "Blocking-pool bounds and inability to abort started blocking tasks.",
+      "accessed_at": "2026-12-03"
+    },
+    {
+      "id": "rust-coverage",
+      "title": "rustc instrumentation-based coverage",
+      "url": "https://doc.rust-lang.org/rustc/instrument-coverage.html",
+      "supports": "Coverage metrics and instrumentation requirements.",
+      "accessed_at": "2026-12-03"
+    },
+    {
+      "id": "rust-branch-coverage",
+      "title": "Rust unstable coverage options",
+      "url": "https://doc.rust-lang.org/stable/unstable-book/compiler-flags/coverage-options.html",
+      "supports": "Branch and condition instrumentation are toolchain-specific options.",
+      "accessed_at": "2026-12-03"
+    },
+    {
+      "id": "python-decimal",
+      "title": "Python decimal",
+      "url": "https://docs.python.org/3/library/decimal.html",
+      "supports": "Decimal arithmetic, rounding, precision and float conversion.",
+      "accessed_at": "2026-12-03"
+    },
+    {
+      "id": "openpyxl-formulas",
+      "title": "openpyxl simple usage",
+      "url": "https://openpyxl.readthedocs.io/en/3.0/usage.html",
+      "supports": "Library does not evaluate formulas.",
+      "limitation": "Versioned historical documentation; do not treat it as a current dependency-version recommendation.",
+      "accessed_at": "2026-12-03"
+    },
+    {
+      "id": "openpyxl-loading",
+      "title": "openpyxl tutorial",
+      "url": "https://openpyxl.readthedocs.io/en/stable/tutorial.html",
+      "supports": "Cached formula values and read-only load semantics.",
+      "accessed_at": "2026-12-03"
+    },
+    {
+      "id": "openpyxl-security",
+      "title": "openpyxl security guidance",
+      "url": "https://openpyxl.readthedocs.io/en/stable/",
+      "supports": "XML expansion defenses require additional protection.",
+      "accessed_at": "2026-12-03"
+    },
+    {
+      "id": "polars-threads",
+      "title": "Polars thread_pool_size",
+      "url": "https://docs.pola.rs/py-polars/html/reference/api/polars.thread_pool_size.html",
+      "supports": "Thread-pool cap is set before initialization.",
+      "accessed_at": "2026-12-03"
+    },
+    {
+      "id": "polars-execution",
+      "title": "Polars lazy execution",
+      "url": "https://docs.pola.rs/user-guide/lazy/execution/",
+      "supports": "Materialization, repeated evaluation and streaming behavior.",
+      "accessed_at": "2026-12-03"
+    },
+    {
+      "id": "llamacpp-tools",
+      "title": "llama.cpp function calling",
+      "url": "https://github.com/ggml-org/llama.cpp/blob/master/docs/function-calling.md",
+      "supports": "Template-dependent and model-dependent tool-call compatibility.",
+      "accessed_at": "2026-12-03"
+    },
+    {
+      "id": "llamacpp-server",
+      "title": "llama.cpp server",
+      "url": "https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md",
+      "supports": "Context, cache, concurrency and server configuration.",
+      "accessed_at": "2026-12-03"
+    },
+    {
+      "id": "llamacpp-memory",
+      "title": "llama.cpp multi-GPU documentation",
+      "url": "https://github.com/ggml-org/llama.cpp/blob/master/docs/multi-gpu.md",
+      "supports": "Context and concurrent-sequence memory considerations.",
+      "limitation": "Does not establish performance of consumer CPU-only hardware.",
+      "accessed_at": "2026-12-03"
+    },
+    {
+      "id": "sqlite-wal",
+      "title": "SQLite WAL",
+      "url": "https://www.sqlite.org/wal.html",
+      "supports": "Single-writer concurrency, local filesystem requirements and durability tradeoffs.",
+      "accessed_at": "2026-12-03"
+    },
+    {
+      "id": "sqlite-backup",
+      "title": "SQLite backup API",
+      "url": "https://www.sqlite.org/backup.html",
+      "supports": "Consistent online backup snapshots.",
+      "accessed_at": "2026-12-03"
+    },
+    {
+      "id": "ts-optionals",
+      "title": "TypeScript exactOptionalPropertyTypes",
+      "url": "https://www.typescriptlang.org/tsconfig/exactOptionalPropertyTypes.html",
+      "supports": "Optional property semantics.",
+      "accessed_at": "2026-12-03"
+    },
+    {
+      "id": "ts-indexing",
+      "title": "TypeScript noUncheckedIndexedAccess",
+      "url": "https://www.typescriptlang.org/tsconfig/noUncheckedIndexedAccess.html",
+      "supports": "Missing indexed-value typing.",
+      "accessed_at": "2026-12-03"
+    },
+    {
+      "id": "tauri-capabilities",
+      "title": "Tauri capabilities",
+      "url": "https://v2.tauri.app/security/capabilities/",
+      "supports": "Optional future full native shell's capability unions.",
+      "accessed_at": "2026-12-03"
+    },
+    {
+      "id": "docker-resources",
+      "title": "Docker Desktop resource settings",
+      "url": "https://docs.docker.com/desktop/settings-and-maintenance/settings/",
+      "supports": "VM memory/CPU limits and idle-resource behavior.",
+      "accessed_at": "2026-12-03"
+    },
+    {
+      "id": "docker-gpu",
+      "title": "Docker Desktop GPU support",
+      "url": "https://docs.docker.com/desktop/features/gpu",
+      "supports": "Windows WSL 2/NVIDIA passthrough scope and distinction from other inference acceleration.",
+      "accessed_at": "2026-12-03"
+    },
+    {
+      "id": "docker-security",
+      "title": "Docker Engine security",
+      "url": "https://docs.docker.com/engine/security/",
+      "supports": "Engine control as a privileged trust boundary.",
+      "accessed_at": "2026-12-03"
+    },
+    {
+      "id": "compose-controls",
+      "title": "Compose container specification",
+      "url": "https://docs.docker.com/reference/compose-file/container-spec/",
+      "supports": "Read-only, capabilities, resource limits, network_mode and engine-socket configuration.",
+      "accessed_at": "2026-12-03"
+    },
+    {
+      "id": "smtp",
+      "title": "SMTP RFC 5321",
+      "url": "https://datatracker.ietf.org/doc/html/rfc5321",
+      "supports": "Acceptance, timeout and duplicate-transmission concerns.",
+      "accessed_at": "2026-12-03"
+    },
+    {
+      "id": "linux-landlock",
+      "title": "Linux Landlock",
+      "url": "https://docs.kernel.org/userspace-api/landlock.html",
+      "supports": "Optional future native adapter's version-dependent restrictions.",
+      "accessed_at": "2026-12-03"
+    },
+    {
+      "id": "windows-appcontainer",
+      "title": "Windows AppContainer",
+      "url": "https://learn.microsoft.com/en-us/windows/win32/secauthz/appcontainer-isolation",
+      "supports": "Optional future native adapter's resource isolation.",
+      "accessed_at": "2026-12-03"
+    },
+    {
+      "id": "macos-sandbox",
+      "title": "macOS App Sandbox",
+      "url": "https://developer.apple.com/library/archive/documentation/Miscellaneous/Reference/EntitlementKeyReference/Chapters/EnablingAppSandbox.html",
+      "supports": "Optional future native adapter's inheritance and XPC distinctions.",
+      "limitation": "Archived primary documentation; current implementation must verify supported APIs and signing requirements.",
+      "accessed_at": "2026-12-03"
+    }
+  ]
+}
