@@ -1,0 +1,101 @@
+use std::path::Path;
+
+use oouu_core::artifact::ArtifactStore;
+use oouu_core::journal::{JournalError, RunJournal, RunOutcome};
+use rusqlite::Connection;
+
+#[test]
+fn reopens_the_projection_and_sequence_with_the_stored_artifact_reference() {
+    let directory = tempfile::tempdir().unwrap();
+    let database = directory.path().join("runs.sqlite3");
+    let artifact = ArtifactStore::open(directory.path())
+        .unwrap()
+        .publish(b"preview")
+        .unwrap();
+    let mut journal = RunJournal::open(&database).unwrap();
+    let run = journal.begin("sales", b"workflow").unwrap();
+    let id = run.finish(RunOutcome::Succeeded(artifact.id)).unwrap();
+    journal
+        .begin("sales", b"workflow")
+        .unwrap()
+        .finish(RunOutcome::Failed)
+        .unwrap();
+    drop(journal);
+    RunJournal::open(&database).unwrap();
+
+    let conn = Connection::open(database).unwrap();
+    let (state, digest_bytes, reference): (String, i64, String) = conn
+        .query_row(
+            "SELECT state, length(workflow_digest), artifact_id FROM runs WHERE id = ?1",
+            [id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .unwrap();
+    assert_eq!(
+        (state.as_str(), digest_bytes, reference.as_str()),
+        ("succeeded", 32, artifact.id.to_string().as_str())
+    );
+    let events: Vec<String> = conn
+        .prepare("SELECT state FROM run_events ORDER BY run_id, sequence")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(events, ["running", "succeeded", "running", "failed"]);
+}
+
+#[test]
+fn a_failed_event_insert_rolls_back_the_projection() {
+    let directory = tempfile::tempdir().unwrap();
+    let database = directory.path().join("runs.sqlite3");
+    let mut journal = RunJournal::open(&database).unwrap();
+    let run = journal.begin("sales", b"workflow").unwrap();
+    let conn = Connection::open(&database).unwrap();
+    conn.execute_batch(
+        "CREATE TRIGGER fail_terminal BEFORE INSERT ON run_events
+         WHEN NEW.sequence = 2 BEGIN SELECT RAISE(ABORT, 'injected write failure'); END;",
+    )
+    .unwrap();
+    assert!(run.finish(RunOutcome::Failed).is_err());
+    let state: String = conn
+        .query_row("SELECT state FROM runs", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(state, "running");
+}
+
+#[test]
+fn refuses_unsupported_schema_and_storage_without_wal() {
+    assert!(matches!(
+        RunJournal::open(Path::new(":memory:")),
+        Err(JournalError::WalUnavailable)
+    ));
+    let directory = tempfile::tempdir().unwrap();
+    let database = directory.path().join("runs.sqlite3");
+    Connection::open(&database)
+        .unwrap()
+        .pragma_update(None, "user_version", 2)
+        .unwrap();
+    assert!(matches!(
+        RunJournal::open(&database),
+        Err(JournalError::UnsupportedSchema(2))
+    ));
+}
+
+#[test]
+fn refuses_to_overwrite_a_terminal_projection() {
+    let directory = tempfile::tempdir().unwrap();
+    let database = directory.path().join("runs.sqlite3");
+    let mut journal = RunJournal::open(&database).unwrap();
+    let run = journal.begin("sales", b"workflow").unwrap();
+    let conn = Connection::open(database).unwrap();
+    conn.execute("UPDATE runs SET state = 'failed'", [])
+        .unwrap();
+    let error = run.finish(RunOutcome::Failed).unwrap_err();
+    assert!(matches!(error, JournalError::InvalidTransition));
+    assert_eq!(error.to_string(), "journal run is no longer running");
+    let event_count: i64 = conn
+        .query_row("SELECT count(*) FROM run_events", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(event_count, 1);
+}

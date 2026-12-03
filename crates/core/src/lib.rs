@@ -4,5 +4,6 @@
 
 pub mod artifact;
 pub mod fixture;
+pub mod journal;
 pub mod tool_run;
 pub mod workflow;
