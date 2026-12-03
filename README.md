@@ -68,6 +68,8 @@ Set `preview_sha256` to the reported hash without the `.blob` suffix to reopen a
 cargo run --quiet --locked -p oouu-core --bin sales_fixture -- replay /path/to/artifacts "$preview_sha256"
 ```
 
+Use `sales_fixture recover /path/to/artifacts` to mark abandoned runs as interrupted. Recovery requires exclusive journal access. Stop older demo binaries before recovering a journal created before this command was added.
+
 ## Delivery boundaries
 
 The project name is descriptive and provisional. See the [source license](LICENSE). Upstream inference engines, models, dependencies, and Docker Desktop have their own terms. Public availability of weights does not establish redistribution or commercial-use permission.

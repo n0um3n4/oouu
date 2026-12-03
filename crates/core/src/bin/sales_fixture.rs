@@ -85,6 +85,20 @@ fn main() -> Result<(), Box<dyn Error>> {
     const USAGE: &str = "usage: sales_fixture <python-path> [artifact-directory]";
     let mut arguments = std::env::args_os().skip(1);
     let python = arguments.next().ok_or(USAGE)?;
+    if python == "recover" {
+        const RECOVERY_USAGE: &str = "usage: sales_fixture recover <artifact-directory>";
+        let directory = arguments.next().ok_or(RECOVERY_USAGE)?;
+        if arguments.next().is_some() {
+            return Err(RECOVERY_USAGE.into());
+        }
+        let database = Path::new(&directory).join("runs.sqlite3");
+        if !database.is_file() {
+            return Err("run journal was not found".into());
+        }
+        let count = RunJournal::open(&database)?.recover_interrupted()?;
+        println!("Recovered {count} interrupted runs.");
+        return Ok(());
+    }
     if python == "replay" {
         let directory = arguments
             .next()

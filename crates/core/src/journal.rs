@@ -1,6 +1,8 @@
 //! Durable start and terminal observations for the local fixture runner.
 
 use std::fmt;
+use std::fs::{File, OpenOptions, TryLockError};
+use std::io;
 use std::path::Path;
 use std::time::Duration;
 
@@ -12,6 +14,8 @@ use crate::artifact::ArtifactId;
 #[derive(Debug)]
 pub enum JournalError {
     Sql(rusqlite::Error),
+    Io(io::Error),
+    WriterActive,
     UnsupportedSchema(i64),
     WalUnavailable,
     InvalidTransition,
@@ -21,6 +25,8 @@ impl fmt::Display for JournalError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Sql(error) => error.fmt(formatter),
+            Self::Io(error) => error.fmt(formatter),
+            Self::WriterActive => formatter.write_str("a journal writer is already active"),
             Self::UnsupportedSchema(version) => {
                 write!(formatter, "unsupported journal schema {version}")
             }
@@ -38,7 +44,10 @@ impl From<rusqlite::Error> for JournalError {
     }
 }
 
-pub struct RunJournal(Connection);
+pub struct RunJournal {
+    connection: Connection,
+    _writer_lock: File,
+}
 
 #[must_use]
 pub struct RunningRun<'journal> {
@@ -60,6 +69,7 @@ impl RunJournal {
         if mode != "wal" {
             return Err(JournalError::WalUnavailable);
         }
+        let writer_lock = lock_writer(path)?;
         connection.pragma_update(None, "synchronous", "FULL")?;
         connection.pragma_update(None, "foreign_keys", true)?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -85,11 +95,39 @@ impl RunJournal {
                 ) STRICT;
                 PRAGMA user_version = 1;",
             )?,
-            1 => {}
+            1 | 2 => {}
             other => return Err(JournalError::UnsupportedSchema(other)),
         }
+        if version < 2 {
+            transaction.execute_batch(
+                "ALTER TABLE runs ADD COLUMN failure_reason TEXT;
+                 ALTER TABLE run_events ADD COLUMN failure_reason TEXT;
+                 PRAGMA user_version = 2;",
+            )?;
+        }
         transaction.commit()?;
-        Ok(Self(connection))
+        Ok(Self {
+            connection,
+            _writer_lock: writer_lock,
+        })
+    }
+
+    pub fn recover_interrupted(&mut self) -> Result<usize, JournalError> {
+        let transaction = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        transaction.execute(
+            "INSERT INTO run_events(run_id, sequence, state, failure_reason)
+             SELECT id, 2, 'failed', 'interrupted' FROM runs WHERE state = 'running'",
+            [],
+        )?;
+        let count = transaction.execute(
+            "UPDATE runs SET state = 'failed', failure_reason = 'interrupted'
+             WHERE state = 'running'",
+            [],
+        )?;
+        transaction.commit()?;
+        Ok(count)
     }
 
     pub fn begin(
@@ -98,7 +136,7 @@ impl RunJournal {
         workflow: &[u8],
     ) -> Result<RunningRun<'_>, JournalError> {
         let digest = Sha256::digest(workflow);
-        let transaction = self.0.transaction()?;
+        let transaction = self.connection.transaction()?;
         transaction.execute(
             "INSERT INTO runs(workflow_id, workflow_digest, state) VALUES (?1, ?2, 'running')",
             params![workflow_id, &digest[..]],
@@ -119,7 +157,7 @@ impl RunningRun<'_> {
             RunOutcome::Succeeded(id) => ("succeeded", Some(id.to_string())),
             RunOutcome::Failed => ("failed", None),
         };
-        let transaction = self.journal.0.transaction()?;
+        let transaction = self.journal.connection.transaction()?;
         let values = params![self.id, state, artifact];
         let changed = transaction.execute(
             "UPDATE runs SET state = ?2, artifact_id = ?3 WHERE id = ?1 AND state = 'running'",
@@ -135,4 +173,22 @@ impl RunningRun<'_> {
         transaction.commit()?;
         Ok(self.id)
     }
+}
+
+fn lock_writer(path: &Path) -> Result<File, JournalError> {
+    let canonical = path.canonicalize().map_err(JournalError::Io)?;
+    let mut name = canonical.into_os_string();
+    name.push(".lock");
+    let lock = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(name)
+        .map_err(JournalError::Io)?;
+    lock.try_lock().map_err(|error| match error {
+        TryLockError::WouldBlock => JournalError::WriterActive,
+        other => JournalError::Io(other.into()),
+    })?;
+    Ok(lock)
 }

@@ -136,3 +136,36 @@ fn replays_the_saved_preview_in_a_new_process_and_rejects_tampering() {
     assert!(corrupt.stdout.is_empty());
     assert!(String::from_utf8_lossy(&corrupt.stderr).contains("do not match the address"));
 }
+
+#[test]
+fn recovery_cli_refuses_active_writers_and_recovers_abandoned_runs() {
+    use oouu_core::journal::RunJournal;
+
+    let directory = tempfile::tempdir().unwrap();
+    let database = directory.path().join("runs.sqlite3");
+    let recover = || {
+        Command::new(DRIVER)
+            .arg("recover")
+            .arg(directory.path())
+            .output()
+            .unwrap()
+    };
+    let missing = recover();
+    assert!(!missing.status.success());
+    assert!(!database.exists());
+
+    {
+        let mut journal = RunJournal::open(&database).unwrap();
+        let _running = journal.begin("sales", b"workflow").unwrap();
+        let busy = recover();
+        assert!(!busy.status.success());
+        assert!(String::from_utf8_lossy(&busy.stderr).contains("WriterActive"));
+    }
+    let recovered = recover();
+    assert!(recovered.status.success());
+    assert_eq!(recovered.stdout, b"Recovered 1 interrupted runs.\n");
+    assert!(preview_blobs(directory.path()).is_empty());
+    let repeated = recover();
+    assert!(repeated.status.success());
+    assert_eq!(repeated.stdout, b"Recovered 0 interrupted runs.\n");
+}

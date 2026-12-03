@@ -74,11 +74,11 @@ fn refuses_unsupported_schema_and_storage_without_wal() {
     let database = directory.path().join("runs.sqlite3");
     Connection::open(&database)
         .unwrap()
-        .pragma_update(None, "user_version", 2)
+        .pragma_update(None, "user_version", 3)
         .unwrap();
     assert!(matches!(
         RunJournal::open(&database),
-        Err(JournalError::UnsupportedSchema(2))
+        Err(JournalError::UnsupportedSchema(3))
     ));
 }
 
@@ -98,4 +98,60 @@ fn refuses_to_overwrite_a_terminal_projection() {
         .query_row("SELECT count(*) FROM run_events", [], |row| row.get(0))
         .unwrap();
     assert_eq!(event_count, 1);
+}
+
+#[test]
+fn recovery_excludes_live_writers_and_updates_each_interrupted_run_once() {
+    let directory = tempfile::tempdir().unwrap();
+    let database = directory.path().join("runs.sqlite3");
+    let mut owner = RunJournal::open(&database).unwrap();
+    let active = owner.begin("sales", b"workflow").unwrap();
+    assert!(matches!(
+        RunJournal::open(&database),
+        Err(JournalError::WriterActive)
+    ));
+    drop(active);
+    drop(owner);
+
+    let mut recovery = RunJournal::open(&database).unwrap();
+    assert_eq!(recovery.recover_interrupted().unwrap(), 1);
+    assert_eq!(recovery.recover_interrupted().unwrap(), 0);
+    let conn = Connection::open(&database).unwrap();
+    for table in ["runs", "run_events"] {
+        let count: i64 = conn.query_row(
+            &format!("SELECT count(*) FROM {table} WHERE state = 'failed' AND failure_reason = 'interrupted'"),
+            [], |row| row.get(0),
+        ).unwrap();
+        assert_eq!(count, 1);
+    }
+}
+
+#[test]
+fn upgrades_version_one_rows_and_retains_existing_terminal_events() {
+    let directory = tempfile::tempdir().unwrap();
+    let database = directory.path().join("runs.sqlite3");
+    let mut journal = RunJournal::open(&database).unwrap();
+    journal
+        .begin("sales", b"workflow")
+        .unwrap()
+        .finish(RunOutcome::Failed)
+        .unwrap();
+    drop(journal);
+    let conn = Connection::open(&database).unwrap();
+    conn.execute_batch(
+        "ALTER TABLE runs DROP COLUMN failure_reason;
+         ALTER TABLE run_events DROP COLUMN failure_reason;
+         PRAGMA user_version = 1;",
+    )
+    .unwrap();
+    let mut journal = RunJournal::open(&database).unwrap();
+    assert_eq!(journal.recover_interrupted().unwrap(), 0);
+    let event: (String, Option<String>) = conn
+        .query_row(
+            "SELECT state, failure_reason FROM run_events WHERE sequence = 2",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(event, ("failed".into(), None));
 }
