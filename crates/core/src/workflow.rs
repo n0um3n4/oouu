@@ -61,7 +61,16 @@ pub struct CompiledWorkflow {
 
 impl CompiledWorkflow {
     pub fn ordered_steps(&self) -> impl ExactSizeIterator<Item = &Step> {
-        self.order.iter().map(|&index| &self.workflow.steps[index])
+        self.ordered_indices()
+            .map(|index| &self.workflow.steps[index])
+    }
+
+    pub(crate) fn ordered_indices(&self) -> impl ExactSizeIterator<Item = usize> + '_ {
+        self.order.iter().copied()
+    }
+
+    pub(crate) fn network_mode(&self) -> NetworkMode {
+        self.workflow.mode
     }
 }
 

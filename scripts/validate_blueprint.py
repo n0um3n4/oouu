@@ -22,6 +22,7 @@ def validate_examples() -> dict:
         raise RuntimeError("jsonschema is required: run make bootstrap") from exc
     mappings = {
         "spreadsheet_report_draft.json": "workflow.schema.json",
+        "spreadsheet_report_deterministic.json": "workflow.schema.json",
         "spreadsheet_report_email.json": "workflow.schema.json",
         "model_manifest.fixture.json": "model-manifest.schema.json",
         "model_residency.fixture.json": "residency-plan.schema.json",
@@ -33,8 +34,9 @@ def validate_examples() -> dict:
         Draft202012Validator.check_schema(schema)
         Draft202012Validator(schema).validate(document)
         documents[example] = document
-    for filename in ("spreadsheet_report_draft.json", "spreadsheet_report_email.json"):
-        validate_workflow(documents[filename])
+    for filename, schema_file in mappings.items():
+        if schema_file == "workflow.schema.json":
+            validate_workflow(documents[filename])
     manifest = documents["model_manifest.fixture.json"]
     validate_model_manifest(manifest)
     try:

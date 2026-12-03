@@ -36,6 +36,10 @@ impl CompiledFixture {
         &self.plan
     }
 
+    pub fn ordered_fixture_nodes(&self) -> impl ExactSizeIterator<Item = &FixtureNode> {
+        self.plan.ordered_indices().map(|index| &self.nodes[index])
+    }
+
     pub fn fixture_nodes(&self) -> &[FixtureNode] {
         &self.nodes
     }

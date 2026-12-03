@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "id": "spreadsheet-report-deterministic",
+  "network_mode": "strict_offline",
+  "limits": {"max_agent_turns": 1, "timeout_seconds": 60},
+  "nodes": [
+    {
+      "id": "preview",
+      "kind": "tool",
+      "depends_on": ["summarize"],
+      "tool": "reports.preview_fixture"
+    },
+    {
+      "id": "select",
+      "kind": "tool",
+      "depends_on": [],
+      "tool": "files.select_fixture",
+      "inputs": {"name": "sales.fixture.csv"}
+    },
+    {
+      "id": "summarize",
+      "kind": "tool",
+      "depends_on": ["select"],
+      "tool": "tables.summarize_fixture"
+    }
+  ],
+  "notes": "Tool-only fixture for testing the Rust execution order with a trusted test driver."
+}
