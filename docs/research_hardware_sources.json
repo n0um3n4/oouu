@@ -1,0 +1,335 @@
+{
+  "research_date": "2026-12-03",
+  "scope": "Public evidence for hardware targets of a general-consumer local agent workflow framework",
+  "population_census_found": false,
+  "overall_limitation": "No representative public global installed-laptop dataset covering RAM, CPU, GPU, storage and OS jointly was found. Proposed support tiers are engineering recommendations, not inferred population percentages.",
+  "sources": [
+    {
+      "id": "HW-S01",
+      "title": "Steam Hardware & Software Survey, Windows sample",
+      "url": "https://store.steampowered.com/hwsurvey/operatingsystem?platform=pc",
+      "retrieved_at": "2026-12-03",
+      "observation_period": "2026-11",
+      "evidence_type": "Optional anonymous customer hardware survey",
+      "observations": {
+        "ram_8gb_percent": 6.81,
+        "ram_16gb_percent": 41.23,
+        "ram_32gb_percent": 38.46
+      },
+      "limitations": [
+        "Steam users are a gaming population",
+        "Not laptop-only",
+        "Not representative of all consumer computers",
+        "Mutable monthly page"
+      ],
+      "source_ref": "turn651673079view0"
+    },
+    {
+      "id": "HW-S02",
+      "title": "Desktop Operating System Market Share Worldwide",
+      "url": "https://gs.statcounter.com/os-market-share/desktop",
+      "retrieved_at": "2026-12-03",
+      "observation_period": "2026-11",
+      "evidence_type": "Observed web page-view distribution",
+      "observations": {
+        "Windows_percent": 76.0,
+        "OS_X_percent": 10.83,
+        "macOS_percent": 5.27,
+        "Linux_percent": 6.12,
+        "Chrome_OS_percent": 1.78
+      },
+      "limitations": [
+        "Measures usage rather than installed devices",
+        "Combines desktops and laptops",
+        "Provider OS labels retained without aggregation",
+        "Recent data subject to revision"
+      ],
+      "source_ref": "turn651673079view1"
+    },
+    {
+      "id": "HW-S03",
+      "title": "StatCounter Global Stats FAQ and methodology",
+      "url": "https://gs.statcounter.com/faq",
+      "retrieved_at": "2026-12-03",
+      "evidence_type": "Publisher methodology",
+      "observations": [
+        "Based on page views to participating websites",
+        "Laptop and desktop computers are combined",
+        "Recent statistics can be revised during quality assurance"
+      ],
+      "limitations": [
+        "Methodological disclosure does not make the sample an installed-laptop census"
+      ],
+      "source_ref": "turn142447548view0"
+    },
+    {
+      "id": "HW-S04",
+      "title": "MacBook Neo technical specifications",
+      "url": "https://www.apple.com/macbook-neo/specs/",
+      "retrieved_at": "2026-12-03",
+      "evidence_type": "Manufacturer product specification",
+      "observations": {
+        "memory_gb": 8,
+        "storage_options_gb": [
+          256,
+          512
+        ],
+        "chip": "Apple A18 Pro",
+        "graphics": "Integrated"
+      },
+      "limitations": [
+        "Available product configuration, not frequency of sales or ownership",
+        "No local-agent workload measurements"
+      ],
+      "source_ref": "turn142447548view1"
+    },
+    {
+      "id": "HW-S05",
+      "title": "MacBook Air 13-inch M5 technical specifications",
+      "url": "https://support.apple.com/en-ie/126320",
+      "retrieved_at": "2026-12-03",
+      "evidence_type": "Manufacturer product specification",
+      "observations": {
+        "base_memory_gb": 16,
+        "memory_options_gb": [
+          16,
+          24,
+          32
+        ],
+        "base_storage_gb": 512
+      },
+      "limitations": [
+        "Available product configuration, not market prevalence",
+        "Unified memory is shared between CPU/GPU and applications"
+      ],
+      "source_ref": "turn890746298view3"
+    },
+    {
+      "id": "HW-S06",
+      "title": "Lenovo IdeaPad Slim 3 15AMN8 Product Specifications Reference",
+      "url": "https://psref.lenovo.com/syspool/Sys/PDF/IdeaPad/IdeaPad_Slim_3_15AMN8/IdeaPad_Slim_3_15AMN8_Spec.pdf",
+      "retrieved_at": "2026-12-03",
+      "document_date": "2026-11-25",
+      "evidence_type": "Manufacturer product-family specification",
+      "observations": {
+        "memory_options_gb": [
+          4,
+          8,
+          16
+        ],
+        "cpu_core_options": [
+          2,
+          4
+        ],
+        "graphics": "AMD Radeon 610M, integrated shared memory",
+        "memory_upgradeable": false
+      },
+      "limitations": [
+        "Configuration options do not reveal shipment or installed-base proportions",
+        "A single product family is not representative of all Lenovo laptops"
+      ],
+      "source_ref": "turn890746298view2"
+    },
+    {
+      "id": "HW-S07",
+      "title": "Microsoft Surface Laptop live comparison",
+      "url": "https://www.microsoft.com/en-us/store/b/buy-surface-laptop",
+      "retrieved_at": "2026-12-03",
+      "evidence_type": "Manufacturer live product comparison",
+      "observations": {
+        "base_memory_gb_current_listed_models": 16,
+        "entry_storage_gb_by_model": [
+          256,
+          512
+        ]
+      },
+      "limitations": [
+        "Search-index text differed from opened current page and showed an older 8 GB model; only opened live values used",
+        "Product configurations are not market frequencies",
+        "Mutable store page"
+      ],
+      "source_ref": "turn142447548view2"
+    },
+    {
+      "id": "HW-S08",
+      "title": "Windows 11 requirements",
+      "url": "https://learn.microsoft.com/en/windows/whats-new/windows-11-requirements",
+      "retrieved_at": "2026-12-03",
+      "evidence_type": "Operating-system vendor minimum requirements",
+      "observations": {
+        "minimum_memory_gb": 4,
+        "minimum_storage_gb": 64
+      },
+      "limitations": [
+        "Installation minimums do not describe typical machines",
+        "Not a recommended configuration for this framework"
+      ],
+      "source_ref": "turn142447548search0"
+    },
+    {
+      "id": "HW-S09",
+      "title": "llama.cpp build documentation",
+      "url": "https://github.com/ggml-org/llama.cpp/blob/master/docs/build.md",
+      "retrieved_at": "2026-12-03",
+      "evidence_type": "Upstream implementation documentation",
+      "observations": [
+        "CPU backend documented",
+        "Metal, CUDA, Vulkan and other backends documented",
+        "Windows Arm64 build documented"
+      ],
+      "limitations": [
+        "Backend availability is not framework qualification",
+        "Mutable master branch; release builds must pin a tested revision",
+        "No token-rate or workflow-latency measurements derived from this document"
+      ],
+      "source_ref": "turn890746298view1"
+    }
+  ],
+  "proposals_not_measurements": {
+    "memory_tiers_gb": [
+      8,
+      16,
+      32
+    ],
+    "candidate_parameter_ranges_billions": {
+      "8gb": [
+        1,
+        3
+      ],
+      "16gb": [
+        3,
+        8
+      ],
+      "32gb": [
+        7,
+        14
+      ]
+    },
+    "concurrency": "One resident model and one active inference request by default on constrained hardware",
+    "gpu_requirement": "None; supported accelerators optional",
+    "model_qualification": "Exact revision, quantization, backend, context and workflow evaluated on representative real devices"
+  },
+  "deployment_update_date": "2026-12-03",
+  "deployment_sources": [
+    {
+      "id": "D-S01",
+      "title": "Docker Compose installation",
+      "url": "https://docs.docker.com/compose/install/",
+      "retrieved_at": "2026-12-03",
+      "evidence_type": "Official product documentation",
+      "observations": [
+        "Compose included with Docker Desktop on Windows, macOS and Linux",
+        "Docker Engine Compose plugin route available on Linux"
+      ],
+      "source_ref": "turn745447215view2"
+    },
+    {
+      "id": "D-S02",
+      "title": "Docker Model Runner overview",
+      "url": "https://docs.docker.com/ai/model-runner/",
+      "retrieved_at": "2026-12-03",
+      "evidence_type": "Official implementation and privacy documentation",
+      "observations": [
+        "Mac/Windows inference engines described as outside containers",
+        "API described as unauthenticated",
+        "Docker Engine mode model-name HEAD requests documented"
+      ],
+      "limitations": [
+        "Backend behavior must be verified for pinned version",
+        "Strict offline mode requires independent egress validation"
+      ],
+      "source_ref": "turn997253823view2"
+    },
+    {
+      "id": "D-S03",
+      "title": "Docker Model Runner inference engines",
+      "url": "https://docs.docker.com/ai/model-runner/inference-engines/",
+      "retrieved_at": "2026-12-03",
+      "evidence_type": "Official supported-backend documentation",
+      "observations": [
+        "llama.cpp default engine",
+        "Apple Silicon Metal route documented",
+        "Windows and Linux accelerator routes documented"
+      ],
+      "limitations": [
+        "Not a guarantee of every hardware combination",
+        "Do not derive CPU-only Windows DMR support from the broad all-platform statement"
+      ],
+      "source_ref": "turn745447215view4"
+    },
+    {
+      "id": "D-S04",
+      "title": "Docker Desktop settings and resource controls",
+      "url": "https://docs.docker.com/desktop/settings-and-maintenance/settings/",
+      "retrieved_at": "2026-12-03",
+      "evidence_type": "Official product configuration documentation",
+      "observations": [
+        "VM memory default 50% of host on Mac, Linux Desktop, Windows Hyper-V",
+        "WSL2 resource configuration separate"
+      ],
+      "limitations": [
+        "Configurable defaults are not fixed overhead",
+        "Host inference processes are outside VM budget"
+      ],
+      "source_ref": "turn997253823view3"
+    },
+    {
+      "id": "D-S05",
+      "title": "Docker Desktop license agreement overview",
+      "url": "https://docs.docker.com/subscription-billing/desktop-license/",
+      "retrieved_at": "2026-12-03",
+      "evidence_type": "Official subscription summary",
+      "observations": [
+        "Personal use and qualifying categories in free tier",
+        "Some organizational use requires paid subscription"
+      ],
+      "limitations": [
+        "Installation must use then-current terms",
+        "No individualized licensing or legal advice"
+      ],
+      "source_ref": "turn745447215view3"
+    },
+    {
+      "id": "D-S06",
+      "title": "Define AI Models in Docker Compose applications",
+      "url": "https://docs.docker.com/ai/compose/models-and-compose/",
+      "retrieved_at": "2026-12-03",
+      "evidence_type": "Official feature documentation",
+      "observations": [
+        "Compose models requires a supporting platform"
+      ],
+      "limitations": [
+        "Optional integration, not assumed minimum compatibility"
+      ],
+      "source_ref": "turn773104835search6"
+    },
+    {
+      "id": "D-S07",
+      "title": "Docker Desktop GPU support",
+      "url": "https://docs.docker.com/desktop/features/gpu/",
+      "retrieved_at": "2026-12-03",
+      "evidence_type": "Official platform documentation",
+      "observations": [
+        "Windows GPU support has platform-specific setup"
+      ],
+      "limitations": [
+        "Generic Docker portability does not imply hardware acceleration parity"
+      ],
+      "source_ref": "turn997253823view0"
+    },
+    {
+      "id": "D-S08",
+      "title": "Docker Desktop WSL2 backend",
+      "url": "https://docs.docker.com/desktop/features/wsl/",
+      "retrieved_at": "2026-12-03",
+      "evidence_type": "Official Windows backend documentation",
+      "observations": [
+        "Windows setup includes backend-specific requirements"
+      ],
+      "limitations": [
+        "Qualification must use actual host/WSL configuration"
+      ],
+      "source_ref": "turn997253823view1"
+    }
+  ]
+}
