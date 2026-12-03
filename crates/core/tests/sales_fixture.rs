@@ -1,8 +1,22 @@
+use std::path::{Path, PathBuf};
 use std::process::Command;
+
+use rusqlite::Connection;
 
 use serde_json::Value;
 
 const DRIVER: &str = env!("CARGO_BIN_EXE_sales_fixture");
+
+fn preview_blobs(directory: &Path) -> Vec<PathBuf> {
+    std::fs::read_dir(directory)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| {
+            path.extension()
+                .is_some_and(|extension| extension == "blob")
+        })
+        .collect()
+}
 
 #[test]
 fn publishes_the_reviewed_preview_through_the_real_worker() {
@@ -49,7 +63,7 @@ fn stores_only_successful_previews_when_given_an_artifact_directory() {
         .output()
         .unwrap();
     assert!(!failed.status.success());
-    assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 0);
+    assert!(preview_blobs(directory.path()).is_empty());
 
     let mut previews = Vec::new();
     for _ in 0..2 {
@@ -65,13 +79,28 @@ fn stores_only_successful_previews_when_given_an_artifact_directory() {
         );
         previews.push(result.stdout);
     }
-    let entries: Vec<_> = std::fs::read_dir(directory.path())
+    let entries = preview_blobs(directory.path());
+    assert_eq!(entries.len(), 1);
+    assert_eq!(std::fs::read(&entries[0]).unwrap(), previews[0]);
+    assert_eq!(previews[0], previews[1]);
+
+    let reference = entries[0].file_stem().unwrap().to_str().unwrap();
+    let conn = Connection::open(directory.path().join("runs.sqlite3")).unwrap();
+    let rows: Vec<(String, Option<String>)> = conn
+        .prepare("SELECT state, artifact_id FROM runs ORDER BY id")
+        .unwrap()
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
         .unwrap()
         .collect::<Result<_, _>>()
         .unwrap();
-    assert_eq!(entries.len(), 1);
-    assert_eq!(std::fs::read(entries[0].path()).unwrap(), previews[0]);
-    assert_eq!(previews[0], previews[1]);
+    assert_eq!(
+        rows,
+        [
+            ("failed".into(), None),
+            ("succeeded".into(), Some(reference.to_owned())),
+            ("succeeded".into(), Some(reference.to_owned())),
+        ]
+    );
 }
 
 #[test]
@@ -83,12 +112,7 @@ fn replays_the_saved_preview_in_a_new_process_and_rejects_tampering() {
         .output()
         .unwrap();
     assert!(preview.status.success());
-    let saved = std::fs::read_dir(directory.path())
-        .unwrap()
-        .next()
-        .unwrap()
-        .unwrap()
-        .path();
+    let saved = preview_blobs(directory.path()).pop().unwrap();
     let digest = saved.file_stem().unwrap();
     let replay = || {
         Command::new(DRIVER)

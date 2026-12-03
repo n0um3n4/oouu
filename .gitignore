@@ -1,1 +1,4 @@
 /target/
+runs.sqlite3
+runs.sqlite3-*
+*.blob

@@ -10,7 +10,8 @@ use std::time::{Duration, Instant};
 mod worker;
 
 use oouu_core::artifact::{ArtifactId, ArtifactStore};
-use oouu_core::fixture::compile_json;
+use oouu_core::fixture::{CompiledFixture, compile_json};
+use oouu_core::journal::{RunJournal, RunOutcome};
 use oouu_core::tool_run::{RunState, ToolCall, ToolPlan};
 
 const WORKFLOW: &[u8] =
@@ -107,14 +108,23 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
     let python = absolute(python)?;
     let fixture = compile_json(WORKFLOW).map_err(|error| format!("invalid fixture: {error:?}"))?;
-    let plan = ToolPlan::admit(&fixture, TOOLS)
+    let report = match artifact_directory {
+        Some(directory) => run_recorded(&python, &fixture, Path::new(&directory))?,
+        None => execute_fixture(&python, &fixture)?,
+    };
+    io::stdout().lock().write_all(&report)?;
+    Ok(())
+}
+
+fn execute_fixture(python: &Path, fixture: &CompiledFixture) -> Result<Vec<u8>, Box<dyn Error>> {
+    let plan = ToolPlan::admit(fixture, TOOLS)
         .map_err(|error| format!("fixture admission failed: {error:?}"))?;
     let deadline =
         Instant::now() + Duration::from_secs(u64::from(fixture.plan().timeout_seconds().get()));
     let mut state = plan.start();
     let mut progress = Progress::AwaitSource;
     while let RunState::Ready(ready) = state {
-        progress = match progress.dispatch(ready.call(), &python, deadline) {
+        progress = match progress.dispatch(ready.call(), python, deadline) {
             Ok(next) => next,
             Err(error) => {
                 let failure = ready.record_failure();
@@ -126,12 +136,32 @@ fn main() -> Result<(), Box<dyn Error>> {
     let (RunState::Succeeded, Progress::Preview(report)) = (state, progress) else {
         return Err("fixture did not finish with a preview".into());
     };
-    if let Some(directory) = artifact_directory {
-        let artifact = ArtifactStore::open(Path::new(&directory))?.publish(&report)?;
-        eprintln!("Stored preview {}.blob", artifact.id);
+    Ok(report)
+}
+
+fn run_recorded(
+    python: &Path,
+    fixture: &CompiledFixture,
+    directory: &Path,
+) -> Result<Vec<u8>, Box<dyn Error>> {
+    let store = ArtifactStore::open(directory)?;
+    let mut journal = RunJournal::open(&directory.join("runs.sqlite3"))?;
+    let run = journal.begin(fixture.id(), WORKFLOW)?;
+    let result = execute_fixture(python, fixture).and_then(|preview| {
+        let artifact = store.publish(&preview)?;
+        Ok((preview, artifact.id))
+    });
+    match result {
+        Ok((preview, artifact)) => {
+            let id = run.finish(RunOutcome::Succeeded(artifact))?;
+            eprintln!("Run {id} stored preview {artifact}.blob");
+            Ok(preview)
+        }
+        Err(error) => {
+            let id = run.finish(RunOutcome::Failed)?;
+            Err(format!("run {id} failed: {error}").into())
+        }
     }
-    io::stdout().lock().write_all(&report)?;
-    Ok(())
 }
 
 #[cfg(test)]
