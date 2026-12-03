@@ -22,6 +22,6 @@ Commits pushed after approval require a fresh review. Use squash merge and keep
 the validated PR title as the squash subject. Contributors with write access
 can opt in to GitHub auto-merge while these requirements are pending.
 
-The bootstrap test job covers contributor policy code. When the blueprint
-harness lands, add `make check` to the required `tests` job. Run the policy tests
-locally with `cd .github/policy && python3 -m unittest discover -v`.
+The required `tests` job runs the contributor policy suite and the blueprint's
+`make check`, `make demo`, and `make coverage` targets. Run the policy tests locally
+with `cd .github/policy && python3 -m unittest discover -v`.

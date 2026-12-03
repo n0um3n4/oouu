@@ -1,6 +1,8 @@
-name: Pull request
+name: Blueprint CI
 
 on:
+  push:
+    branches: [main]
   pull_request:
     branches: [main]
     types: [opened, reopened, synchronize, edited, ready_for_review]
@@ -11,6 +13,7 @@ permissions:
 jobs:
   policy:
     name: pr-policy
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
@@ -26,10 +29,10 @@ jobs:
       - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
         with:
           persist-credentials: false
-      - name: Install pinned coverage tooling
+      - name: Install pinned development tooling
         run: |
           python3 -m venv "$RUNNER_TEMP/policy-venv"
-          "$RUNNER_TEMP/policy-venv/bin/python" -m pip install coverage==7.18.0
+          "$RUNNER_TEMP/policy-venv/bin/python" -m pip install -r requirements-dev.txt
       - name: Run unit and end-to-end tests and enforce coverage
         working-directory: .github/policy
         run: |
@@ -46,3 +49,7 @@ jobs:
               if not totals[total] or totals[covered] * 100 < totals[total] * 90:
                   sys.exit(f"Coverage gate failed: {totals[covered]} of {totals[total]} for {covered}")
           ' "$RUNNER_TEMP/policy-coverage.json"
+      - name: Verify blueprint and synthetic demo
+        run: |
+          make check demo coverage PYTHON="$RUNNER_TEMP/policy-venv/bin/python"
+          git diff --exit-code -- quality/demo-result.json
