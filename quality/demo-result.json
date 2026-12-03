@@ -11,6 +11,17 @@
   "rows": 4,
   "currency": "MXN",
   "total": "10.00",
+  "report": {
+    "content_type": "text/plain",
+    "body": "Synthetic sales report\nTotal: MXN 10.00\nRows: 4\nSource: sales.fixture.csv, lines 2, 3, 4, 5\nSource SHA-256: c69f191b7fd6d08b13c9558be6ed59c21b1e9906b766b7658c7e6a8ca0d53b61\nCSV contract: synthetic-sales-csv-v1\n"
+  },
+  "draft": {
+    "recipient": "sales-preview@example.invalid",
+    "subject": "Synthetic sales report",
+    "body": "Synthetic sales report\nTotal: MXN 10.00\nRows: 4\nSource: sales.fixture.csv, lines 2, 3, 4, 5\nSource SHA-256: c69f191b7fd6d08b13c9558be6ed59c21b1e9906b766b7658c7e6a8ca0d53b61\nCSV contract: synthetic-sales-csv-v1\n",
+    "report_body_sha256": "d0f2402a2f1ae0d91b01c92d63914776709815aece3ec7781165cbb4e963af42",
+    "state": "DRAFT"
+  },
   "inference": "not_run",
   "email": "not_sent",
   "scope": "deterministic specification example only"

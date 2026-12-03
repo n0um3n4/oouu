@@ -80,4 +80,5 @@ tests/test_workflow_schema.py
 tests/test_workflow_turn_budget.py
 tools/__init__.py
 tools/sales_csv.py
+tools/sales_preview.py
 tools/spec_harness.py

@@ -11,6 +11,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from tools.sales_csv import CONTRACT_ID, MAX_SOURCE_BYTES, summarize_sales
+from tools.sales_preview import VerifiedSalesReport, draft_sales_email
 from tools.spec_harness import SpecError
 
 
@@ -46,6 +47,25 @@ class SalesCsvTests(unittest.TestCase):
             with self.subTest(expected=expected), self.assertRaisesRegex(SpecError, expected):
                 summarize_sales(source)
 
+    def test_report_requires_the_reviewed_snapshot_even_if_totals_match(self) -> None:
+        source = (ROOT / "examples" / "sales.fixture.csv").read_bytes()
+        changed = source.replace(b"demo-001", b"demo-999")
+        self.assertEqual(summarize_sales(changed).total, "10.00")
+        with self.assertRaisesRegex(AssertionError, "reviewed snapshot"):
+            VerifiedSalesReport.from_snapshot(changed)
+        changed_total = source.replace(b"0.10", b"0.11")
+        with self.assertRaisesRegex(AssertionError, "fixture total changed"):
+            VerifiedSalesReport.from_snapshot(changed_total)
+
+    def test_draft_binds_to_report_body(self) -> None:
+        source = (ROOT / "examples" / "sales.fixture.csv").read_bytes()
+        report = VerifiedSalesReport.from_snapshot(source)
+        draft = draft_sales_email(report)
+        self.assertEqual(draft.body, report.body)
+        self.assertEqual(draft.report_body_sha256, sha256(report.body.encode("utf-8")).hexdigest())
+        self.assertEqual(draft.state, "DRAFT")
+        self.assertEqual(draft.recipient, "sales-preview@example.invalid")
+
     def test_loading_demo_does_not_process_data(self) -> None:
         module = runpy.run_path(str(ROOT / "scripts" / "demo.py"))
         self.assertTrue(callable(module["main"]))
@@ -54,7 +74,8 @@ class SalesCsvTests(unittest.TestCase):
         with TemporaryDirectory() as directory:
             root = Path(directory)
             for name in ("examples/sales.fixture.csv", "scripts/demo.py",
-                         "tools/sales_csv.py", "tools/spec_harness.py", "tools/__init__.py"):
+                         "tools/sales_csv.py", "tools/sales_preview.py",
+                         "tools/spec_harness.py", "tools/__init__.py"):
                 target = root / name
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(ROOT / name, target)
@@ -73,6 +94,12 @@ class SalesCsvTests(unittest.TestCase):
             self.assertEqual(report["source_lines"], [2, 3, 4, 5])
             self.assertEqual(report["csv_contract"], CONTRACT_ID)
             self.assertEqual(report["total"], "10.00")
+            body = report["report"]["body"]
+            self.assertIn("Total: MXN 10.00", body)
+            self.assertIn("sales.fixture.csv, lines 2, 3, 4, 5", body)
+            self.assertIn(report["source_sha256"], body)
+            self.assertEqual(report["draft"]["body"], body)
+            self.assertEqual(report["draft"]["state"], "DRAFT")
             self.assertEqual(report["inference"], "not_run")
             self.assertEqual(report["email"], "not_sent")
             source.write_bytes(HEADER + b"changed,MXN,1.00\n")

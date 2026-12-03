@@ -1,18 +1,21 @@
 #!/usr/bin/env python3
-"""Compute an exact result from the included synthetic sales CSV."""
+"""Verify the synthetic sales fixture and write its report and draft."""
 
+from dataclasses import asdict
 import json
 from pathlib import Path
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from tools.sales_csv import CONTRACT_ID, CURRENCY, MAX_SOURCE_BYTES, summarize_sales  # noqa: E402
+from tools.sales_csv import CONTRACT_ID, CURRENCY, MAX_SOURCE_BYTES  # noqa: E402
+from tools.sales_preview import VerifiedSalesReport, draft_sales_email  # noqa: E402
 
 
 def main() -> None:
     with (ROOT / "examples" / "sales.fixture.csv").open("rb") as stream:
-        summary = summarize_sales(stream.read(MAX_SOURCE_BYTES + 1))
+        report = VerifiedSalesReport.from_snapshot(stream.read(MAX_SOURCE_BYTES + 1))
+    summary = report.summary
     result = {
         "source": "included synthetic sales.fixture.csv",
         "source_sha256": summary.source_sha256,
@@ -21,11 +24,11 @@ def main() -> None:
         "rows": len(summary.source_lines),
         "currency": CURRENCY,
         "total": summary.total,
+        "report": {"content_type": "text/plain", "body": report.body},
+        "draft": asdict(draft_sales_email(report)),
         "inference": "not_run", "email": "not_sent",
         "scope": "deterministic specification example only",
     }
-    if result["total"] != "10.00":
-        raise AssertionError("fixture total changed unexpectedly")
     (ROOT / "quality" / "demo-result.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(result, indent=2))
 
