@@ -169,3 +169,45 @@ fn recovery_cli_refuses_active_writers_and_recovers_abandoned_runs() {
     assert!(repeated.status.success());
     assert_eq!(repeated.stdout, b"Recovered 0 interrupted runs.\n");
 }
+
+#[test]
+fn lists_journal_history_and_replays_by_completed_run_id() {
+    let directory = tempfile::tempdir().unwrap();
+    let success = Command::new(DRIVER)
+        .arg("/usr/bin/python3")
+        .arg(directory.path())
+        .output()
+        .unwrap();
+    assert!(success.status.success());
+    let failure = Command::new(DRIVER)
+        .arg("/usr/bin/false")
+        .arg(directory.path())
+        .output()
+        .unwrap();
+    assert!(!failure.status.success());
+    let history = Command::new(DRIVER)
+        .arg("history")
+        .arg(directory.path())
+        .output()
+        .unwrap();
+    assert!(history.status.success());
+    let history: Value = serde_json::from_slice(&history.stdout).unwrap();
+    assert_eq!(history[0]["status"], "failed");
+    assert_eq!(history[1]["status"], "succeeded");
+    let replay = |id| {
+        Command::new(DRIVER)
+            .arg("replay-run")
+            .arg(directory.path())
+            .arg(id)
+            .output()
+            .unwrap()
+    };
+    let complete = replay("1");
+    assert!(complete.status.success());
+    assert_eq!(complete.stdout, success.stdout);
+    for invalid in ["0", "2", "3"] {
+        let refused = replay(invalid);
+        assert!(!refused.status.success());
+        assert!(refused.stdout.is_empty());
+    }
+}

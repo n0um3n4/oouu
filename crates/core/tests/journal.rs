@@ -155,3 +155,100 @@ fn upgrades_version_one_rows_and_retains_existing_terminal_events() {
         .unwrap();
     assert_eq!(event, ("failed".into(), None));
 }
+
+#[test]
+fn history_reads_committed_rows_during_a_run_and_limits_results() {
+    use oouu_core::journal::history::{RunHistory, RunStatus};
+
+    let directory = tempfile::tempdir().unwrap();
+    let database = directory.path().join("runs.sqlite3");
+    let mut owner = RunJournal::open(&database).unwrap();
+    for _ in 0..52 {
+        owner
+            .begin("sales", b"workflow")
+            .unwrap()
+            .finish(RunOutcome::Failed)
+            .unwrap();
+    }
+    {
+        let _active = owner.begin("sales", b"workflow").unwrap();
+        let history = RunHistory::open(&database).unwrap();
+        let rows = history.recent().unwrap();
+        assert_eq!(rows.len(), 50);
+        assert_eq!((rows[0].id, &rows[0].status), (53, &RunStatus::Running));
+        assert_eq!(rows[49].id, 4);
+        assert_eq!(history.get(1).unwrap().unwrap().status, RunStatus::Failed);
+        assert!(history.get(99).unwrap().is_none());
+    }
+    assert_eq!(owner.recover_interrupted().unwrap(), 1);
+    let history = RunHistory::open(&database).unwrap();
+    assert_eq!(
+        history.get(53).unwrap().unwrap().status,
+        RunStatus::Interrupted
+    );
+}
+
+#[test]
+fn history_does_not_create_or_migrate_a_journal() {
+    use oouu_core::journal::history::RunHistory;
+
+    let directory = tempfile::tempdir().unwrap();
+    let database = directory.path().join("runs.sqlite3");
+    assert!(RunHistory::open(&database).is_err());
+    assert!(!database.exists());
+    let mut journal = RunJournal::open(&database).unwrap();
+    journal
+        .begin("sales", b"workflow")
+        .unwrap()
+        .finish(RunOutcome::Failed)
+        .unwrap();
+    drop(journal);
+    let conn = Connection::open(&database).unwrap();
+    conn.execute_batch(
+        "ALTER TABLE runs DROP COLUMN failure_reason;
+         ALTER TABLE run_events DROP COLUMN failure_reason;
+         PRAGMA user_version = 1;",
+    )
+    .unwrap();
+    assert_eq!(
+        RunHistory::open(&database).unwrap().recent().unwrap().len(),
+        1
+    );
+    assert_eq!(
+        conn.pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))
+            .unwrap(),
+        1
+    );
+    conn.pragma_update(None, "user_version", 3).unwrap();
+    assert!(matches!(
+        RunHistory::open(&database),
+        Err(JournalError::UnsupportedSchema(3))
+    ));
+}
+
+#[test]
+fn history_rejects_a_corrupt_artifact_reference() {
+    use oouu_core::journal::history::RunHistory;
+
+    let directory = tempfile::tempdir().unwrap();
+    let database = directory.path().join("runs.sqlite3");
+    let mut journal = RunJournal::open(&database).unwrap();
+    journal
+        .begin("sales", b"workflow")
+        .unwrap()
+        .finish(RunOutcome::Failed)
+        .unwrap();
+    let conn = Connection::open(&database).unwrap();
+    conn.execute(
+        "UPDATE runs SET state = 'succeeded', artifact_id = 'bad hash'",
+        [],
+    )
+    .unwrap();
+    assert!(RunHistory::open(&database).unwrap().recent().is_err());
+    conn.execute("UPDATE runs SET failure_reason = 'unrecognized'", [])
+        .unwrap();
+    assert!(matches!(
+        RunHistory::open(&database).unwrap().get(1),
+        Err(JournalError::InvalidRecord)
+    ));
+}

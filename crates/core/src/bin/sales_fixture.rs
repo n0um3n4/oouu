@@ -11,6 +11,7 @@ mod worker;
 
 use oouu_core::artifact::{ArtifactId, ArtifactStore};
 use oouu_core::fixture::{CompiledFixture, compile_json};
+use oouu_core::journal::history::{RunHistory, RunStatus};
 use oouu_core::journal::{RunJournal, RunOutcome};
 use oouu_core::tool_run::{RunState, ToolCall, ToolPlan};
 
@@ -85,6 +86,49 @@ fn main() -> Result<(), Box<dyn Error>> {
     const USAGE: &str = "usage: sales_fixture <python-path> [artifact-directory]";
     let mut arguments = std::env::args_os().skip(1);
     let python = arguments.next().ok_or(USAGE)?;
+    if python == "history" || python == "replay-run" {
+        let directory = arguments
+            .next()
+            .ok_or("history and replay-run require an artifact directory")?;
+        let directory = Path::new(&directory);
+        let history = RunHistory::open(&directory.join("runs.sqlite3"))?;
+        if python == "history" && arguments.next().is_none() {
+            let rows: Vec<_> = history
+                .recent()?
+                .into_iter()
+                .map(|row| {
+                    let (status, artifact) = match row.status {
+                        RunStatus::Running => ("running", None),
+                        RunStatus::Failed => ("failed", None),
+                        RunStatus::Interrupted => ("interrupted", None),
+                        RunStatus::Succeeded(id) => ("succeeded", Some(id.to_string())),
+                    };
+                    serde_json::json!({
+                        "id": row.id, "workflow_id": row.workflow_id,
+                        "status": status, "artifact_id": artifact,
+                    })
+                })
+                .collect();
+            println!("{}", serde_json::to_string_pretty(&rows)?);
+            return Ok(());
+        }
+        if python == "replay-run" {
+            let id: i64 = arguments
+                .next()
+                .and_then(|value| value.into_string().ok())
+                .ok_or("replay-run requires a run ID")?
+                .parse()?;
+            if id < 1 || arguments.next().is_some() {
+                return Err("usage: sales_fixture replay-run <artifact-directory> <run-id>".into());
+            }
+            let row = history.get(id)?.ok_or("run was not found")?;
+            let RunStatus::Succeeded(artifact) = row.status else {
+                return Err("run has no completed preview".into());
+            };
+            return replay_preview(directory, artifact);
+        }
+        return Err("usage: sales_fixture history <artifact-directory>".into());
+    }
     if python == "recover" {
         const RECOVERY_USAGE: &str = "usage: sales_fixture recover <artifact-directory>";
         let directory = arguments.next().ok_or(RECOVERY_USAGE)?;
@@ -110,11 +154,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         if arguments.next().is_some() {
             return Err("usage: sales_fixture replay <artifact-directory> <sha256>".into());
         }
-        let bytes =
-            ArtifactStore::open(Path::new(&directory))?.read(hash.parse::<ArtifactId>()?)?;
-        validate_preview(&bytes)?;
-        io::stdout().lock().write_all(&bytes)?;
-        return Ok(());
+        return replay_preview(Path::new(&directory), hash.parse::<ArtifactId>()?);
     }
     let artifact_directory = arguments.next();
     if arguments.next().is_some() || Path::new(&python).file_name() == Some(python.as_os_str()) {
@@ -127,6 +167,13 @@ fn main() -> Result<(), Box<dyn Error>> {
         None => execute_fixture(&python, &fixture)?,
     };
     io::stdout().lock().write_all(&report)?;
+    Ok(())
+}
+
+fn replay_preview(directory: &Path, artifact: ArtifactId) -> Result<(), Box<dyn Error>> {
+    let bytes = ArtifactStore::open(directory)?.read(artifact)?;
+    validate_preview(&bytes)?;
+    io::stdout().lock().write_all(&bytes)?;
     Ok(())
 }
 

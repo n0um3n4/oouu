@@ -10,6 +10,7 @@ use rusqlite::{Connection, TransactionBehavior, params};
 use sha2::{Digest, Sha256};
 
 use crate::artifact::ArtifactId;
+pub mod history;
 
 #[derive(Debug)]
 pub enum JournalError {
@@ -19,6 +20,7 @@ pub enum JournalError {
     UnsupportedSchema(i64),
     WalUnavailable,
     InvalidTransition,
+    InvalidRecord,
 }
 
 impl fmt::Display for JournalError {
@@ -31,6 +33,7 @@ impl fmt::Display for JournalError {
                 write!(formatter, "unsupported journal schema {version}")
             }
             Self::WalUnavailable => formatter.write_str("SQLite WAL mode is unavailable"),
+            Self::InvalidRecord => formatter.write_str("journal contains an invalid run record"),
             Self::InvalidTransition => formatter.write_str("journal run is no longer running"),
         }
     }
