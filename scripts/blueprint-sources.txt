@@ -9,8 +9,10 @@ README.md
 SECURITY.md
 VALIDATION_REPORT.md
 crates/core/Cargo.toml
+crates/core/src/fixture.rs
 crates/core/src/lib.rs
 crates/core/src/workflow.rs
+crates/core/tests/fixture.rs
 crates/core/tests/workflow.rs
 deploy/compose.reference.yaml
 docs/ACCEPTANCE_MATRIX.md

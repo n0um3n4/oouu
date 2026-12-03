@@ -54,7 +54,7 @@ On Windows, these contributor commands can run in WSL2. End users are not expect
 
 ## Rust workflow compiler
 
-Run `make rust-check` for formatting, Clippy, and tests on the pinned toolchain. The `oouu-core` crate compiles typed in-memory plans and returns their dependency order. Workflow execution, JSON loading, and runtime authorization remain future work.
+Run `make rust-check` for formatting, Clippy, and tests on the pinned toolchain. The `oouu-core` crate compiles typed in-memory plans and returns their dependency order. The fixture loader accepts version 1 JSON, caps input at 64 KiB, and preserves node metadata alongside the compiled plan. Workflow execution and runtime authorization remain future work.
 
 ## Delivery boundaries
 
