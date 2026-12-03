@@ -1,0 +1,59 @@
+# Local Agent Workflows — engineering blueprint
+
+**Revision:** 0.1, 2026-12-03. **Status:** proposed architecture and implementation backlog, with executable specification checks. **Audience:** ordinary laptop users; implementers are experienced engineers.
+
+Build a local-first application that downloads suitable public model weights, runs inference on the user's machine, and coordinates specialized agents and deterministic tools through reliable workflows. The first useful task is: find selected spreadsheets, calculate a verifiable report, prepare an email, and send only within the user's approved scope.
+
+This package contains the roadmap, product requirements, architecture, eight RFCs, fourteen ADRs, language guidelines, performance and security plans, a detailed backlog, example contracts, a Makefile, and a small tested Python specification harness. **It does not contain a finished agent runtime, user interface, model downloader, inference engine, or email sender.** No model weights or customer files are included. Coverage of the specification harness is distinct from coverage of the future framework.
+
+## Start here
+
+1. [Product requirements](docs/PRODUCT_REQUIREMENTS.md): what the application must do and what is deliberately deferred.
+2. [Hardware and audience](docs/HARDWARE_AND_AUDIENCE.md): evidence, uncertainties, and 8/16/32 GB design tiers.
+3. [Deployment and UX](docs/DEPLOYMENT_AND_UX.md): Docker Compose, a simple local browser UI, guided model choice, and platform caveats.
+4. [Architecture](docs/ARCHITECTURE.md), [protocols](docs/PROTOCOLS.md), and [model strategy](docs/MODEL_STRATEGY.md).
+5. [Roadmap](docs/ROADMAP.md), [90-story backlog](docs/BACKLOG.md), and [acceptance matrix](docs/ACCEPTANCE_MATRIX.md).
+6. [RFC index](docs/rfcs/README.md) and [ADR index](docs/adrs/README.md).
+7. [Language guidelines](docs/engineering/LANGUAGE_GUIDELINES.md), [performance](docs/engineering/PERFORMANCE.md), [tests](docs/engineering/TEST_STRATEGY.md), [security](docs/engineering/SECURITY_AND_PRIVACY.md), and [release operations](docs/engineering/RELEASE_OPERATIONS.md).
+8. [Developer workflow](docs/DEVELOPER_WORKFLOW.md) and [validation report](quality/VALIDATION_REPORT.md).
+
+## Main design decisions
+
+| Concern | Proposed decision |
+| --- | --- |
+| Distribution | Docker Compose with a localhost browser UI; guided platform launchers for consumers. |
+| Runtime | Rust control plane, explicit durable state machine, SQLite on a local durable volume. |
+| Inference | Versioned llama.cpp adapter; CPU container baseline; qualified optional host acceleration. |
+| Agents | Roles with separate instructions, tools, and model profiles; a memory-aware pool shares or swaps qualified models. |
+| Data tools | Isolated Python workers; declarative validated calculations; exact numeric policies. |
+| Interface | TypeScript, simple task templates first, accessible visual workflow editing second. |
+| Models | Automatic recommendation from curated manifests, hardware measurements, task qualification, and license eligibility. |
+| Data movement | Local inference by default; separately authorized model downloads and email egress. |
+| Safety | Read-only source imports, bounded workers, approval-bound outbox, fail-closed authorization. |
+| Quality | Conventional tests, fault injection, model evaluations, performance qualification, and usability studies. |
+
+Docker makes distribution reproducible; it does not eliminate hardware, security, licensing, or usability work. A containerized Linux inference process on a Mac must not be assumed to have host Metal access. An ordinary browser cannot mount arbitrary host folders into a container. Both issues have explicit designs and release gates in this package.
+
+## Try the specification checks
+
+Use Python 3.12+, GNU Make, and the pinned development requirements. The small semantic harness itself is dependency-free; its full test suite also checks JSON Schemas, and coverage uses the pinned measurement tool.
+
+```bash
+make help
+make bootstrap
+make test
+make demo
+make check
+make coverage
+make package
+```
+
+`make demo` processes only included synthetic CSV data and writes a local result. It does not run a model or send email. `make check` validates this blueprint. Future-runtime targets fail with an explicit message until their implementation exists; they never report an absent component as passing.
+
+On Windows, these contributor commands can run in WSL2. End users are not expected to install Python, Rust, Node, or Make: the proposed product launcher and images supply their runtime. Actual consumer installers and images remain backlog work.
+
+## Delivery boundaries
+
+The project name is descriptive and provisional. See the [source license](LICENSE). Upstream inference engines, models, dependencies, and Docker Desktop have their own terms. Public availability of weights does not establish redistribution or commercial-use permission.
+
+All durations, model-size tiers, throughput budgets, coverage thresholds, and release gates are **planning proposals unless explicitly identified as measured in the validation report**. Research URLs and limitations are recorded in [sources](docs/SOURCES.md).
