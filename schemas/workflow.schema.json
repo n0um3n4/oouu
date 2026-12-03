@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:oouu:workflow:fixture:v1",
+  "title": "Blueprint workflow fixture v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "id", "network_mode", "limits", "nodes"],
+  "properties": {
+    "schema_version": {"type": "integer", "const": 1},
+    "id": {"$ref": "#/$defs/identifier"},
+    "network_mode": {"enum": ["strict_offline", "connectors_only"]},
+    "notes": {"type": "string"},
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["max_agent_turns", "timeout_seconds"],
+      "properties": {
+        "max_agent_turns": {"type": "integer", "minimum": 1, "maximum": 64},
+        "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 86400}
+      }
+    },
+    "nodes": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 128,
+      "items": {"$ref": "#/$defs/node"}
+    }
+  },
+  "if": {
+    "properties": {"network_mode": {"const": "strict_offline"}}
+  },
+  "then": {
+    "properties": {
+      "nodes": {
+        "items": {"properties": {"kind": {"not": {"const": "connector"}}}}
+      }
+    }
+  },
+  "$defs": {
+    "identifier": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_-]{0,63}(?![\\s\\S])"
+    },
+    "node": {
+      "type": "object",
+      "required": ["id", "kind", "depends_on"],
+      "properties": {
+        "id": {"$ref": "#/$defs/identifier"},
+        "depends_on": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/identifier"}
+        },
+        "inputs": {"type": "object"}
+      },
+      "oneOf": [
+        {"$ref": "#/$defs/tool"},
+        {"$ref": "#/$defs/agent"},
+        {"$ref": "#/$defs/approval"},
+        {"$ref": "#/$defs/connector"}
+      ],
+      "unevaluatedProperties": false
+    },
+    "tool": {
+      "required": ["tool"],
+      "properties": {
+        "kind": {"const": "tool"},
+        "tool": {"type": "string", "minLength": 1, "not": {"const": "email.send"}}
+      }
+    },
+    "agent": {
+      "required": ["role", "model_profile", "max_turns"],
+      "properties": {
+        "kind": {"const": "agent"},
+        "role": {"$ref": "#/$defs/identifier"},
+        "model_profile": {"$ref": "#/$defs/identifier"},
+        "max_turns": {"type": "integer", "minimum": 1, "maximum": 64}
+      }
+    },
+    "approval": {
+      "properties": {"kind": {"const": "approval"}}
+    },
+    "connector": {
+      "required": ["tool"],
+      "properties": {
+        "kind": {"const": "connector"},
+        "tool": {"const": "email.send"}
+      }
+    }
+  }
+}

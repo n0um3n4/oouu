@@ -1,0 +1,73 @@
+{
+  "schema_version": 1,
+  "id": "spreadsheet-report-draft",
+  "network_mode": "strict_offline",
+  "limits": {
+    "max_agent_turns": 8,
+    "timeout_seconds": 600
+  },
+  "nodes": [
+    {
+      "id": "discover",
+      "kind": "tool",
+      "depends_on": [],
+      "tool": "files.discover",
+      "inputs": {
+        "source_grant": "user_selected_imports"
+      }
+    },
+    {
+      "id": "inspect",
+      "kind": "tool",
+      "depends_on": [
+        "discover"
+      ],
+      "tool": "sheets.inspect"
+    },
+    {
+      "id": "map-columns",
+      "kind": "agent",
+      "depends_on": [
+        "inspect"
+      ],
+      "role": "analyst",
+      "model_profile": "column-mapping-auto",
+      "max_turns": 3
+    },
+    {
+      "id": "calculate",
+      "kind": "tool",
+      "depends_on": [
+        "map-columns"
+      ],
+      "tool": "tables.aggregate"
+    },
+    {
+      "id": "verify",
+      "kind": "tool",
+      "depends_on": [
+        "calculate"
+      ],
+      "tool": "tables.verify"
+    },
+    {
+      "id": "draft",
+      "kind": "agent",
+      "depends_on": [
+        "verify"
+      ],
+      "role": "writer",
+      "model_profile": "report-writing-auto",
+      "max_turns": 3
+    },
+    {
+      "id": "render",
+      "kind": "tool",
+      "depends_on": [
+        "draft"
+      ],
+      "tool": "reports.render"
+    }
+  ],
+  "notes": "Illustrative static workflow only. No executor, live inference, or email submission is implemented."
+}

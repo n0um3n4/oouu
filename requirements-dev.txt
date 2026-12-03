@@ -1,0 +1,3 @@
+# Blueprint validation only. Product dependency locks are separate future work.
+coverage==7.18.0
+jsonschema==4.26.0
