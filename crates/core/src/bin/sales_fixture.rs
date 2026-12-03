@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 #[path = "sales_fixture/worker.rs"]
 mod worker;
 
+use oouu_core::artifact::ArtifactStore;
 use oouu_core::fixture::compile_json;
 use oouu_core::tool_run::{RunState, ToolCall, ToolPlan};
 
@@ -75,12 +76,12 @@ fn invoke_python(
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
+    const USAGE: &str = "usage: sales_fixture <python-path> [artifact-directory]";
     let mut arguments = std::env::args_os().skip(1);
-    let python = arguments
-        .next()
-        .ok_or("usage: sales_fixture <python-path>")?;
+    let python = arguments.next().ok_or(USAGE)?;
+    let artifact_directory = arguments.next();
     if arguments.next().is_some() || Path::new(&python).file_name() == Some(python.as_os_str()) {
-        return Err("usage: sales_fixture <python-path>".into());
+        return Err(USAGE.into());
     }
     let python = absolute(python)?;
     let fixture = compile_json(WORKFLOW).map_err(|error| format!("invalid fixture: {error:?}"))?;
@@ -103,6 +104,10 @@ fn main() -> Result<(), Box<dyn Error>> {
     let (RunState::Succeeded, Progress::Preview(report)) = (state, progress) else {
         return Err("fixture did not finish with a preview".into());
     };
+    if let Some(directory) = artifact_directory {
+        let artifact = ArtifactStore::open(Path::new(&directory))?.publish(&report)?;
+        eprintln!("Stored preview {}.blob", artifact.id);
+    }
     io::stdout().lock().write_all(&report)?;
     Ok(())
 }

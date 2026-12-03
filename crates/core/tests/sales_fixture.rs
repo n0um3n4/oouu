@@ -39,3 +39,37 @@ fn missing_arguments_and_worker_failures_do_not_publish() {
     assert!(failed.stdout.is_empty());
     assert!(String::from_utf8_lossy(&failed.stderr).contains("summarize"));
 }
+
+#[test]
+fn stores_only_successful_previews_when_given_an_artifact_directory() {
+    let directory = tempfile::tempdir().unwrap();
+    let failed = Command::new(DRIVER)
+        .arg("/usr/bin/false")
+        .arg(directory.path())
+        .output()
+        .unwrap();
+    assert!(!failed.status.success());
+    assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 0);
+
+    let mut previews = Vec::new();
+    for _ in 0..2 {
+        let result = Command::new(DRIVER)
+            .arg("/usr/bin/python3")
+            .arg(directory.path())
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        previews.push(result.stdout);
+    }
+    let entries: Vec<_> = std::fs::read_dir(directory.path())
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(std::fs::read(entries[0].path()).unwrap(), previews[0]);
+    assert_eq!(previews[0], previews[1]);
+}

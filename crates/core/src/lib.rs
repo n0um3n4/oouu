@@ -2,6 +2,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod artifact;
 pub mod fixture;
 pub mod tool_run;
 pub mod workflow;
