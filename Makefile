@@ -1,0 +1,72 @@
+.DEFAULT_GOAL := help
+SHELL := /bin/sh
+PYTHON ?= $(if $(wildcard .venv/bin/python),.venv/bin/python,python3)
+
+.PHONY: help bootstrap test test-spec validate docs-check lint check demo coverage package clean \
+        runtime-check rust-check worker-check ui-check benchmark docker-check
+
+help: ## Show implemented blueprint commands and future-runtime boundaries.
+	@printf '%s\n' 'Implemented: bootstrap test validate docs-check lint check demo coverage package clean' \
+	  'Future implementation gates: runtime-check rust-check worker-check ui-check benchmark docker-check' \
+	  'This repository is a blueprint and specification harness; no product runtime exists yet.'
+
+bootstrap: ## Install pinned blueprint validation dependencies into .venv (network required).
+	python3 -m venv .venv
+	.venv/bin/python -m pip install -r requirements-dev.txt
+
+test: test-spec ## Run semantic and JSON Schema specification tests after bootstrap.
+
+test-spec:
+	"$(PYTHON)" scripts/run_tests.py
+
+validate: ## Validate JSON Schemas, examples, links, and 90-story dependency graph.
+	"$(PYTHON)" scripts/validate_blueprint.py
+
+docs-check: validate ## Includes Markdown fences and local-link checks.
+
+lint: ## Compile first-party Python source; product language linters are separate future gates.
+	"$(PYTHON)" -m compileall -q tools scripts tests
+
+check: lint test validate ## Verify this delivered blueprint only.
+
+demo: ## Compute exact totals from included synthetic CSV; no model or email.
+	"$(PYTHON)" scripts/demo.py
+
+coverage: ## Measure spec-harness lines/branches, separate from future framework coverage.
+	"$(PYTHON)" -m coverage erase
+	"$(PYTHON)" -m coverage run --branch --source=tools scripts/run_tests.py
+	"$(PYTHON)" -m coverage report
+	"$(PYTHON)" -m coverage json -o quality/coverage.json
+	"$(PYTHON)" scripts/check_coverage.py
+
+package: check ## Create consolidated Markdown guide and source ZIP in dist/.
+	"$(PYTHON)" scripts/package_blueprint.py
+
+runtime-check: rust-check worker-check ui-check ## Blocks until real components exist.
+
+rust-check:
+	@test -f Cargo.toml -a -f Cargo.lock || { printf '%s\n' 'BLOCKED: Rust runtime and lockfile are not implemented. See ROADMAP M0-M2.'; exit 2; }
+	cargo fmt --all --check
+	cargo clippy --workspace --all-targets -- -D warnings
+	cargo test --workspace --locked
+
+worker-check:
+	@test -f workers/pyproject.toml || { printf '%s\n' 'BLOCKED: production Python worker is not implemented.'; exit 2; }
+	@printf '%s\n' 'BLOCKED: wire pinned worker lint/type/property/coverage commands after its dependency lock exists.'
+	@exit 2
+
+ui-check:
+	@test -f apps/ui/package.json || { printf '%s\n' 'BLOCKED: browser UI is not implemented.'; exit 2; }
+	@printf '%s\n' 'BLOCKED: wire pinned UI type/unit/accessibility/browser checks after the package-manager lock exists.'
+	@exit 2
+
+benchmark:
+	@printf '%s\n' 'BLOCKED: no local model/runtime benchmark exists. See docs/engineering/PERFORMANCE.md.'
+	@exit 2
+
+docker-check:
+	@printf '%s\n' 'BLOCKED: deploy/compose.reference.yaml is a design template; release images and product services do not exist.'
+	@exit 2
+
+clean: ## Delete reproducible packaging and Python caches only; never user/model data.
+	"$(PYTHON)" -c 'from pathlib import Path; import shutil; shutil.rmtree("dist", ignore_errors=True); [shutil.rmtree(p, ignore_errors=True) for d in ("tools", "scripts", "tests") for p in Path(d).rglob("__pycache__")]'
