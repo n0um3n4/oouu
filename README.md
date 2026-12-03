@@ -78,6 +78,8 @@ Run `cargo run --quiet --locked -p oouu-core --bin model_candidate` to print the
 
 A recorded [Linux CPU smoke result](quality/linux-cpu-smoke.json) covers one synthetic completion. Reproduce it with `python3 scripts/smoke_local_model.py BACKEND_ARCHIVE MODEL_GGUF` using the pinned [llama.cpp release](https://github.com/ggml-org/llama.cpp/releases/tag/b12972) and [catalog artifact](models/catalog/qwen2.5-0.5b-q4-k-m.json). This is feasibility evidence. Model qualification requires the task corpus, measured resource limits, and isolation checks.
 
+The [offline smoke evidence](quality/linux-offline-smoke.json) repeats the CPU completion and the deterministic sales demo independently in a fresh Linux network namespace. After downloading and verifying the public assets, use `unshare --user --map-root-user --net` to run the smoke command above and the prebuilt `target/debug/sales_fixture` command from the repository root. The check requires Linux user namespaces.
+
 ## Delivery boundaries
 
 The project name is descriptive and provisional. See the [source license](LICENSE). Upstream inference engines, models, dependencies, and Docker Desktop have their own terms. Public availability of weights does not establish redistribution or commercial-use permission.

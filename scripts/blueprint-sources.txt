@@ -89,6 +89,7 @@ quality/demo-result.json
 quality/future-target-checks.json
 quality/gates.json
 quality/linux-cpu-smoke.json
+quality/linux-offline-smoke.json
 quality/test-results.json
 requirements-dev.txt
 rust-toolchain.toml

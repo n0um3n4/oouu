@@ -1,0 +1,27 @@
+{
+  "scope": "separate CPU inference and deterministic fixture checks",
+  "status": "passed",
+  "platform": "linux-x86_64",
+  "network": {
+    "isolation": "fresh Linux network namespace",
+    "interfaces": [
+      "lo"
+    ]
+  },
+  "model_smoke": {
+    "scope": "one synthetic CPU completion, feasibility only",
+    "status": "passed",
+    "platform": "linux-x86_64",
+    "backend": "llama.cpp b12972",
+    "backend_archive_sha256": "8d3429e98b01976314212e41a2b710ecddccf3323692f3e6bb6e7ce6d628f639",
+    "model": "qwen2.5-0.5b-instruct-q4-k-m",
+    "model_revision": "9217f5db79a29953eb74d5343926648285ec7e67",
+    "model_sha256": "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db",
+    "qualification": "candidate",
+    "context_tokens": 512,
+    "generation_limit": 24,
+    "threads": 2,
+    "first_answer": "cherry"
+  },
+  "deterministic_sales_preview": "matched reviewed fixture"
+}

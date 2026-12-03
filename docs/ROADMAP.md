@@ -76,7 +76,7 @@ flowchart TD
 
 Evaluation, security, and testing begin at M0. Their later milestones mean completed assurance work, not permission to defer basic controls.
 
-The deterministic Rust sales demo runs the synthetic CSV-to-draft workflow and records results, tool attempts, and recovery outcomes. The [Linux CPU smoke result](../quality/linux-cpu-smoke.json) establishes that the pinned evaluation candidate can generate a synthetic completion. The M1 exit still requires a model in the workflow, task-level evaluation, and observed offline execution. The production worker, UI, and Compose stack remain open release gates.
+The deterministic Rust sales demo runs the synthetic CSV-to-draft workflow and records results, tool attempts, and recovery outcomes. The [Linux CPU smoke result](../quality/linux-cpu-smoke.json) establishes that the pinned evaluation candidate can generate a synthetic completion. The M1 exit still requires a model in the workflow, task-level evaluation, and observed offline execution of the integrated workflow. Separate [offline smoke checks](../quality/linux-offline-smoke.json) passed in a Linux network namespace with only loopback. The production worker, UI, and Compose stack remain open release gates.
 
 ## 5. Workstream sequencing
 
