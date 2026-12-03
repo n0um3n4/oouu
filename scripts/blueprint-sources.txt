@@ -50,6 +50,7 @@ docs/rfcs/RFC-007.md
 docs/rfcs/RFC-008.md
 examples/model_manifest.fixture.json
 examples/model_residency.fixture.json
+examples/sales-previous.fixture.csv
 examples/sales.fixture.csv
 examples/spreadsheet_report_draft.json
 examples/spreadsheet_report_email.json
@@ -75,10 +76,12 @@ tests/test_model_fixture_contracts.py
 tests/test_package_blueprint.py
 tests/test_run_tests.py
 tests/test_sales_csv.py
+tests/test_sales_source.py
 tests/test_spec_harness.py
 tests/test_workflow_schema.py
 tests/test_workflow_turn_budget.py
 tools/__init__.py
 tools/sales_csv.py
 tools/sales_preview.py
+tools/sales_source.py
 tools/spec_harness.py

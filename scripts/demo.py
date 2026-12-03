@@ -8,16 +8,16 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from tools.sales_csv import CONTRACT_ID, CURRENCY, MAX_SOURCE_BYTES  # noqa: E402
+from tools.sales_csv import CONTRACT_ID, CURRENCY  # noqa: E402
 from tools.sales_preview import VerifiedSalesReport, draft_sales_email  # noqa: E402
+from tools.sales_source import SOURCE_NAME, read_sales_fixture  # noqa: E402
 
 
 def main() -> None:
-    with (ROOT / "examples" / "sales.fixture.csv").open("rb") as stream:
-        report = VerifiedSalesReport.from_snapshot(stream.read(MAX_SOURCE_BYTES + 1))
+    report = VerifiedSalesReport.from_snapshot(read_sales_fixture(ROOT / "examples"))
     summary = report.summary
     result = {
-        "source": "included synthetic sales.fixture.csv",
+        "source": f"included synthetic {SOURCE_NAME}",
         "source_sha256": summary.source_sha256,
         "source_lines": summary.source_lines,
         "csv_contract": CONTRACT_ID,
