@@ -74,6 +74,8 @@ Use `sales_fixture history /path/to/artifacts` to list the 50 most recent runs. 
 
 Run `cargo run --quiet --locked -p oouu-core --bin hardware_probe` for local Linux memory observations. The output labels unknown cgroup data and reports only the process-visible hierarchy.
 
+Run `cargo run --quiet --locked -p oouu-core --bin model_candidate` to print the pinned evaluation candidate. Pass `--verify` to check its public GGUF bytes from standard input. The command performs no download.
+
 ## Delivery boundaries
 
 The project name is descriptive and provisional. See the [source license](LICENSE). Upstream inference engines, models, dependencies, and Docker Desktop have their own terms. Public availability of weights does not establish redistribution or commercial-use permission.

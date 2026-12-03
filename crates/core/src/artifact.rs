@@ -23,8 +23,12 @@ impl fmt::Display for ArtifactId {
 }
 
 impl ArtifactId {
+    pub(crate) fn from_sha256(bytes: [u8; 32]) -> Self {
+        Self(bytes)
+    }
+
     fn of(bytes: &[u8]) -> Self {
-        Self(Sha256::digest(bytes).into())
+        Self::from_sha256(Sha256::digest(bytes).into())
     }
 }
 

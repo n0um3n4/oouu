@@ -11,6 +11,7 @@ VALIDATION_REPORT.md
 crates/core/Cargo.toml
 crates/core/src/artifact.rs
 crates/core/src/bin/hardware_probe.rs
+crates/core/src/bin/model_candidate.rs
 crates/core/src/bin/sales_fixture.rs
 crates/core/src/bin/sales_fixture/worker.rs
 crates/core/src/fixture.rs
@@ -18,12 +19,14 @@ crates/core/src/hardware.rs
 crates/core/src/journal.rs
 crates/core/src/journal/history.rs
 crates/core/src/lib.rs
+crates/core/src/model_candidate.rs
 crates/core/src/tool_run.rs
 crates/core/src/workflow.rs
 crates/core/tests/artifact.rs
 crates/core/tests/fixture.rs
 crates/core/tests/hardware_probe.rs
 crates/core/tests/journal.rs
+crates/core/tests/model_candidate.rs
 crates/core/tests/sales_fixture.rs
 crates/core/tests/tool_run.rs
 crates/core/tests/workflow.rs
@@ -77,6 +80,7 @@ examples/sales.fixture.csv
 examples/spreadsheet_report_deterministic.json
 examples/spreadsheet_report_draft.json
 examples/spreadsheet_report_email.json
+models/catalog/qwen2.5-0.5b-q4-k-m.json
 quality/VALIDATION_REPORT.md
 quality/blueprint-checks.json
 quality/coverage-summary.json

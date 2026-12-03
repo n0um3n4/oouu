@@ -6,5 +6,6 @@ pub mod artifact;
 pub mod fixture;
 pub mod hardware;
 pub mod journal;
+pub mod model_candidate;
 pub mod tool_run;
 pub mod workflow;
