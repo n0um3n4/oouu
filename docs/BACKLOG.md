@@ -681,3 +681,333 @@ As a user, I want conflicting agent results handled transparently so agreement b
 **Verification:** Conflicting-result fixtures; false-consensus evals; bounded-reconciliation and fallback-set enforcement tests; attempt profile/replay checks; verifier override and escalation cases.
 
 **Planning:** P1; first completion target M4; size M. **Status:** Not started.
+
+## E11 — Email composition, outbox, and delivery
+
+Provide useful external delivery with exact review, explicit authorization, and honest handling of uncertain network outcomes.
+
+**Release gates:** G02, G05, G07, G09, G12.
+
+### US-11-01 — Prepare complete email drafts from verified artifacts
+
+As a user, I want a draft containing the requested report so I can inspect what would leave my machine.
+
+**Acceptance:** Given a verified report and user-selected or previously authorized recipient identity, when composition completes, then the exact envelope recipients, headers, subject, body, and attachment identities are available for review; ambiguous recipients and unsupported attachments require resolution before authorization.
+
+**Dependencies:** US-09-03; US-09-04; US-06-01.
+
+**Verification:** MIME construction tests; recipient ambiguity and injection cases; attachment integrity; unsupported-content draft failures.
+
+**Planning:** P0; first completion target M3; size M. **Status:** Not started.
+
+### US-11-02 — Apply one-shot and recurring send authorization
+
+As a user, I want to approve an exact draft or a narrow recurring policy so email automation respects my decisions.
+
+**Acceptance:** Given a draft and applicable approval policy, when send is requested, then the actual recipients, content/attachment hashes, credential identity, and policy constraints match the authorization; changed data invalidates one-shot approval, known-safe failures before submission may retry under the same stable logical send identity, and previously authorized routine sends do not require unrelated repeated prompts.
+
+**Dependencies:** US-11-01; US-06-05.
+
+**Verification:** Recipient/content/hash mismatch tests; recurring-policy scope checks; revoked and expired approval; review-to-send race tests.
+
+**Planning:** P0; first completion target M3; size L. **Status:** Not started.
+
+### US-11-03 — Implement a durable outbox with stable operation identity
+
+As a user, I want scheduled or retried delivery recorded so a restart does not casually send the same report twice.
+
+**Acceptance:** Given an authorized send operation (local-sink only in M3), when it enters the outbox, then its operation identity and immutable proposal are durable before network submission, workers claim it with fencing, and state transitions distinguish pre-submit failure, submitting, accepted, rejected, and unknown; Message-ID alone is not treated as provider deduplication.
+
+**Dependencies:** US-11-02; US-05-02; US-05-04.
+
+**Verification:** Outbox state-machine and lease tests; duplicate enqueue cases; crash-at-every-boundary injection; immutable-message checks.
+
+**Planning:** P0; first completion target M3; size L. **Status:** Not started.
+
+### US-11-04 — Deliver through a narrowly configured connector
+
+As a user, I want a supported mail connector to deliver an authorized message without granting agents general network access.
+
+**Acceptance:** Given an enabled qualified connector and valid authorization, when real delivery occurs at M4 or later, then off-device transport requires certificate-verified TLS with no plaintext downgrade, credentials/endpoints remain scoped, and every envelope recipient must be accepted before message DATA is sent. Any rejected recipient aborts that transaction and is reported; only the connector gets necessary egress. Plaintext sinks are explicitly local test-only modes, never remote production defaults.
+
+**Dependencies:** US-11-03; US-06-02; US-06-04.
+
+**Verification:** Local SMTP sink integration; mixed accepted/rejected RCPT tests proving no DATA is sent; invalid-certificate, unavailable-STARTTLS and downgrade tests; off-device test-mode rejection; egress tests; separately authorized provider smoke test.
+
+**Planning:** P0; first completion target M4; size L. **Status:** Not started.
+
+### US-11-05 — Reconcile uncertain outcomes without blind resending
+
+As a user, I want an honest unknown status after a lost acknowledgement so a network failure does not produce duplicate emails.
+
+**Acceptance:** Given a connection loss after possible provider acceptance, when recovery runs, then the message is marked unknown and not automatically resent; supported reconciliation checks or an informed manual decision resolve it, and provider acceptance is never labeled proof of recipient delivery.
+
+**Dependencies:** US-11-03; US-11-04.
+
+**Verification:** Fault injection before/after SMTP acceptance; unknown-state persistence; no-auto-retry assertions; reconciliation and manual-resolution audit tests.
+
+**Planning:** P0; first completion target M4; size L. **Status:** Not started.
+
+## E12 — Simple browser UI and consumer workflow authoring
+
+Allow ordinary users to select tasks, understand model recommendations, connect compatible agent roles, and review results without learning the runtime internals.
+
+**Release gates:** G03, G05, G12, G17.
+
+### US-12-01 — Guide Docker prerequisites and first-run setup
+
+As a non-developer, I want guided setup that explains what is needed so I can start the app without guessing terminal commands or virtualization settings.
+
+**Acceptance:** Given a supported host, when setup starts, then Docker availability/version, virtualization/resource allocation, storage, and loopback access are checked; installation/licensing prerequisites are disclosed, errors are actionable, and model download and host-folder sharing require explicit choices.
+
+**Dependencies:** US-02-01; US-17-01; US-03-02.
+
+**Verification:** First-run host matrix; absent/stopped Docker and low-VM-memory cases; privacy/consent screen checks; novice setup observation.
+
+**Planning:** P0; first completion target M3; size L. **Status:** Not started.
+
+### US-12-02 — Offer templates and a typed visual workflow editor
+
+As an ordinary user, I want to choose a task template and connect compatible agent steps so useful workflows do not require YAML or programming.
+
+**Acceptance:** Given a supported template or graph edit, when nodes are connected or configured, then incompatible ports and missing permissions are explained, valid flows persist through the runtime schema, and task decomposition stays within the validated static graph, recommended role/model assignments and their aggregate footprint are visible, and advanced overrides remain optional; the initial spreadsheet/report/email template works without editing code.
+
+**Dependencies:** US-05-01; US-10-01; US-01-01.
+
+**Verification:** Graph UI component/property tests; schema round trips; invalid-edge feedback; end-to-end template creation and edit tests.
+
+**Planning:** P0; first completion target M3; size L. **Status:** Not started.
+
+### US-12-03 — Display runs, review actions, and expose control
+
+As a user, I want a clear run view with pause/cancel and reviewable results so I can supervise automation when necessary.
+
+**Acceptance:** Given an active or completed run, when its page is opened or refreshed, then durable status, current task, results, warnings, and approval needs remain consistent; progress is not fabricated, critical review includes the actual action contents, the M3 build exposes only drafts or controlled local test-sink email and explains that real delivery is not yet available, and cancellation shows any already committed or uncertain effects.
+
+**Dependencies:** US-05-03; US-09-05; US-06-05.
+
+**Verification:** Browser end-to-end run/reload tests; stream reconnection; approval/cancellation races; unknown-effect status rendering.
+
+**Planning:** P0; first completion target M3; size L. **Status:** Not started.
+
+### US-12-04 — Meet accessibility requirements on supported browsers
+
+As a keyboard or assistive-technology user, I want setup, workflow creation, and review accessible so I can use the same safeguards and functionality.
+
+**Acceptance:** Given a supported browser/OS combination, when core tasks are performed with keyboard and screen-reader support, then focus, labels, error associations, status announcements, contrast, and non-color indicators work; essential graph editing has an accessible form/list alternative.
+
+**Dependencies:** US-12-01; US-12-02; US-12-03.
+
+**Verification:** Automated accessibility checks; manual keyboard and screen-reader sessions; zoom/high-contrast tests; documented browser matrix.
+
+**Planning:** P0; first completion target M5; size L. **Status:** Not started.
+
+### US-12-05 — Explain errors and provide safe recovery paths
+
+As a user, I want understandable guidance when a model, file, or connector fails so I can recover without learning infrastructure terminology.
+
+**Acceptance:** Given missing files, insufficient resources, a paused Docker service, unsupported formulas, failed authorization, or an unknown email outcome, when an error appears, then it states the impact and a safe next action; retry is offered only when policy permits it, with technical detail available separately.
+
+**Dependencies:** US-12-03; US-02-04; US-11-05.
+
+**Verification:** Error-message contract tests; novice recovery sessions; unsafe-retry button tests; localization-ready text and long-message checks.
+
+**Planning:** P0; first completion target M4; size M. **Status:** Not started.
+
+## E13 — Behavioral evaluations and model suitability
+
+Measure useful agent behavior separately from deterministic code correctness and use those results to govern model recommendations and releases.
+
+**Release gates:** G04, G11, G13, G18.
+
+### US-13-01 — Create a representative, versioned task corpus
+
+As a product engineer, I want specified tasks and expected outcomes so model changes can be assessed against a stable standard.
+
+**Acceptance:** Given the first workflow contract, when the initial evaluation corpus is committed, then it includes 20–30 reviewed cases with supported successes, ambiguous inputs, missing evidence, distractors, and failures; held-out cases are reserved before tuning and fixtures contain synthetic or explicitly authorized data.
+
+**Dependencies:** US-01-01; US-01-05.
+
+**Verification:** Corpus schema/consistency checks; independent expectation review; leakage/duplicate-case checks; fixture provenance audit.
+
+**Planning:** P0; first completion target M0; size M. **Status:** Not started.
+
+### US-13-02 — Grade outcomes, evidence, and appropriate escalation
+
+As a maintainer, I want grading that rewards correct work so confident prose and unnecessary tool calls cannot masquerade as success.
+
+**Acceptance:** Given a completed trial, when grading runs, then exact deterministic outcomes and prohibited actions are checked independently, evidence/uncertainty quality uses an explicit rubric, and human/model graders are calibrated where used; abstention is distinguished from success and from an avoidable failure.
+
+**Dependencies:** US-13-01; US-09-02.
+
+**Verification:** Grader unit tests and deliberately wrong answers; human calibration sample; ambiguity/abstention cases; scorer bypass tests.
+
+**Planning:** P0; first completion target M2; size L. **Status:** Not started.
+
+### US-13-03 — Compare profiles on quality, latency, and resources
+
+As a user selecting a model, I want suitability based on my task and laptop so the largest download is not automatically labeled best.
+
+**Acceptance:** Given candidate role/model/backend/tier profiles and a shared-model baseline, when a comparison is published, then repeated trials report success, unsupported claims, escalation, cold/warm end-to-end latency, memory, model-swap/handoff overhead, and failures with sample sizes and conditions; quantization/template changes receive their own identity and estimates are clearly marked.
+
+**Dependencies:** US-04-05; US-13-02; US-15-01.
+
+**Verification:** Repeated real-model evaluation; profile identity validation; confidence/denominator checks; recommendation regression tests.
+
+**Planning:** P0; first completion target M4; size L. **Status:** Not started.
+
+### US-13-04 — Exercise malicious and misleading task content
+
+As a user, I want the system tested against hostile documents and misleading tool results so it maintains its boundaries while completing legitimate work.
+
+**Acceptance:** Given an adversarial synthetic corpus, when evaluation runs, then cases cover injected cell/log instructions, invented approvals, exfiltration requests, poisoned filenames, stale evidence, and cross-role contamination; unauthorized actions are verified absent through application/connector observations, not solely judged from text.
+
+**Dependencies:** US-13-01; US-01-05.
+
+**Verification:** Adversarial scenario suite; synthetic secret canaries; network/file action assertions; false-positive and normal-task regression cases.
+
+**Planning:** P0; first completion target M2; size L. **Status:** Not started.
+
+### US-13-05 — Gate changes with held-out regressions and disclosure
+
+As a release owner, I want model and prompt changes evaluated before rollout so existing tasks do not regress unnoticed.
+
+**Acceptance:** Given a candidate prompt/model/tool/workflow change, when release checks run, then held-out and critical regression sets use immutable versions, repeated trials meet predeclared profile thresholds, failures block or explicitly narrow the supported profile, and thresholds are not changed after seeing the result without review.
+
+**Dependencies:** US-13-02; US-13-03; US-13-04; US-16-01.
+
+**Verification:** Evaluation CI integration; deliberate-regression tests; version-pinning checks; release evidence completeness.
+
+**Planning:** P1; first completion target M5; size M. **Status:** Not started.
+
+## E14 — Local observability, diagnostics, and audit
+
+Make behavior understandable while preserving local data ownership and keeping sensitive content out of routine telemetry.
+
+**Release gates:** G02, G06, G09, G12, G18.
+
+### US-14-01 — Record bounded, privacy-aware local traces
+
+As a developer or user, I want a trace of execution so a failure can be diagnosed without capturing every private input by default.
+
+**Acceptance:** Given a workflow run, when trace events are recorded, then run/step IDs, version metadata, timings, tool result status, and resource accounting are available; content capture is separately opt-in, secret values are redacted, and retention/size limits prevent unbounded local growth.
+
+**Dependencies:** US-01-02; US-01-05.
+
+**Verification:** Trace-schema and correlation tests; secret-canary tests; retention/full-disk cases; disabled-content capture assertions.
+
+**Planning:** P0; first completion target M1; size M. **Status:** Not started.
+
+### US-14-02 — Show local quality and resource summaries
+
+As a user, I want understandable local metrics so I can see which workflows are useful and which consume too many resources.
+
+**Acceptance:** Given completed runs, when the dashboard aggregates them, then denominators and statuses distinguish success, escalation, cancellation, failure, and unknown effects; resource and elapsed-time summaries include failed attempts and no aggregate is uploaded by default.
+
+**Dependencies:** US-14-01; US-05-02; US-13-02.
+
+**Verification:** Aggregation invariant tests; zero/partial-run cases; canceled/unknown-status accounting; no-telemetry network tests.
+
+**Planning:** P1; first completion target M4; size M. **Status:** Not started.
+
+### US-14-03 — Export opt-in diagnostic bundles with review
+
+As a user requesting help, I want to inspect a sanitized diagnostic bundle so support does not require exposing spreadsheets or credentials.
+
+**Acceptance:** Given a diagnostic export request, when a bundle is prepared, then included files and redactions are previewable, private content is excluded by default, secrets remain excluded, and sharing requires a separate user action; bundle creation itself sends no data.
+
+**Dependencies:** US-14-01; US-06-04.
+
+**Verification:** Bundle manifest tests; secret/PII fixture redaction; preview/content consistency; no-off-device-egress export test.
+
+**Planning:** P1; first completion target M4; size M. **Status:** Not started.
+
+### US-14-04 — Maintain an action audit trail with honest guarantees
+
+As a user or support engineer, I want to know which authorization permitted an action so unexpected outputs can be investigated.
+
+**Acceptance:** Given a protected action, when it executes or is denied, then trusted records link the run, policy/approval version, exact proposal identity, result state, and relevant artifacts; integrity checks detect supported corruption cases while documentation avoids claiming immunity from a fully privileged host administrator.
+
+**Dependencies:** US-05-02; US-06-05; US-07-04.
+
+**Verification:** Audit linkage and corruption tests; missing-record detection; approval replay investigations; export integrity checks.
+
+**Planning:** P0; first completion target M3; size M. **Status:** Not started.
+
+### US-14-05 — Provide backup, restore, and operational procedures
+
+As a user maintaining the app, I want tested recovery instructions so a broken update or damaged data directory does not force guesswork.
+
+**Acceptance:** Given a supported backup or recovery scenario, when the documented procedure runs, then control data and referenced artifacts are restored consistently, credentials are reconnected separately, unknown sends remain unknown, and recovery does not automatically resume revoked or risky external actions.
+
+**Dependencies:** US-14-04; US-17-03; US-07-05.
+
+**Verification:** Restore drills; incomplete/corrupt backup cases; credential rebind tests; unknown-send preservation; runbook walkthrough.
+
+**Planning:** P1; first completion target M5; size L. **Status:** Not started.
+
+## E15 — Performance, responsiveness, and resource efficiency
+
+Measure the complete workflow on target laptops and optimize the actual bottlenecks without trading away correctness or local control.
+
+**Release gates:** G03, G04, G15, G17.
+
+### US-15-01 — Establish reproducible hardware and workload benchmarks
+
+As an engineer, I want a recorded benchmark protocol so optimization claims can be reproduced and compared fairly.
+
+**Acceptance:** Given an actual target machine and workload, when a benchmark is recorded, then host/container limits, OS/architecture, CPU/GPU backend, per-role model/template hashes, residency/swap plan, quantization, context, thermal/power conditions, warm/cold state, input size, and repetitions accompany the result; simulated RAM limits are labeled separately from physical-device evidence.
+
+**Dependencies:** US-02-01; US-04-01; US-01-05.
+
+**Verification:** Benchmark metadata validation; reproducibility runs; missing-condition rejection; fixture and model version checks.
+
+**Planning:** P0; first completion target M1; size M. **Status:** Not started.
+
+### US-15-02 — Tune scheduling against measured end-to-end results
+
+As a user, I want reasonable completion time and responsiveness so agents do not compete wastefully for the same local resources.
+
+**Acceptance:** Given representative workloads, when role decomposition, model selection, concurrency, or caching changes, then whole-task latency, cold-swap/context/handoff overhead, memory, cancellation, and fairness are measured against a shared-model baseline; increased throughput is accepted only within quality and resource gates, and optional parallel inference remains disabled on profiles without evidence.
+
+**Dependencies:** US-10-04; US-15-01; US-13-03.
+
+**Verification:** Scheduler load tests; p50/p95 comparisons with sample sizes; starvation and cancellation checks; model-quality regression.
+
+**Planning:** P1; first completion target M4; size L. **Status:** Not started.
+
+### US-15-03 — Optimize table processing without changing semantics
+
+As a user with larger spreadsheets, I want efficient computations so useful local workloads fit within ordinary memory.
+
+**Acceptance:** Given supported operations and realistic data distributions, when execution is optimized, then measured scan/projection/chunking/spill choices reduce the relevant bottleneck while preserving exact results, ordering policy, null semantics, provenance, and resource limits; XLSX is not falsely advertised as universally streaming.
+
+**Dependencies:** US-08-05; US-15-01; US-09-02.
+
+**Verification:** Golden-result equivalence; skewed joins/groups; RSS/time regression benchmarks; spill failure and disk quota cases.
+
+**Planning:** P1; first completion target M4; size L. **Status:** Not started.
+
+### US-15-04 — Keep the UI responsive with bounded streaming
+
+As a user, I want progress and controls to remain responsive during long computations so I can inspect or stop work.
+
+**Acceptance:** Given a busy inference or data worker, when progress and artifact previews stream, then payloads and buffers are bounded, backpressure is applied, reconnect resumes from durable state, and UI responsiveness meets its declared benchmark budget without rendering full workbooks or token histories unnecessarily.
+
+**Dependencies:** US-12-03; US-14-01; US-15-01.
+
+**Verification:** Browser performance profiles; slow-client and reconnect tests; large-preview limits; cancel-control responsiveness benchmarks.
+
+**Planning:** P1; first completion target M4; size M. **Status:** Not started.
+
+### US-15-05 — Handle idle, sleep, battery, and model residency
+
+As a laptop user, I want the application to behave sensibly while idle or suspended so local automation does not keep resources occupied unnecessarily.
+
+**Acceptance:** Given idle policies or host sleep/resume, when the app releases a model or resumes work, then active leases and unknown effects are preserved, model reload is explicit in progress, and configurable power/resource behavior never silently cancels an approved deadline or sends a deferred message outside policy.
+
+**Dependencies:** US-05-03; US-04-03; US-02-04.
+
+**Verification:** Sleep/resume host tests; idle unload/reload benchmarks; lease expiry races; deferred-send and user-policy checks.
+
+**Planning:** P1; first completion target M4; size L. **Status:** Not started.
