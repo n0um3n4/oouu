@@ -1,0 +1,99 @@
+#!/usr/bin/env python3
+"""Run one bounded CPU completion using previously downloaded public assets."""
+
+import argparse
+from hashlib import file_digest
+import json
+from pathlib import Path
+import platform
+import re
+import subprocess
+import tarfile
+from tempfile import TemporaryDirectory
+
+
+ROOT = Path(__file__).resolve().parents[1]
+CATALOG_PATH = ROOT / "models" / "catalog" / "qwen2.5-0.5b-q4-k-m.json"
+BACKEND = "llama.cpp b12972"
+BACKEND_BYTES = 23_771_043
+BACKEND_SHA256 = "8d3429e98b01976314212e41a2b710ecddccf3323692f3e6bb6e7ce6d628f639"
+PROMPT = (
+    "Return the final word in this sequence: first apple, then banana, "
+    "finally cherry. Answer:"
+)
+EXPECTED = "cherry"
+
+
+def check_artifact(path: Path, size: int, expected: str) -> None:
+    if path.stat().st_size != size:
+        raise ValueError(f"{path.name} does not match the pinned byte length")
+    with path.open("rb") as source:
+        actual = file_digest(source, "sha256").hexdigest()
+    if actual != expected:
+        raise ValueError(f"{path.name} does not match the pinned SHA-256")
+
+
+def first_answer(stdout: str) -> str:
+    _before, marker, completion = stdout.partition(PROMPT)
+    match = re.match(r"\s*([A-Za-z]+)\b", completion)
+    if not marker or match is None:
+        raise ValueError("backend did not emit a completion after the synthetic prompt")
+    return match.group(1).lower()
+
+
+def smoke(archive: Path, model: Path) -> dict[str, object]:
+    if (platform.system(), platform.machine()) != ("Linux", "x86_64"):
+        raise ValueError("the pinned backend smoke requires Linux x86_64")
+    manifest = json.loads(CATALOG_PATH.read_text(encoding="utf-8"))
+    check_artifact(archive, BACKEND_BYTES, BACKEND_SHA256)
+    check_artifact(model, manifest["size_bytes"], manifest["sha256"])
+
+    with TemporaryDirectory(prefix="oouu-cpu-smoke-") as directory:
+        sandbox = Path(directory)
+        with tarfile.open(archive) as bundle:
+            bundle.extractall(sandbox, filter="data")
+        executables = list(sandbox.rglob("llama-completion"))
+        if len(executables) != 1:
+            raise ValueError("pinned archive must contain one llama-completion binary")
+        executable = executables[0]
+        result = subprocess.run(
+            [
+                str(executable), "--offline", "-m", str(model.resolve()),
+                "-c", "512", "-t", "2", "-ngl", "0", "--temp", "0",
+                "-n", "24", "--no-conversation", "-p", PROMPT,
+            ],
+            cwd=sandbox,
+            env={"LD_LIBRARY_PATH": str(executable.parent), "HOME": directory,
+                 "LANG": "C", "HF_HUB_OFFLINE": "1"},
+            capture_output=True, text=True, timeout=40, check=True,
+        )
+    answer = first_answer(result.stdout)
+    if answer != EXPECTED:
+        raise ValueError(f"expected the first answer token {EXPECTED!r}")
+    return {
+        "scope": "one synthetic CPU completion, feasibility only",
+        "status": "passed",
+        "platform": "linux-x86_64",
+        "backend": BACKEND,
+        "backend_archive_sha256": BACKEND_SHA256,
+        "model": manifest["id"],
+        "model_revision": manifest["revision"],
+        "model_sha256": manifest["sha256"],
+        "qualification": manifest["qualification"],
+        "context_tokens": 512,
+        "generation_limit": 24,
+        "threads": 2,
+        "first_answer": answer,
+    }
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("backend_archive", type=Path)
+    parser.add_argument("model_gguf", type=Path)
+    arguments = parser.parse_args()
+    print(json.dumps(smoke(arguments.backend_archive, arguments.model_gguf), indent=2))
+
+
+if __name__ == "__main__":
+    main()

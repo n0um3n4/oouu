@@ -76,6 +76,8 @@ Run `cargo run --quiet --locked -p oouu-core --bin hardware_probe` for local Lin
 
 Run `cargo run --quiet --locked -p oouu-core --bin model_candidate` to print the pinned evaluation candidate. Pass `--verify` to check its public GGUF bytes from standard input. The command performs no download.
 
+A recorded [Linux CPU smoke result](quality/linux-cpu-smoke.json) covers one synthetic completion. Reproduce it with `python3 scripts/smoke_local_model.py BACKEND_ARCHIVE MODEL_GGUF` using the pinned [llama.cpp release](https://github.com/ggml-org/llama.cpp/releases/tag/b12972) and [catalog artifact](models/catalog/qwen2.5-0.5b-q4-k-m.json). This is feasibility evidence. Model qualification requires the task corpus, measured resource limits, and isolation checks.
+
 ## Delivery boundaries
 
 The project name is descriptive and provisional. See the [source license](LICENSE). Upstream inference engines, models, dependencies, and Docker Desktop have their own terms. Public availability of weights does not establish redistribution or commercial-use permission.
