@@ -74,11 +74,11 @@ fn refuses_unsupported_schema_and_storage_without_wal() {
     let database = directory.path().join("runs.sqlite3");
     Connection::open(&database)
         .unwrap()
-        .pragma_update(None, "user_version", 3)
+        .pragma_update(None, "user_version", 4)
         .unwrap();
     assert!(matches!(
         RunJournal::open(&database),
-        Err(JournalError::UnsupportedSchema(3))
+        Err(JournalError::UnsupportedSchema(4))
     ));
 }
 
@@ -139,7 +139,8 @@ fn upgrades_version_one_rows_and_retains_existing_terminal_events() {
     drop(journal);
     let conn = Connection::open(&database).unwrap();
     conn.execute_batch(
-        "ALTER TABLE runs DROP COLUMN failure_reason;
+        "DROP TABLE step_attempts;
+         ALTER TABLE runs DROP COLUMN failure_reason;
          ALTER TABLE run_events DROP COLUMN failure_reason;
          PRAGMA user_version = 1;",
     )
@@ -205,7 +206,8 @@ fn history_does_not_create_or_migrate_a_journal() {
     drop(journal);
     let conn = Connection::open(&database).unwrap();
     conn.execute_batch(
-        "ALTER TABLE runs DROP COLUMN failure_reason;
+        "DROP TABLE step_attempts;
+         ALTER TABLE runs DROP COLUMN failure_reason;
          ALTER TABLE run_events DROP COLUMN failure_reason;
          PRAGMA user_version = 1;",
     )
@@ -219,10 +221,10 @@ fn history_does_not_create_or_migrate_a_journal() {
             .unwrap(),
         1
     );
-    conn.pragma_update(None, "user_version", 3).unwrap();
+    conn.pragma_update(None, "user_version", 4).unwrap();
     assert!(matches!(
         RunHistory::open(&database),
-        Err(JournalError::UnsupportedSchema(3))
+        Err(JournalError::UnsupportedSchema(4))
     ));
 }
 
@@ -250,5 +252,74 @@ fn history_rejects_a_corrupt_artifact_reference() {
     assert!(matches!(
         RunHistory::open(&database).unwrap().get(1),
         Err(JournalError::InvalidRecord)
+    ));
+}
+
+#[test]
+fn recovery_preserves_completed_steps_and_marks_only_the_open_attempt() {
+    use oouu_core::journal::StepOutcome;
+    use oouu_core::workflow::StepId;
+
+    let directory = tempfile::tempdir().unwrap();
+    let database = directory.path().join("runs.sqlite3");
+    {
+        let mut journal = RunJournal::open(&database).unwrap();
+        let mut run = journal.begin("sales", b"workflow").unwrap();
+        let first = StepId::new("first").unwrap();
+        let second = StepId::new("second").unwrap();
+        run.begin_step(&first, "fixture.first")
+            .unwrap()
+            .finish(StepOutcome::Succeeded)
+            .unwrap();
+        let _unfinished = run.begin_step(&second, "fixture.second").unwrap();
+        assert!(
+            run.begin_step(&StepId::new("third").unwrap(), "fixture.third")
+                .is_err()
+        );
+        assert!(matches!(
+            run.finish(RunOutcome::Failed),
+            Err(JournalError::InvalidTransition)
+        ));
+    }
+    let mut reopened = RunJournal::open(&database).unwrap();
+    assert_eq!(reopened.recover_interrupted().unwrap(), 1);
+    assert_eq!(reopened.recover_interrupted().unwrap(), 0);
+    let conn = Connection::open(database).unwrap();
+    let attempts: Vec<(String, String)> = conn
+        .prepare("SELECT tool, state FROM step_attempts ORDER BY id")
+        .unwrap()
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(
+        attempts,
+        [
+            ("fixture.first".into(), "succeeded".into()),
+            ("fixture.second".into(), "interrupted".into()),
+        ]
+    );
+}
+
+#[test]
+fn a_failed_step_cannot_produce_a_successful_run() {
+    use oouu_core::journal::StepOutcome;
+    use oouu_core::workflow::StepId;
+
+    let directory = tempfile::tempdir().unwrap();
+    let database = directory.path().join("runs.sqlite3");
+    let artifact = ArtifactStore::open(directory.path())
+        .unwrap()
+        .publish(b"fixture")
+        .unwrap();
+    let mut journal = RunJournal::open(&database).unwrap();
+    let mut run = journal.begin("sales", b"workflow").unwrap();
+    run.begin_step(&StepId::new("first").unwrap(), "fixture.first")
+        .unwrap()
+        .finish(StepOutcome::Failed)
+        .unwrap();
+    assert!(matches!(
+        run.finish(RunOutcome::Succeeded(artifact.id)),
+        Err(JournalError::InvalidTransition)
     ));
 }

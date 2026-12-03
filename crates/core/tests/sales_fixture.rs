@@ -86,6 +86,31 @@ fn stores_only_successful_previews_when_given_an_artifact_directory() {
 
     let reference = entries[0].file_stem().unwrap().to_str().unwrap();
     let conn = Connection::open(directory.path().join("runs.sqlite3")).unwrap();
+
+    let steps: Vec<(i64, String, String)> = conn
+        .prepare("SELECT run_id, step_id, state FROM step_attempts ORDER BY id")
+        .unwrap()
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    let observed: Vec<_> = steps
+        .iter()
+        .map(|(run, step, state)| (*run, step.as_str(), state.as_str()))
+        .collect();
+    assert_eq!(
+        observed,
+        [
+            (1, "select", "succeeded"),
+            (1, "summarize", "failed"),
+            (2, "select", "succeeded"),
+            (2, "summarize", "succeeded"),
+            (2, "preview", "succeeded"),
+            (3, "select", "succeeded"),
+            (3, "summarize", "succeeded"),
+            (3, "preview", "succeeded"),
+        ]
+    );
     let rows: Vec<(String, Option<String>)> = conn
         .prepare("SELECT state, artifact_id FROM runs ORDER BY id")
         .unwrap()

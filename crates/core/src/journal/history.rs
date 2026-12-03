@@ -37,7 +37,7 @@ impl RunHistory {
         let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
         let fields = match version {
             1 => "id, workflow_id, state, artifact_id, NULL",
-            2 => "id, workflow_id, state, artifact_id, failure_reason",
+            2 | 3 => "id, workflow_id, state, artifact_id, failure_reason",
             other => return Err(JournalError::UnsupportedSchema(other)),
         };
         Ok(Self { connection, fields })

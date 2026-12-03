@@ -10,6 +10,7 @@ use rusqlite::{Connection, TransactionBehavior, params};
 use sha2::{Digest, Sha256};
 
 use crate::artifact::ArtifactId;
+use crate::workflow::StepId;
 pub mod history;
 
 #[derive(Debug)]
@@ -98,7 +99,7 @@ impl RunJournal {
                 ) STRICT;
                 PRAGMA user_version = 1;",
             )?,
-            1 | 2 => {}
+            1..=3 => {}
             other => return Err(JournalError::UnsupportedSchema(other)),
         }
         if version < 2 {
@@ -106,6 +107,20 @@ impl RunJournal {
                 "ALTER TABLE runs ADD COLUMN failure_reason TEXT;
                  ALTER TABLE run_events ADD COLUMN failure_reason TEXT;
                  PRAGMA user_version = 2;",
+            )?;
+        }
+        if version < 3 {
+            transaction.execute_batch(
+                "CREATE TABLE step_attempts (
+                    id INTEGER PRIMARY KEY,
+                    run_id INTEGER NOT NULL REFERENCES runs(id),
+                    step_id TEXT NOT NULL,
+                    tool TEXT NOT NULL,
+                    state TEXT NOT NULL CHECK(state IN ('running', 'succeeded', 'failed', 'interrupted')),
+                    UNIQUE(run_id, step_id)
+                ) STRICT;
+                CREATE UNIQUE INDEX one_active_step ON step_attempts(run_id) WHERE state = 'running';
+                PRAGMA user_version = 3;",
             )?;
         }
         transaction.commit()?;
@@ -122,6 +137,11 @@ impl RunJournal {
         transaction.execute(
             "INSERT INTO run_events(run_id, sequence, state, failure_reason)
              SELECT id, 2, 'failed', 'interrupted' FROM runs WHERE state = 'running'",
+            [],
+        )?;
+        transaction.execute(
+            "UPDATE step_attempts SET state = 'interrupted'
+             WHERE state = 'running' AND run_id IN (SELECT id FROM runs WHERE state = 'running')",
             [],
         )?;
         let count = transaction.execute(
@@ -154,7 +174,36 @@ impl RunJournal {
     }
 }
 
+pub enum StepOutcome {
+    Succeeded,
+    Failed,
+}
+
+#[must_use]
+pub struct StepAttempt<'run> {
+    connection: &'run mut Connection,
+    id: i64,
+}
+
 impl RunningRun<'_> {
+    pub fn begin_step(
+        &mut self,
+        step: &StepId,
+        tool: &str,
+    ) -> Result<StepAttempt<'_>, JournalError> {
+        let connection = &mut self.journal.connection;
+        let changed = connection.execute(
+            "INSERT INTO step_attempts(run_id, step_id, tool, state)
+             SELECT id, ?2, ?3, 'running' FROM runs WHERE id = ?1 AND state = 'running'",
+            params![self.id, step.as_str(), tool],
+        )?;
+        if changed != 1 {
+            return Err(JournalError::InvalidTransition);
+        }
+        let id = connection.last_insert_rowid();
+        Ok(StepAttempt { connection, id })
+    }
+
     pub fn finish(self, outcome: RunOutcome) -> Result<i64, JournalError> {
         let (state, artifact) = match outcome {
             RunOutcome::Succeeded(id) => ("succeeded", Some(id.to_string())),
@@ -163,7 +212,12 @@ impl RunningRun<'_> {
         let transaction = self.journal.connection.transaction()?;
         let values = params![self.id, state, artifact];
         let changed = transaction.execute(
-            "UPDATE runs SET state = ?2, artifact_id = ?3 WHERE id = ?1 AND state = 'running'",
+            "UPDATE runs SET state = ?2, artifact_id = ?3
+             WHERE id = ?1 AND state = 'running'
+               AND NOT EXISTS (
+                   SELECT 1 FROM step_attempts WHERE run_id = ?1
+                     AND (state = 'running' OR (?2 = 'succeeded' AND state != 'succeeded'))
+               )",
             values,
         )?;
         if changed != 1 {
@@ -175,6 +229,25 @@ impl RunningRun<'_> {
         )?;
         transaction.commit()?;
         Ok(self.id)
+    }
+}
+
+impl StepAttempt<'_> {
+    pub fn finish(self, outcome: StepOutcome) -> Result<(), JournalError> {
+        let state = match outcome {
+            StepOutcome::Succeeded => "succeeded",
+            StepOutcome::Failed => "failed",
+        };
+        let changed = self.connection.execute(
+            "UPDATE step_attempts SET state = ?2
+             WHERE id = ?1 AND state = 'running'
+               AND run_id IN (SELECT id FROM runs WHERE state = 'running')",
+            params![self.id, state],
+        )?;
+        if changed != 1 {
+            return Err(JournalError::InvalidTransition);
+        }
+        Ok(())
     }
 }
 

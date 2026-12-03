@@ -56,7 +56,7 @@ On Windows, these contributor commands can run in WSL2. End users are not expect
 
 Run `make rust-check` for formatting, Clippy, and tests on the pinned toolchain. The `oouu-core` crate compiles typed in-memory plans and returns their dependency order. The fixture loader accepts version 1 JSON, caps input at 64 KiB, and preserves node metadata alongside the compiled plan. Run `make rust-demo` to execute the bundled offline sales fixture with the trusted Python tools and print its verified report and unsent draft. The driver accepts only the bundled workflow and fixture. Durable execution and runtime authorization remain future work.
 
-To save the preview and journal the run, pass an existing local artifact directory as the second argument. The directory contains the SQLite run journal and completed preview blobs.
+To save the preview and journal the run, pass an existing local artifact directory as the second argument. The directory contains the SQLite journal of runs and tool attempts plus the completed preview blobs.
 
 ```bash
 cargo run --quiet --locked -p oouu-core --bin sales_fixture -- "$(command -v python3)" /path/to/artifacts
