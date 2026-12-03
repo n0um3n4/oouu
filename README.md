@@ -52,6 +52,10 @@ make package
 
 On Windows, these contributor commands can run in WSL2. End users are not expected to install Python, Rust, Node, or Make: the proposed product launcher and images supply their runtime. Actual consumer installers and images remain backlog work.
 
+## Rust workflow compiler
+
+Run `make rust-check` for formatting, Clippy, and tests on the pinned toolchain. The `oouu-core` crate compiles typed in-memory plans and returns their dependency order. Workflow execution, JSON loading, and runtime authorization remain future work.
+
 ## Delivery boundaries
 
 The project name is descriptive and provisional. See the [source license](LICENSE). Upstream inference engines, models, dependencies, and Docker Desktop have their own terms. Public availability of weights does not establish redistribution or commercial-use permission.

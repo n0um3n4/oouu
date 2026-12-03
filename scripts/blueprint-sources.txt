@@ -1,10 +1,17 @@
+.gitignore
 AGENTS.md
 CONTRIBUTING.md
+Cargo.lock
+Cargo.toml
 LICENSE
 Makefile
 README.md
 SECURITY.md
 VALIDATION_REPORT.md
+crates/core/Cargo.toml
+crates/core/src/lib.rs
+crates/core/src/workflow.rs
+crates/core/tests/workflow.rs
 deploy/compose.reference.yaml
 docs/ACCEPTANCE_MATRIX.md
 docs/ARCHITECTURE.md
@@ -63,6 +70,7 @@ quality/future-target-checks.json
 quality/gates.json
 quality/test-results.json
 requirements-dev.txt
+rust-toolchain.toml
 schemas/model-manifest.schema.json
 schemas/residency-plan.schema.json
 schemas/workflow.schema.json

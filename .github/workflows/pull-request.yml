@@ -53,3 +53,5 @@ jobs:
         run: |
           make check demo coverage PYTHON="$RUNNER_TEMP/policy-venv/bin/python"
           git diff --exit-code -- quality/demo-result.json
+      - name: Verify the Rust workflow compiler
+        run: make rust-check
