@@ -1,0 +1,30 @@
+{
+  "status": "proposed_targets_not_framework_measurements",
+  "runtime": {
+    "rust": {
+      "line_percent": 95,
+      "branch_percent": 90,
+      "branch_note": "Only claim branches from a pinned supported branch instrumentation lane."
+    },
+    "python": {
+      "line_percent": 95,
+      "branch_percent": 90
+    },
+    "ui": {
+      "line_percent": 90,
+      "branch_percent": 85
+    },
+    "critical_scenarios": {
+      "required_pass_percent": 100
+    },
+    "mutation": {
+      "changed_core_score_percent": 80,
+      "initial_mode": "advisory_then_release_gate"
+    }
+  },
+  "spec_harness": {
+    "minimum_line_percent": 95,
+    "minimum_branch_percent": 90,
+    "scope": "tools/spec_harness.py only; no runtime, model, UI, Docker or live email coverage implied"
+  }
+}

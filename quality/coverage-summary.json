@@ -1,0 +1,9 @@
+{
+  "scope": "tools/spec_harness.py only; no runtime, model, UI, Docker or live email coverage implied",
+  "statements": 213,
+  "covered_statements": 213,
+  "branches": 124,
+  "covered_branches": 124,
+  "line_percent": 100.0,
+  "branch_percent": 100.0
+}

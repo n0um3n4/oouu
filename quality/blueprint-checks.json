@@ -1,0 +1,17 @@
+{
+  "scope": "blueprint contracts and documents only",
+  "status": "passed",
+  "schema_examples": 4,
+  "hypothetical_residency_mib": [
+    3584,
+    5632,
+    3328
+  ],
+  "markdown_documents": 45,
+  "local_links": 217,
+  "epics": 18,
+  "stories": 90,
+  "dependency_edges": 226,
+  "rfcs": 8,
+  "adrs": 14
+}

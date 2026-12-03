@@ -1,0 +1,22 @@
+{
+  "rust-check": {
+    "exit_code": 2,
+    "expected": "blocked because production component is absent"
+  },
+  "worker-check": {
+    "exit_code": 2,
+    "expected": "blocked because production component is absent"
+  },
+  "ui-check": {
+    "exit_code": 2,
+    "expected": "blocked because production component is absent"
+  },
+  "benchmark": {
+    "exit_code": 2,
+    "expected": "blocked because production component is absent"
+  },
+  "docker-check": {
+    "exit_code": 2,
+    "expected": "blocked because production component is absent"
+  }
+}
