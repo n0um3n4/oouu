@@ -41,7 +41,7 @@ These are requested design targets, not measured results from an implementation.
 | --- | --- | --- | --- |
 | Rust control plane, policy, workflow, and adapters | At least 95% | At least 90% where the pinned instrumentation measures it reliably | All enumerated critical policy, state, approval, and effect-boundary scenarios pass. |
 | Python deterministic data workers | At least 95% | At least 90% | Exact-number, parsing, malformed-file, and resource-limit conformance suites pass. |
-| TypeScript browser interface | At least 90% | At least 85% | Required end-to-end review/control flows and manual accessibility checks pass. |
+| TypeScript browser interface | At least 90% | At least 90% | Required end-to-end review/control flows and manual accessibility checks pass. |
 | Changed stable critical modules | Report line/branch above | Report line/branch above | Target mutation score at least 80%, advisory during calibration and blocking after the module's gate is adopted. |
 | Cross-language interfaces | Not substituted for code coverage | Not substituted for code coverage | Positive/negative contract corpus and version compatibility tests pass. |
 

@@ -92,6 +92,21 @@ Use `sales_fixture summarize-xlsx <python-path>` with the selected workbook on s
 
 Run `make compose-preview-check` on a local Linux Docker host with Compose to build the two pinned images and run the fixture with networking disabled in both containers. The check replays the saved preview from a fresh core container and removes its temporary project. See the [Linux Compose preview result](quality/linux-compose-preview-smoke.json).
 
+## Local browser preview
+
+On a local Linux Docker and Compose host, install the locked UI dependencies with Node 22.22.2 and run the developer preview.
+
+```bash
+npm --prefix apps/ui ci --ignore-scripts
+make compose-browser-preview
+```
+
+Open the loopback address printed in the terminal and enter the one-use pairing code. The launch command runs the bundled synthetic sales fixture, verifies the saved result, and removes its Compose project before serving the report and unsent draft. Press Ctrl-C to close the service and remove the temporary artifacts.
+
+To review an existing fixture journal, build with `npm --prefix apps/ui run build` and run `cargo run --locked -p oouu-api -- 8787 /path/to/artifacts apps/ui/dist`. Run history shows live cancellation requests for active fixture runs and verified previews for completed runs.
+
+Run `npm --prefix apps/ui exec --offline -- playwright install chromium` once to provision the test browser, then run `make ui-preview-check` for contract and Chromium tests. Consumer setup, browser-driven task launch and model selection remain release work.
+
 ## Delivery boundaries
 
 The project name is descriptive and provisional. See the [source license](LICENSE). Upstream inference engines, models, dependencies, and Docker Desktop have their own terms. Public availability of weights does not establish redistribution or commercial-use permission.

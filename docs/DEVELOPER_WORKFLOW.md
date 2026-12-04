@@ -27,12 +27,14 @@ Contributors need Python 3.12+ and GNU Make for blueprint work. End users of the
 | `make rust-coverage` | Require 95% line coverage across Rust unit and integration tests using `cargo-llvm-cov` 0.8.5 and the pinned Rust toolchain. |
 | `make fixture-worker-check` | Build the Linux worker, verify the framed preview and CSV/XLSX summary contracts, and exercise Rust replay and XLSX validation through private sockets. |
 | `make compose-preview-check` | Build the pinned preview images and check isolated execution and replay in a temporary project on a local Linux Docker Engine. |
-| `make worker-check`, `make ui-check` | Fail explicitly until real components and their check commands are wired. |
+| `make compose-browser-preview` | Launch the loopback browser preview of a verified offline Compose fixture. |
+| `make ui-preview-check` | Compile the browser assets and enforce 90% line and branch coverage for the contract unit suite and Chromium application suite. |
+| `make worker-check`, `make ui-check` | Report missing production worker and consumer UI capabilities. |
 | `make benchmark`, `make docker-check` | Fail explicitly because there is no implemented runtime, measured model lane, or release Compose stack yet. |
 
 `requirements-dev.txt` pins the directly used Python tools. A future product release must additionally produce reviewed transitive dependency locks and integrity information for all build/runtime environments. The blueprint's direct pins are not represented as a completed supply-chain lock.
 
-Install the Rust measurement tool with `cargo install cargo-llvm-cov --version 0.8.5 --locked`. The preview's stable Rust toolchain measures lines and regions. Rust branch coverage and the browser qualification lane remain release work.
+Install the Rust measurement tool with `cargo install cargo-llvm-cov --version 0.8.5 --locked`. The preview's stable Rust toolchain measures lines and regions. The browser check measures the emitted contract module with Node and the emitted application module with Chromium. Rust branch coverage and the supported-browser matrix remain release work.
 
 ## Planned repository layout
 

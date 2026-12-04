@@ -10,7 +10,7 @@ Pursue high coverage of first-party code and complete coverage of explicitly enu
 | --- | --- | --- | --- |
 | Rust core, scheduler, policy, state and adapters | At least 95% | At least 90% where supported by pinned tooling | Every enumerated critical scenario; property/state-machine tests |
 | Python first-party data-worker code | At least 95% | At least 90% | Exact numeric fixtures, malformed-file corpus, parser/process limits |
-| TypeScript UI and API client | At least 90% | At least 85% | Accessibility, approval presentation and browser security flows |
+| TypeScript UI and API client | At least 90% | At least 90% | Accessibility, approval presentation and browser security flows |
 | First-party C++ if later introduced | At least 95% | At least 90% with documented instrumentation | Sanitizers and parser fuzzing |
 | Generated bindings, upstream llama.cpp/Polars/openpyxl, vendored code | Report separately; excluded from first-party denominator | Report separately | Integration/compatibility and supply-chain evidence |
 | Security- and effect-critical scenarios | Not a line metric | Not a branch metric | 100% of the required scenario inventory must pass |

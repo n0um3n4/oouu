@@ -84,7 +84,7 @@ The [Linux fixture worker container check](../quality/linux-worker-container-smo
 
 The same container check verifies an exact MXN summary from a bounded, value-only XLSX workbook and rejects an equivalent workbook with a cached formula. Rust checks the exact snapshot digest, worksheet, rows and total format through the isolated socket. The broader XLSX import and edit contracts remain open.
 
-The [Linux Compose fixture check](../quality/linux-compose-preview-smoke.json) ran that workflow in two offline containers and verified replay from a fresh Rust container. The consumer stack still requires the browser, inference supervisor, and guided onboarding.
+The [Linux Compose fixture check](../quality/linux-compose-preview-smoke.json) ran that workflow in two offline containers and verified replay from a fresh Rust container. The paired developer browser shows saved totals, evidence, and draft emails. It requests durable cancellation for active runs. On Linux, the [preview command](../README.md#local-browser-preview) serves the verified Compose result from a temporary journal. Guided setup, task launch, and the inference supervisor remain consumer release gates.
 
 The fixture CLI records cancellation requests in SQLite, stops in-flight worker waits, and exposes pending and completed cancellation in run history. Recovery preserves a committed cancellation request after a crash. Production worker leases and retries remain open.
 
@@ -133,7 +133,7 @@ The detailed gate definitions and story mapping are in [the acceptance matrix](A
 
 ## 7. Test and evaluation policy
 
-The requested high coverage is a proposed target for first-party code: Rust core at least 95% line coverage and 90% branch coverage where the selected instrumentation can measure branches reliably; Python workers at least 95% line and 90% branch; browser-interface TypeScript at least 90% line and 85% branch. Enumerated critical security and side-effect invariants require all specified scenarios to pass, regardless of aggregate coverage. Coverage is reported by component so UI or trivial utilities cannot hide uncovered policy code.
+First-party coverage targets are 95% lines and 90% branches for Rust core where reliable branch instrumentation is available, 95% lines and 90% branches for Python workers, and 90% lines and branches for the TypeScript browser interface. Enumerated critical security and side-effect invariants require all specified scenarios to pass, regardless of aggregate coverage. Coverage is reported by component so UI or trivial utilities cannot hide uncovered policy code.
 
 A changed-core mutation score of at least 80% is the initial target, first advisory while operators and exclusions are calibrated, then a blocking gate for stable critical modules. Equivalent mutants and exclusions require written justification. Do not increase the score by removing hard-to-test behaviors or excluding ordinary error paths. First-party adapter contracts are tested; the project does not claim coverage of llama.cpp, an operating system, or external providers.
 
