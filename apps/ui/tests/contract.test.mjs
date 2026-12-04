@@ -84,16 +84,26 @@ test("reads exact amounts and an unsent draft", () => {
 });
 
 test("binds uploads to their receipts and validates the summary before rendering", () => {
-  assert.equal(parseImportAvailability({ enabled: true }), true);
-  assert.equal(parseImportAvailability({ enabled: false }), false);
+  assert.deepEqual(parseImportAvailability({ enabled: true }), { enabled: true });
+  assert.deepEqual(parseImportAvailability({ enabled: false }), { enabled: false });
+  const latest = "a".repeat(32);
+  assert.deepEqual(parseImportAvailability({ enabled: true, latest }), { enabled: true, latest });
   assert.throws(() => parseImportAvailability({ enabled: "true" }), /invalid response/);
+  for (const value of [{ enabled: false, latest }, { enabled: true, latest: 42 }, { enabled: true, latest: "../runs" }]) {
+    assert.throws(() => parseImportAvailability(value), /invalid response/);
+  }
   const key = "a".repeat(32);
   checkImportId({ id: key }, key);
   assert.throws(() => checkImportId({ id: "other" }, key), /invalid response/);
 
-  for (const status of ["running", "rejected", "unavailable"]) {
+  for (const status of ["running", "rejected", "interrupted"]) {
     assert.deepEqual(parseImportReceipt({ status }), { status });
   }
+  assert.deepEqual(parseImportReceipt({ status: "unavailable" }), { status: "unavailable", retryAllowed: false });
+  assert.deepEqual(parseImportReceipt({ status: "unavailable", retry_allowed: true }), {
+    status: "unavailable", retryAllowed: true,
+  });
+  assert.throws(() => parseImportReceipt({ status: "unavailable", retry_allowed: "true" }), /invalid response/);
   const summary = { rows: 2, total: "-0.09", currency: "MXN", source_sha256: "b".repeat(64) };
   assert.deepEqual(parseImportReceipt({ status: "complete", summary }), {
     status: "complete", rows: 2, total: "-0.09", digest: summary.source_sha256,

@@ -133,6 +133,11 @@ async function exerciseImports(t, context, directory, report) {
   assert.equal(await page.locator("#import-total").textContent(), "MXN 3.50");
   assert.equal(await page.locator("#import-rows").textContent(), "2");
   assert.equal(await page.locator("#import-digest").textContent(), digest);
+  await collectApplicationCoverage(page, origin, report);
+  await page.coverage.startJSCoverage();
+  await page.reload();
+  await message("Sales summary verified.").waitFor();
+  assert.equal(await page.locator("#import-digest").textContent(), digest);
   await page.setViewportSize({ width: 375, height: 720 });
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   const { violations } = await new AxeBuilder({ page }).analyze();
@@ -147,7 +152,7 @@ async function exerciseImports(t, context, directory, report) {
 
   for (const [reply, status] of [
     ["rejected\n", "Could not verify a summary. Check the spreadsheet format and values."],
-    ["unavailable\n", "The isolated worker is unavailable. Restart the import preview to try again."],
+    ["unavailable\n", "The import could not finish. Restart the import preview to try again."],
   ]) {
     const sheet = Buffer.from("invalid workbook fixture");
     await choose("bad.xlsx", sheet);

@@ -51,7 +51,8 @@ const importMessages = {
   running: "Import is running. Check again in a moment.",
   complete: "Sales summary verified.",
   rejected: "Could not verify a summary. Check the spreadsheet format and values.",
-  unavailable: "The isolated worker is unavailable. Restart the import preview to try again.",
+  unavailable: "The import could not finish. Restart the import preview to try again.",
+  interrupted: "Import interrupted. Select the spreadsheet again to start a new import.",
 };
 
 let session: Session = readSession();
@@ -167,7 +168,9 @@ async function checkImport(token: string, key: string) {
   try {
     const response = await request(`/api/sales-import/${key}`, token);
     const receipt = parseImportReceipt(await response.json());
-    importStatus.textContent = importMessages[receipt.status];
+    importStatus.textContent = receipt.status === "unavailable" && receipt.retryAllowed
+      ? "The previous import could not finish. Select the spreadsheet again to start a new import."
+      : importMessages[receipt.status];
     if (receipt.status === "running") {
       return;
     }
@@ -179,7 +182,7 @@ async function checkImport(token: string, key: string) {
       importFields.digest.textContent = receipt.digest;
       importSummary.hidden = false;
     }
-    importSubmit.disabled = receipt.status === "unavailable";
+    importSubmit.disabled = receipt.status === "unavailable" && !receipt.retryAllowed;
   } catch (error: unknown) {
     if (!(error instanceof RequestFailed && error.status === 404)) {
       throw error;
@@ -310,7 +313,12 @@ async function loadWorkspace(token: string) {
   demoChoice.replaceChildren(...catalogue.map(({ id, title }) => new Option(title, id)));
   demoControls.hidden = catalogue.length === 0;
   const imports = await request("/api/sales-import", token);
-  importForm.hidden = !parseImportAvailability(await imports.json());
+  const availability = parseImportAvailability(await imports.json());
+  importForm.hidden = !availability.enabled;
+  if (availability.latest !== undefined) {
+    setImportKey(availability.latest);
+    await checkImport(token, availability.latest);
+  }
 }
 
 importForm.addEventListener("submit", (event) => {

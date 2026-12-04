@@ -41,7 +41,8 @@ export interface Preview {
 }
 
 export type ImportReceipt =
-  | { readonly status: "running" | "rejected" | "unavailable" }
+  | { readonly status: "running" | "rejected" | "interrupted" }
+  | { readonly status: "unavailable"; readonly retryAllowed: boolean }
   | { readonly status: "complete"; readonly total: string; readonly rows: number; readonly digest: string };
 
 class InvalidReply extends Error {
@@ -102,12 +103,18 @@ export function parseStart(value: unknown): string {
   return runId(object(value).id);
 }
 
-export function parseImportAvailability(value: unknown): boolean {
-  const { enabled } = object(value);
+export function parseImportAvailability(value: unknown): { readonly enabled: boolean; readonly latest?: string } {
+  const { enabled, latest } = object(value);
   if (typeof enabled !== "boolean") {
     throw new InvalidReply();
   }
-  return enabled;
+  if (latest === undefined) {
+    return { enabled };
+  }
+  if (!enabled || typeof latest !== "string" || !/^[a-f0-9]{32}$/.test(latest)) {
+    throw new InvalidReply();
+  }
+  return { enabled, latest };
 }
 
 export function checkImportId(value: unknown, expected: string): void {
@@ -117,9 +124,15 @@ export function checkImportId(value: unknown, expected: string): void {
 }
 
 export function parseImportReceipt(value: unknown): ImportReceipt {
-  const { status, summary } = object(value);
-  if (status === "running" || status === "rejected" || status === "unavailable") {
+  const { status, summary, retry_allowed: retryAllowed } = object(value);
+  if (status === "running" || status === "rejected" || status === "interrupted") {
     return { status };
+  }
+  if (status === "unavailable") {
+    if (retryAllowed !== undefined && typeof retryAllowed !== "boolean") {
+      throw new InvalidReply();
+    }
+    return { status, retryAllowed: retryAllowed ?? false };
   }
   if (status !== "complete") {
     throw new InvalidReply();
