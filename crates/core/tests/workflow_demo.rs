@@ -108,6 +108,32 @@ fn application_draft_uses_each_grounded_fact_once() {
 }
 
 #[test]
+fn meal_plan_uses_leftovers_and_combines_only_missing_quantities() {
+    let output = Command::new(DRIVER)
+        .arg("pantry-meal-plan")
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let plan = &report["result"];
+    assert_eq!(plan["meals"].as_array().unwrap().len(), 7);
+    assert_eq!(plan["meals"][0]["meal"], "Leftover rice and vegetables");
+    let shopping = plan["shopping_list"].as_array().unwrap();
+    assert_eq!(
+        shopping.iter().find(|row| row["item"] == "salsa").unwrap()["quantity"],
+        2
+    );
+    assert_eq!(
+        shopping
+            .iter()
+            .find(|row| row["item"] == "tortillas")
+            .unwrap()["quantity"],
+        4
+    );
+    assert!(shopping.iter().all(|row| row["item"] != "leftover rice"));
+}
+
+#[test]
 fn command_lists_runs_and_rejects_unknown_templates() {
     let list = Command::new(DRIVER).output().unwrap();
     assert!(

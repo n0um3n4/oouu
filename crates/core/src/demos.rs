@@ -2,6 +2,7 @@
 
 mod family;
 mod job;
+mod meals;
 mod money;
 mod quotes;
 mod returns;
@@ -107,6 +108,21 @@ pub const CATALOG: &[Demo] = &[
             },
         ],
         execute: run::<job::Application>,
+    },
+    Demo {
+        id: "pantry-meal-plan",
+        title: "Plan meals from the pantry",
+        inputs: &[
+            Source {
+                name: "pantry-stock.json",
+                text: include_str!("../../../examples/demos/pantry-stock.json"),
+            },
+            Source {
+                name: "meal-choices.json",
+                text: include_str!("../../../examples/demos/meal-choices.json"),
+            },
+        ],
+        execute: run::<meals::MealPlan>,
     },
 ];
 

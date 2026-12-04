@@ -1,0 +1,12 @@
+[
+  {"day":"Monday","options":[
+    {"title":"Bean chili","ingredients":[{"item":"black beans","unit":"can","quantity":1},{"item":"stock","unit":"carton","quantity":1}]},
+    {"title":"Leftover rice and vegetables","ingredients":[{"item":"leftover rice","unit":"cup","quantity":2},{"item":"frozen vegetables","unit":"bag","quantity":1}]}
+  ]},
+  {"day":"Tuesday","options":[{"title":"Black bean tacos","ingredients":[{"item":"black beans","unit":"can","quantity":1},{"item":"tortillas","unit":"piece","quantity":4},{"item":"salsa","unit":"jar","quantity":1}]}]},
+  {"day":"Wednesday","options":[{"title":"Fresh tomato pasta","ingredients":[{"item":"pasta","unit":"pack","quantity":1},{"item":"tomatoes","unit":"piece","quantity":2}]}]},
+  {"day":"Thursday","options":[{"title":"Bean soup","ingredients":[{"item":"black beans","unit":"can","quantity":1},{"item":"onions","unit":"piece","quantity":1},{"item":"stock","unit":"carton","quantity":1}]}]},
+  {"day":"Friday","options":[{"title":"Quesadillas","ingredients":[{"item":"tortillas","unit":"piece","quantity":2},{"item":"cheese","unit":"pack","quantity":1}]}]},
+  {"day":"Saturday","options":[{"title":"Vegetable tacos","ingredients":[{"item":"tortillas","unit":"piece","quantity":4},{"item":"frozen vegetables","unit":"bag","quantity":1},{"item":"salsa","unit":"jar","quantity":1}]}]},
+  {"day":"Sunday","options":[{"title":"Tomato soup","ingredients":[{"item":"tomatoes","unit":"piece","quantity":3},{"item":"stock","unit":"carton","quantity":1}]}]}
+]

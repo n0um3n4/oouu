@@ -36,6 +36,7 @@ crates/core/src/bin/workflow_demo.rs
 crates/core/src/demos.rs
 crates/core/src/demos/family.rs
 crates/core/src/demos/job.rs
+crates/core/src/demos/meals.rs
 crates/core/src/demos/money.rs
 crates/core/src/demos/quotes.rs
 crates/core/src/demos/returns.rs
@@ -107,6 +108,8 @@ docs/rfcs/RFC-008.md
 examples/evals/sales-column-mapping.v1.json
 examples/demos/repair-quotes.txt
 examples/demos/appointments.csv
+examples/demos/meal-choices.json
+examples/demos/pantry-stock.json
 examples/demos/purchase-receipts.csv
 examples/demos/return-policies.json
 examples/demos/sample-experience.json
