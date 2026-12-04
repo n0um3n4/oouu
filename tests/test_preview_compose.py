@@ -48,24 +48,29 @@ class PreviewComposeTests(unittest.TestCase):
 
     def test_preflight_requires_the_engine_limits_and_requested_compose_plugin(self) -> None:
         env = {"DOCKER_HOST": "unix:///synthetic/docker.sock"}
-        supported = "linux x86_64 fixture-version 2 true true true true\n"
+        supported = "linux x86_64 fixture-version 2 true true true true 1073741824\n"
         with patch.object(check.subprocess, "check_output") as run:
             run.side_effect = [supported, "fixture-compose\n"]
             report = check.require_worker_host(env, compose=True)
             self.assertEqual(report["engine_version"], "fixture-version")
             self.assertEqual(report["compose_version"], "fixture-compose")
+            self.assertEqual(report["engine_memory_bytes"], 1073741824)
+            self.assertEqual(report["required_container_memory_bytes"], 256 * 1024**2)
             self.assertTrue(all(call.kwargs["env"] == env for call in run.call_args_list))
             self.assertEqual(run.call_args_list[1].args[0], ["docker", "compose", "version", "--short"])
             run.reset_mock(side_effect=True)
             run.return_value = supported
             report = check.require_worker_host(env, compose=False)
             self.assertNotIn("compose_version", report)
+            self.assertEqual(report["required_container_memory_bytes"], 128 * 1024**2)
             run.assert_called_once()
 
             for result, message in (
                 ([supported.replace("linux", "windows", 1)], "Linux containers"),
-                (["linux x86_64 fixture-version 2 false false true false"], "memory limits, swap limits, process limits"),
+                (["linux x86_64 fixture-version 2 false false true false 1073741824"],
+                 "memory limits, swap limits, process limits"),
                 (["malformed"], "Start your local Docker engine"),
+                ([supported.replace("1073741824", "unknown")], "usable memory capacity"),
                 ([subprocess.TimeoutExpired("docker", 5)], "Start your local Docker engine"),
                 ([supported, ""], "Install Docker Compose"),
                 ([supported, subprocess.CalledProcessError(1, "docker compose")], "Install Docker Compose"),
@@ -73,6 +78,34 @@ class PreviewComposeTests(unittest.TestCase):
                 run.side_effect = result
                 with self.subTest(message=message), self.assertRaisesRegex(SystemExit, message):
                     check.require_worker_host(env, compose=True)
+
+    def test_preflight_admits_the_envelope_that_fits_reported_engine_memory(self) -> None:
+        env = {"DOCKER_HOST": "unix:///synthetic/docker.sock"}
+        for compose, required_mib in ((False, 128), (True, 256)):
+            with self.subTest(compose=compose), patch.object(check.subprocess, "check_output") as output:
+                docker_info = "linux x86_64 fixture-version 2 true true true true"
+                required = required_mib * 1024**2
+                output.return_value = f"{docker_info} {required - 1}\n"
+                with self.assertRaisesRegex(SystemExit, f"needs at least {required_mib} MiB"):
+                    check.require_worker_host(env, compose=compose)
+                output.assert_called_once()
+                self.assertIn("{{.MemTotal}}", output.call_args.args[0][-1])
+
+                output.side_effect = [f"{docker_info} {required}\n", "fixture-compose\n"]
+                report = check.require_worker_host(env, compose=compose)
+                self.assertEqual(report["engine_memory_bytes"], required)
+                self.assertEqual(report["required_container_memory_bytes"], required)
+
+    def test_compose_refuses_insufficient_engine_memory_before_building_images(self) -> None:
+        engine = check.LocalDocker("1000:1001", "unix:///synthetic/docker.sock")
+        with patch.object(check, "require_local_docker", return_value=engine), \
+             patch.object(check.subprocess, "check_output",
+                          return_value="linux x86_64 fixture-version 2 true true true true 134217728\n"), \
+             patch.object(check, "build_core") as core, patch.object(check, "build_image") as worker:
+            with self.assertRaisesRegex(SystemExit, "needs at least 256 MiB"):
+                check.qualify()
+            core.assert_not_called()
+            worker.assert_not_called()
 
     def test_preflight_cli_reports_only_the_requested_scope(self) -> None:
         engine = check.LocalDocker("1000:1001", "unix:///synthetic/docker.sock")

@@ -53,13 +53,13 @@ def require_local_docker() -> LocalDocker:
     return LocalDocker(f"{uid}:{os.getegid()}", host)
 
 
-def require_worker_host(env: dict[str, str], *, compose: bool) -> dict[str, str]:
+def require_worker_host(env: dict[str, str], *, compose: bool) -> dict[str, str | int]:
     fields = (
         "{{.OSType}} {{.Architecture}} {{.ServerVersion}} {{.CgroupVersion}} "
-        "{{.MemoryLimit}} {{.SwapLimit}} {{.CPUCfsQuota}} {{.PidsLimit}}"
+        "{{.MemoryLimit}} {{.SwapLimit}} {{.CPUCfsQuota}} {{.PidsLimit}} {{.MemTotal}}"
     )
     try:
-        system, arch, version, cgroups, memory, swap, cpu, pids = subprocess.check_output(
+        system, arch, version, cgroups, memory, swap, cpu, pids, total = subprocess.check_output(
             ["docker", "info", "--format", fields], env=env, stderr=subprocess.DEVNULL,
             text=True, timeout=5,
         ).split()
@@ -71,8 +71,22 @@ def require_worker_host(env: dict[str, str], *, compose: bool) -> dict[str, str]
     missing = [name for name, supported in limits.items() if supported != "true"]
     if missing:
         raise SystemExit(f"Enable Docker support for {', '.join(missing)} before running the offline preview.")
-    report = {"scope": "offline worker prerequisites", "status": "passed", "engine_version": version,
-              "engine_os": system, "engine_architecture": arch, "cgroup_version": cgroups}
+    try:
+        engine_memory = int(total)
+    except ValueError:
+        raise SystemExit("Docker did not report a usable memory capacity.") from None
+    services = 2 if compose else 1
+    required_memory = PREVIEW_LIMITS.memory_bytes * services
+    if engine_memory < required_memory:
+        raise SystemExit(
+            f"The offline preview needs at least {PREVIEW_LIMITS.memory_mib * services} MiB "
+            "of reported Docker engine memory for its container limits."
+        )
+    report: dict[str, str | int] = {
+        "scope": "offline worker prerequisites", "status": "passed", "engine_version": version,
+        "engine_os": system, "engine_architecture": arch, "cgroup_version": cgroups,
+        "engine_memory_bytes": engine_memory, "required_container_memory_bytes": required_memory,
+    }
     if compose:
         try:
             plugin = subprocess.check_output(
