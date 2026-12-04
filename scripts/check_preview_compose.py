@@ -1,5 +1,7 @@
 """Build and run a two-service offline Compose preview on a local Linux engine."""
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
@@ -10,6 +12,9 @@ from uuid import uuid4
 
 from scripts.build_preview_core import build_core
 from scripts.check_fixture_container import ROOT, build_image, prepared_container
+
+CONTAINER_EXIT_TIMEOUT = 90
+PROJECT_CLEANUP_TIMEOUT = 75
 
 
 def require_local_docker() -> str:
@@ -28,7 +33,7 @@ def require_local_docker() -> str:
 
 
 def verify_service(container: str, user: str, mounts: list[tuple[str, str, str, bool]]) -> None:
-    status = subprocess.check_output(["docker", "wait", container], timeout=25)
+    status = subprocess.check_output(["docker", "wait", container], timeout=CONTAINER_EXIT_TIMEOUT)
     if status.strip() != b"0":
         raise AssertionError("preview container did not exit successfully")
     config, mounted = subprocess.check_output(
@@ -52,10 +57,12 @@ def replay_preview(core_image: str, artifacts: Path, user: str) -> bytes:
         core_image, "replay-run", "/artifacts", "1",
     ]
     with prepared_container(name, options):
-        return subprocess.check_output(["docker", "start", "--attach", name], timeout=30)
+        return subprocess.check_output(["docker", "start", "--attach", name], timeout=CONTAINER_EXIT_TIMEOUT)
 
 
-def qualify(root: Path = ROOT) -> dict[str, str]:
+@contextmanager
+def completed_artifacts(root: Path = ROOT) -> Iterator[Path]:
+    """Keep the verified synthetic artifacts available after Compose shuts down."""
     user = require_local_docker()
     core_image = build_core(root)
     worker_image = build_image(root)
@@ -96,10 +103,18 @@ def qualify(root: Path = ROOT) -> dict[str, str]:
             if replay != reviewed or (ipc / "job.sock").exists():
                 raise AssertionError("Compose preview did not replay cleanly")
         finally:
-            subprocess.run([*compose, "down", "--timeout", "2"], env=env, timeout=15, check=True)
-    return {"status": "passed", "mode": "two-service Linux Compose fixture",
-            "network": "none for both services",
-            "preview": "replayed from the Rust journal in a fresh core container"}
+            subprocess.run(
+                [*compose, "down", "--timeout", "2"], env=env,
+                timeout=PROJECT_CLEANUP_TIMEOUT, check=True,
+            )
+        yield artifacts
+
+
+def qualify(root: Path = ROOT) -> dict[str, str]:
+    with completed_artifacts(root):
+        return {"status": "passed", "mode": "two-service Linux Compose fixture",
+                "network": "none for both services",
+                "preview": "replayed from the Rust journal in a fresh core container"}
 
 
 if __name__ == "__main__":

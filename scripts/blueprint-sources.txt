@@ -131,6 +131,7 @@ scripts/check_fixture_container.py
 scripts/check_preview_compose.py
 scripts/demo.py
 scripts/evaluate_sales_mapping.py
+scripts/launch_preview.py
 scripts/package_blueprint.py
 scripts/run_tests.py
 scripts/sales_xlsx_fixture.py

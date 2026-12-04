@@ -1,14 +1,18 @@
 """Cover Compose preview prerequisites, isolation evidence and cleanup."""
 
-from contextlib import nullcontext
+from contextlib import nullcontext, redirect_stdout
+from io import StringIO
 import json
 import os
 from pathlib import Path
+from runpy import run_path
 import subprocess
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from scripts import check_preview_compose as check
+from scripts import launch_preview as launcher
 
 
 class PreviewComposeTests(unittest.TestCase):
@@ -35,6 +39,7 @@ class PreviewComposeTests(unittest.TestCase):
         with patch.object(check.subprocess, "check_output") as output:
             output.side_effect = [b"0\n", good]
             check.verify_service("worker", "1000:1001", mounts)
+            self.assertEqual(output.call_args_list[0].kwargs["timeout"], check.CONTAINER_EXIT_TIMEOUT)
             for results, reason in (
                 ([b"1\n"], "exit successfully"),
                 ([b"0\n", good.replace("none", "bridge", 1)], "isolation settings"),
@@ -54,7 +59,9 @@ class PreviewComposeTests(unittest.TestCase):
                 "--user", "1000:1001", "--mount", "type=bind,src=/synthetic/artifacts,dst=/artifacts",
                 "sha256:core", "replay-run", "/artifacts", "1",
             ])
-            start.assert_called_once_with(["docker", "start", "--attach", name], timeout=30)
+            start.assert_called_once_with(
+                ["docker", "start", "--attach", name], timeout=check.CONTAINER_EXIT_TIMEOUT,
+            )
 
     def test_tears_down_only_its_project_after_success_or_failure(self) -> None:
         reviewed = (check.ROOT / "quality/demo-result.json").read_bytes()
@@ -70,6 +77,7 @@ class PreviewComposeTests(unittest.TestCase):
             create, start_core, start_worker, down = run.call_args_list
             project = create.args[0][:-4]
             self.assertEqual(down.args[0][:-3], project)
+            self.assertEqual(down.kwargs["timeout"], check.PROJECT_CLEANUP_TIMEOUT)
             self.assertEqual(start_core.args[0], [*project, "start", "core"])
             self.assertEqual(start_worker.args[0], [*project, "start", "worker"])
             self.assertEqual(start_worker.kwargs["timeout"], 30)
@@ -94,3 +102,32 @@ class PreviewComposeTests(unittest.TestCase):
             with self.assertRaises(subprocess.TimeoutExpired):
                 check.qualify()
             self.assertEqual(run.call_args.args[0][-3:], ["down", "--timeout", "2"])
+
+    def test_browser_launch_uses_verified_artifacts_and_fixed_local_arguments(self) -> None:
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            binary = root / "target/debug/oouu-api"
+            ui = root / "apps/ui/dist"
+            artifacts = root / "synthetic-artifacts"
+            with patch.object(launcher, "completed_artifacts", return_value=nullcontext(artifacts)) as verify, \
+                 patch.object(launcher.subprocess, "run") as run, redirect_stdout(StringIO()):
+                with self.assertRaisesRegex(SystemExit, "make compose-browser-preview"):
+                    launcher.launch(root)
+                verify.assert_not_called()
+                binary.parent.mkdir(parents=True)
+                binary.touch()
+                ui.mkdir(parents=True)
+                run.return_value.returncode = 0
+                self.assertEqual(launcher.launch(root), 0)
+                verify.assert_called_once_with(root)
+                run.assert_called_once_with([binary, "0", artifacts, ui], cwd=root, check=False)
+                run.side_effect = KeyboardInterrupt
+                self.assertEqual(launcher.launch(root), 130)
+
+                run.side_effect = None
+                entrypoint = launcher.ROOT / "scripts/launch_preview.py"
+                with patch.object(check, "ROOT", root), \
+                     patch.object(check, "completed_artifacts", return_value=nullcontext(artifacts)):
+                    with self.assertRaises(SystemExit) as exit_status:
+                        run_path(str(entrypoint), run_name="__main__")
+                    self.assertEqual(exit_status.exception.code, 0)
