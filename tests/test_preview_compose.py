@@ -22,24 +22,36 @@ class PreviewComposeTests(unittest.TestCase):
              patch.object(check.os, "getegid", return_value=1001), \
              patch.object(check.subprocess, "check_output", return_value="unix:///test/docker.sock\n") as inspect:
             with patch.dict(os.environ, {}, clear=True):
-                self.assertEqual(check.require_local_docker(), "1000:1001")
+                self.assertEqual(
+                    check.require_local_docker(), check.LocalDocker("1000:1001", "unix:///test/docker.sock"),
+                )
                 inspect.assert_called_once()
+            with patch.dict(os.environ, {"DOCKER_CONTEXT": "local", "DOCKER_HOST": "ssh://ignored.invalid"}):
+                self.assertEqual(check.require_local_docker().endpoint, "unix:///test/docker.sock")
+                self.assertEqual(inspect.call_count, 2)
             with patch.dict(os.environ, {"DOCKER_HOST": "ssh://example.invalid"}, clear=True):
                 with self.assertRaisesRegex(SystemExit, "local Docker Unix socket"):
                     check.require_local_docker()
                 uid.return_value = 0
                 with self.assertRaisesRegex(SystemExit, "non-root"):
                     check.require_local_docker()
+            with patch.object(check.sys, "platform", "win32"):
+                uid.reset_mock()
+                with self.assertRaisesRegex(SystemExit, "non-root Linux"):
+                    check.require_local_docker()
+                uid.assert_not_called()
 
     def test_verifies_exit_status_mounts_and_isolation_settings(self) -> None:
+        env = {"DOCKER_HOST": "unix:///synthetic/docker.sock"}
         mounts = [("bind", "/synthetic/ipc", "/ipc", False)]
         raw_mounts = json.dumps([{"Type": "bind", "Source": "/synthetic/ipc",
                                   "Destination": "/ipc", "RW": False}])
         good = f'none true 1000:1001 ["ALL"]\n{raw_mounts}\n'
         with patch.object(check.subprocess, "check_output") as output:
             output.side_effect = [b"0\n", good]
-            check.verify_service("worker", "1000:1001", mounts)
+            check.verify_service("worker", "1000:1001", mounts, env)
             self.assertEqual(output.call_args_list[0].kwargs["timeout"], check.CONTAINER_EXIT_TIMEOUT)
+            self.assertTrue(all(call.kwargs["env"] == env for call in output.call_args_list))
             for results, reason in (
                 ([b"1\n"], "exit successfully"),
                 ([b"0\n", good.replace("none", "bridge", 1)], "isolation settings"),
@@ -47,27 +59,32 @@ class PreviewComposeTests(unittest.TestCase):
             ):
                 with self.subTest(reason=reason), self.assertRaisesRegex(AssertionError, reason):
                     output.side_effect = results
-                    check.verify_service("worker", "1000:1001", mounts)
+                    check.verify_service("worker", "1000:1001", mounts, env)
 
     def test_fresh_replay_receives_only_the_artifact_directory(self) -> None:
         artifacts = Path("/synthetic/artifacts")
+        env = {"DOCKER_HOST": "unix:///synthetic/docker.sock"}
         with patch.object(check, "prepared_container", return_value=nullcontext()) as create, \
              patch.object(check.subprocess, "check_output", return_value=b"reviewed") as start:
-            self.assertEqual(check.replay_preview("sha256:core", artifacts, "1000:1001"), b"reviewed")
+            self.assertEqual(check.replay_preview("sha256:core", artifacts, "1000:1001", env), b"reviewed")
             name, options = create.call_args.args
+            self.assertEqual(create.call_args.kwargs["env"], env)
             self.assertEqual(options, [
                 "--user", "1000:1001", "--mount", "type=bind,src=/synthetic/artifacts,dst=/artifacts",
                 "sha256:core", "replay-run", "/artifacts", "1",
             ])
             start.assert_called_once_with(
-                ["docker", "start", "--attach", name], timeout=check.CONTAINER_EXIT_TIMEOUT,
+                ["docker", "start", "--attach", name], timeout=check.CONTAINER_EXIT_TIMEOUT, env=env,
             )
 
     def test_tears_down_only_its_project_after_success_or_failure(self) -> None:
         reviewed = (check.ROOT / "quality/demo-result.json").read_bytes()
-        with patch.object(check, "require_local_docker", return_value="1000:1001"), \
-             patch.object(check, "build_core", return_value="sha256:core"), \
-             patch.object(check, "build_image", return_value="sha256:worker"), \
+        engine = check.LocalDocker("1000:1001", "unix:///synthetic/docker.sock")
+        unverified = {"DOCKER_CONTEXT": "remote", "BUILDX_BUILDER": "remote-builder"}
+        with patch.dict(os.environ, unverified, clear=True), \
+             patch.object(check, "require_local_docker", return_value=engine), \
+             patch.object(check, "build_core", return_value="sha256:core") as build_core, \
+             patch.object(check, "build_image", return_value="sha256:worker") as build_worker, \
              patch.object(check, "verify_service") as verify, \
              patch.object(check, "replay_preview", return_value=reviewed) as replay, \
              patch.object(check.subprocess, "run") as run, \
@@ -82,15 +99,20 @@ class PreviewComposeTests(unittest.TestCase):
             self.assertEqual(start_worker.args[0], [*project, "start", "worker"])
             self.assertEqual(start_worker.kwargs["timeout"], 30)
             self.assertIn("--no-build", create.args[0])
+            docker_env = {"DOCKER_HOST": engine.endpoint}
+            build_core.assert_called_once_with(check.ROOT, env=docker_env)
+            build_worker.assert_called_once_with(check.ROOT, env=docker_env)
             env = create.kwargs["env"]
+            self.assertEqual(env["DOCKER_HOST"], engine.endpoint)
+            self.assertTrue(unverified.keys().isdisjoint(env))
             ipc = env["OOUU_PREVIEW_IPC"]
             artifacts = env["OOUU_PREVIEW_ARTIFACTS"]
             self.assertFalse(Path(ipc).parent.exists())
             verify.assert_any_call("core-id", "1000:1001",
                                    [("bind", ipc, "/ipc", True),
-                                    ("bind", artifacts, "/artifacts", True)])
-            verify.assert_any_call("worker-id", "1000:1001", [("bind", ipc, "/ipc", False)])
-            replay.assert_called_once_with("sha256:core", Path(artifacts), "1000:1001")
+                                    ("bind", artifacts, "/artifacts", True)], docker_env)
+            verify.assert_any_call("worker-id", "1000:1001", [("bind", ipc, "/ipc", False)], docker_env)
+            replay.assert_called_once_with("sha256:core", Path(artifacts), "1000:1001", docker_env)
 
             output.side_effect = ["core-id\n", "worker-id\n"]
             replay.return_value = b"wrong"

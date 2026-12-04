@@ -2,6 +2,7 @@
 
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass
 import json
 import os
 from pathlib import Path
@@ -17,9 +18,21 @@ CONTAINER_EXIT_TIMEOUT = 90
 PROJECT_CLEANUP_TIMEOUT = 75
 
 
-def require_local_docker() -> str:
-    uid = os.geteuid()
-    if sys.platform != "linux" or uid == 0:
+@dataclass(frozen=True, slots=True)
+class LocalDocker:
+    user: str
+    endpoint: str
+
+    def environment(self) -> dict[str, str]:
+        env = os.environ.copy()
+        env.pop("DOCKER_CONTEXT", None)
+        env.pop("BUILDX_BUILDER", None)
+        env["DOCKER_HOST"] = self.endpoint
+        return env
+
+
+def require_local_docker() -> LocalDocker:
+    if sys.platform != "linux" or (uid := os.geteuid()) == 0:
         raise SystemExit("the Compose preview check requires a non-root Linux Docker user")
     host = os.environ.get("DOCKER_HOST")
     if not host or os.environ.get("DOCKER_CONTEXT"):
@@ -29,18 +42,22 @@ def require_local_docker() -> str:
         ).strip()
     if not host.startswith("unix:///"):
         raise SystemExit("the Compose preview check requires a local Docker Unix socket")
-    return f"{uid}:{os.getegid()}"
+    return LocalDocker(f"{uid}:{os.getegid()}", host)
 
 
-def verify_service(container: str, user: str, mounts: list[tuple[str, str, str, bool]]) -> None:
-    status = subprocess.check_output(["docker", "wait", container], timeout=CONTAINER_EXIT_TIMEOUT)
+def verify_service(
+    container: str, user: str, mounts: list[tuple[str, str, str, bool]], env: dict[str, str],
+) -> None:
+    status = subprocess.check_output(
+        ["docker", "wait", container], timeout=CONTAINER_EXIT_TIMEOUT, env=env,
+    )
     if status.strip() != b"0":
         raise AssertionError("preview container did not exit successfully")
     config, mounted = subprocess.check_output(
         ["docker", "inspect", "--format",
          "{{.HostConfig.NetworkMode}} {{.HostConfig.ReadonlyRootfs}} {{.Config.User}}"
          " {{json .HostConfig.CapDrop}}\n{{json .Mounts}}", container],
-        text=True, timeout=5,
+        text=True, timeout=5, env=env,
     ).splitlines()
     if config != f'none true {user} ["ALL"]':
         raise AssertionError("preview container isolation settings differ from the offline contract")
@@ -50,22 +67,25 @@ def verify_service(container: str, user: str, mounts: list[tuple[str, str, str, 
         raise AssertionError("preview container mounted an unexpected directory")
 
 
-def replay_preview(core_image: str, artifacts: Path, user: str) -> bytes:
+def replay_preview(core_image: str, artifacts: Path, user: str, env: dict[str, str]) -> bytes:
     name = f"oouu-replay-check-{uuid4().hex}"
     options = [
         "--user", user, "--mount", f"type=bind,src={artifacts},dst=/artifacts",
         core_image, "replay-run", "/artifacts", "1",
     ]
-    with prepared_container(name, options):
-        return subprocess.check_output(["docker", "start", "--attach", name], timeout=CONTAINER_EXIT_TIMEOUT)
+    with prepared_container(name, options, env=env):
+        return subprocess.check_output(
+            ["docker", "start", "--attach", name], timeout=CONTAINER_EXIT_TIMEOUT, env=env,
+        )
 
 
 @contextmanager
 def completed_artifacts(root: Path = ROOT) -> Iterator[Path]:
     """Keep the verified synthetic artifacts available after Compose shuts down."""
-    user = require_local_docker()
-    core_image = build_core(root)
-    worker_image = build_image(root)
+    engine = require_local_docker()
+    docker_env = engine.environment()
+    core_image = build_core(root, env=docker_env)
+    worker_image = build_image(root, env=docker_env)
     reviewed = (root / "quality/demo-result.json").read_bytes()
     with TemporaryDirectory(prefix="oouu-compose-") as directory:
         scratch = Path(directory).resolve()
@@ -73,8 +93,8 @@ def completed_artifacts(root: Path = ROOT) -> Iterator[Path]:
         artifacts = scratch / "artifacts"
         ipc.mkdir(mode=0o700)
         artifacts.mkdir(mode=0o700)
-        env = os.environ | {
-            "OOUU_PREVIEW_USER": user,
+        env = docker_env | {
+            "OOUU_PREVIEW_USER": engine.user,
             "OOUU_PREVIEW_CORE_IMAGE": core_image,
             "OOUU_PREVIEW_WORKER_IMAGE": worker_image,
             "OOUU_PREVIEW_IPC": str(ipc),
@@ -98,8 +118,8 @@ def completed_artifacts(root: Path = ROOT) -> Iterator[Path]:
                 container = subprocess.check_output(
                     [*compose, "ps", "--all", "--quiet", service], env=env, text=True, timeout=5,
                 ).strip()
-                verify_service(container, user, mounts)
-            replay = replay_preview(core_image, artifacts, user)
+                verify_service(container, engine.user, mounts, docker_env)
+            replay = replay_preview(core_image, artifacts, engine.user, docker_env)
             if replay != reviewed or (ipc / "job.sock").exists():
                 raise AssertionError("Compose preview did not replay cleanly")
         finally:

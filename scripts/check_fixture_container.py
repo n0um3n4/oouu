@@ -75,7 +75,7 @@ print("fixture worker isolation verified")
 
 def build_image(
     root: Path, *, dockerfile: str = WORKER_DOCKERFILE, files: tuple[str, ...] = WORKER_FILES,
-    network: str = "none", timeout: int = 240,
+    network: str = "none", timeout: int = 240, env: dict[str, str] | None = None,
 ) -> str:
     with TemporaryDirectory(prefix="oouu-image-build-") as directory:
         context = Path(directory) / "context"
@@ -87,24 +87,26 @@ def build_image(
         subprocess.run(
             ["docker", "build", "--network", network, "--iidfile", str(iid),
              "--file", str(context / dockerfile), str(context)],
-            stdout=subprocess.DEVNULL, timeout=timeout, check=True,
+            stdout=subprocess.DEVNULL, timeout=timeout, check=True, env=env,
         )
         return iid.read_text(encoding="utf-8").strip()
 
 
 @contextmanager
-def prepared_container(name: str, options: list[str]) -> Iterator[None]:
+def prepared_container(
+    name: str, options: list[str], *, env: dict[str, str] | None = None,
+) -> Iterator[None]:
     prepared = False
     try:
         subprocess.run(
             ["docker", "create", "--pull", "never", "--name", name, *RUN_LIMITS, *options],
-            capture_output=True, timeout=120, check=True,
+            capture_output=True, timeout=120, check=True, env=env,
         )
         prepared = True
         yield
     finally:
         subprocess.run(["docker", "rm", "--force", name], capture_output=True,
-                       timeout=15, check=prepared)
+                       timeout=15, check=prepared, env=env)
 
 
 def run_worker(image: str, input_bytes: bytes, *, probe: bool = False) -> subprocess.CompletedProcess:

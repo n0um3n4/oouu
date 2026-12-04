@@ -19,13 +19,13 @@ INPUTS = (
 )
 
 
-def build_core(root: Path = ROOT) -> str:
+def build_core(root: Path = ROOT, *, env: dict[str, str] | None = None) -> str:
     inventory = (root / "scripts/blueprint-sources.txt").read_text(encoding="utf-8").splitlines()
     rust_sources = tuple(
         name for name in inventory if name.startswith("crates/core/src/") and name.endswith(".rs")
     )
     return build_image(root, dockerfile=DOCKERFILE, files=(*INPUTS, *rust_sources),
-                       network="default", timeout=CORE_BUILD_TIMEOUT_SECONDS)
+                       network="default", timeout=CORE_BUILD_TIMEOUT_SECONDS, env=env)
 
 
 if __name__ == "__main__":
