@@ -16,6 +16,7 @@ from scripts.build_preview_core import build_core
 from scripts.check_fixture_container import (
     CONTAINER_CLEANUP_TIMEOUT,
     CONTAINER_OPERATION_TIMEOUT,
+    PREVIEW_LIMITS,
     ROOT,
     build_image,
     prepared_container,
@@ -150,17 +151,23 @@ def completed_artifacts(root: Path = ROOT) -> Iterator[Path]:
         try:
             subprocess.run([*compose, "create", "--no-build", "--pull", "never"],
                            env=env, timeout=120, check=True)
-            subprocess.run([*compose, "start", "core"], env=env, timeout=30, check=True)
-            subprocess.run([*compose, "start", "worker"], env=env, timeout=30, check=True)
-            for service, mounts in (
-                ("core", [("bind", str(ipc), "/ipc", True),
-                          ("bind", str(artifacts), "/artifacts", True)]),
-                ("worker", [("bind", str(ipc), "/ipc", False)]),
-            ):
-                container = subprocess.check_output(
+            mounts = {
+                "core": [("bind", str(ipc), "/ipc", True),
+                         ("bind", str(artifacts), "/artifacts", True)],
+                "worker": [("bind", str(ipc), "/ipc", False)],
+            }
+            containers = {
+                service: subprocess.check_output(
                     [*compose, "ps", "--all", "--quiet", service], env=env, text=True, timeout=5,
-                ).strip()
-                verify_service(container, engine.user, mounts, docker_env)
+                ).strip() for service in mounts
+            }
+            for container in containers.values():
+                PREVIEW_LIMITS.verify(container, docker_env)
+            for container in containers.values():
+                subprocess.run(["docker", "start", container], env=docker_env,
+                               stdout=subprocess.DEVNULL, timeout=30, check=True)
+            for service, container in containers.items():
+                verify_service(container, engine.user, mounts[service], docker_env)
             replay = replay_preview(core_image, artifacts, engine.user, docker_env)
             if replay != reviewed or (ipc / "job.sock").exists():
                 raise AssertionError("Compose preview did not replay cleanly")

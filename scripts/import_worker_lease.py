@@ -14,7 +14,7 @@ import sys
 from uuid import uuid4
 
 from scripts.check_fixture_container import (
-    CONTAINER_CLEANUP_TIMEOUT, RUN_LIMITS, isolated_worker_slot, verify_socket_mount,
+    CONTAINER_CLEANUP_TIMEOUT, PREVIEW_LIMITS, RUN_LIMITS, isolated_worker_slot, verify_socket_mount,
 )
 from scripts.check_preview_compose import LocalDocker
 
@@ -128,7 +128,9 @@ class ImportWorkerLease:
         ).strip()
         if not CONTAINER_ID.fullmatch(container):
             raise LeaseError("Docker did not return a full import worker ID.")
-        yield container.decode("ascii")
+        identifier = container.decode("ascii")
+        PREVIEW_LIMITS.verify(identifier, self.environment)
+        yield identifier
 
     @contextmanager
     def worker(self, image: str) -> Iterator[Path]:

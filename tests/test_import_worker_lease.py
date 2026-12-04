@@ -64,16 +64,24 @@ class ImportWorkerLeaseTests(unittest.TestCase):
 
         with leases.open_import_lease(self.state, self.engine) as lease, \
              patch.object(leases, "isolated_worker_slot", side_effect=simulated_slot):
-            self.output.side_effect = [ENGINE, WORKER, ENGINE, self.observed(lease), mounts(lease.slot)]
+            limits = "134217728 134217728 1000000000 32\n"
+            self.output.side_effect = [ENGINE, WORKER, limits, ENGINE, self.observed(lease), mounts(lease.slot)]
             with lease.worker("sha256:synthetic") as endpoint:
                 self.assertEqual(endpoint, lease.slot / "job.sock")
-                create = self.output.call_args
+                create, inspect = self.output.call_args_list[-2:]
                 self.assertEqual(create.args[0][1], "create")
                 self.assertIn(f"{leases.LABEL}={lease.directory.name}", create.args[0])
                 self.assertEqual(create.kwargs["pass_fds"], (lease.lock_fd,))
+                self.assertEqual(inspect.args[0][-1], WORKER.decode())
                 self.run.assert_not_called()
             self.assertFalse(lease.slot.exists())
             self.run.assert_called_once()
+
+            self.output.side_effect = [ENGINE, WORKER, "0 0 0 0", ENGINE, self.observed(lease), mounts(lease.slot)]
+            with self.assertRaisesRegex(AssertionError, "resource limits differ"):
+                self.enterContext(lease.worker("sha256:synthetic"))
+            self.assertFalse(lease.slot.exists())
+            self.assertEqual(self.run.call_args.args[0][-1], WORKER.decode())
 
             self.output.side_effect = [ENGINE, b"invalid", ENGINE, b""]
             with self.assertRaisesRegex(leases.LeaseError, "full import worker ID"):

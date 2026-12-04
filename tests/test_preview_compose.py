@@ -139,14 +139,15 @@ class PreviewComposeTests(unittest.TestCase):
              patch.object(check, "replay_preview", return_value=reviewed) as replay, \
              patch.object(check.subprocess, "run") as run, \
              patch.object(check.subprocess, "check_output") as output:
-            output.side_effect = ["core-id\n", "worker-id\n"]
+            limits = "134217728 134217728 1000000000 32\n"
+            output.side_effect = ["core-id\n", "worker-id\n", limits, limits]
             self.assertEqual(check.qualify()["status"], "passed")
             create, start_core, start_worker, down = run.call_args_list
             project = create.args[0][:-4]
             self.assertEqual(down.args[0][:-3], project)
             self.assertEqual(down.kwargs["timeout"], check.CONTAINER_CLEANUP_TIMEOUT)
-            self.assertEqual(start_core.args[0], [*project, "start", "core"])
-            self.assertEqual(start_worker.args[0], [*project, "start", "worker"])
+            self.assertEqual(start_core.args[0], ["docker", "start", "core-id"])
+            self.assertEqual(start_worker.args[0], ["docker", "start", "worker-id"])
             self.assertEqual(start_worker.kwargs["timeout"], 30)
             self.assertIn("--no-build", create.args[0])
             docker_env = {"DOCKER_HOST": engine.endpoint}
@@ -155,6 +156,12 @@ class PreviewComposeTests(unittest.TestCase):
             build_worker.assert_called_once_with(check.ROOT, env=docker_env)
             env = create.kwargs["env"]
             self.assertEqual(env["DOCKER_HOST"], engine.endpoint)
+            self.assertEqual(start_core.kwargs["env"], docker_env)
+            self.assertEqual(start_worker.kwargs["env"], docker_env)
+            self.assertEqual(start_core.kwargs["stdout"], subprocess.DEVNULL)
+            self.assertEqual(start_worker.kwargs["stdout"], subprocess.DEVNULL)
+            self.assertEqual([call.args[0][-1] for call in output.call_args_list[-2:]],
+                             ["core-id", "worker-id"])
             self.assertTrue(unverified.keys().isdisjoint(env))
             ipc = env["OOUU_PREVIEW_IPC"]
             artifacts = env["OOUU_PREVIEW_ARTIFACTS"]
@@ -165,11 +172,19 @@ class PreviewComposeTests(unittest.TestCase):
             verify.assert_any_call("worker-id", "1000:1001", [("bind", ipc, "/ipc", False)], docker_env)
             replay.assert_called_once_with("sha256:core", Path(artifacts), "1000:1001", docker_env)
 
-            output.side_effect = ["core-id\n", "worker-id\n"]
+            output.side_effect = ["core-id\n", "worker-id\n", limits, limits]
             replay.return_value = b"wrong"
             with self.assertRaisesRegex(AssertionError, "did not replay"):
                 check.qualify()
             self.assertEqual(run.call_args.args[0][-3:], ["down", "--timeout", "2"])
+
+            run.reset_mock()
+            output.side_effect = ["core-id\n", "worker-id\n", limits, "0 0 0 0"]
+            with self.assertRaisesRegex(AssertionError, "resource limits differ"):
+                check.qualify()
+            create, down = run.call_args_list
+            self.assertIn("create", create.args[0])
+            self.assertEqual(down.args[0][-3:], ["down", "--timeout", "2"])
 
             run.side_effect = [subprocess.TimeoutExpired("docker", 120), None]
             with self.assertRaises(subprocess.TimeoutExpired):

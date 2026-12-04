@@ -55,12 +55,16 @@ class FixtureContainerTests(unittest.TestCase):
             self.assertEqual(stdout.getvalue(), "sha256:core\n")
 
     def test_docker_invocation_disables_network_and_cleans_up_on_timeout(self) -> None:
-        with patch.object(check.subprocess, "run") as run:
+        with patch.object(check.subprocess, "run") as run, \
+             patch.object(check.subprocess, "check_output", return_value="134217728 134217728 1000000000 32\n"):
             check.run_worker("sha256:fixture", b"fixture")
             creation, execution, cleanup = run.call_args_list
             command = creation.args[0]
             self.assertIn("--read-only", command)
             self.assertEqual(command[command.index("--network") + 1], "none")
+            for flag, value in (("--memory", "128m"), ("--memory-swap", "128m"),
+                                ("--cpus", "1"), ("--pids-limit", "32")):
+                self.assertEqual(command[command.index(flag) + 1], value)
             self.assertNotIn("--mount", command)
             for name in check.PROXY_VARIABLES:
                 self.assertIn(f"{name}=", command)
@@ -86,6 +90,18 @@ class FixtureContainerTests(unittest.TestCase):
                 run.call_args.args[0],
                 ["docker", "rm", "--force", created[created.index("--name") + 1]],
             )
+
+    def test_refuses_to_start_a_container_with_unverified_resource_limits(self) -> None:
+        expected = ["134217728", "134217728", "1000000000", "32"]
+        for index, value in enumerate(["0", "-1", "0", "0"]):
+            observed = expected.copy()
+            observed[index] = value
+            with self.subTest(field=index), \
+                 patch.object(check.subprocess, "run") as run, \
+                 patch.object(check.subprocess, "check_output", return_value=" ".join(observed)):
+                with self.assertRaisesRegex(AssertionError, "resource limits differ"):
+                    check.run_worker("sha256:fixture", b"fixture")
+                self.assertEqual([call.args[0][1] for call in run.call_args_list], ["create", "rm"])
 
     def test_qualification_requires_every_check(self) -> None:
         driver = Path("/synthetic/sales_fixture")
@@ -153,6 +169,9 @@ class FixtureContainerTests(unittest.TestCase):
 
         def verify(args, **kwargs):
             operation = args[1]
+            if operation == "inspect" and "HostConfig.Memory" in args[3]:
+                self.assertEqual(args[-1], commands["name"])
+                return "134217728 134217728 1000000000 32\n"
             if operation == invalid_operation:
                 return {
                     "inspect": b"[]", "isolated": b"wrong", "wait": b"1", "history": b"[]",

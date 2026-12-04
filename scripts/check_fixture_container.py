@@ -4,6 +4,7 @@ import argparse
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, contextmanager
 import csv
+from dataclasses import dataclass
 from hashlib import sha256
 import json
 from io import StringIO
@@ -48,11 +49,44 @@ NO_PROXY_ARGS = tuple(
     argument for name in PROXY_VARIABLES for spelling in (name, name.lower())
     for argument in ("--env", f"{spelling}=")
 )
-RUN_LIMITS = (
+ISOLATION_ARGS = (
     "--network", "none", "--read-only", "--cap-drop", "ALL",
-    "--security-opt", "no-new-privileges", "--memory", "128m",
-    "--memory-swap", "128m", "--cpus", "1", "--pids-limit", "32", *NO_PROXY_ARGS,
+    "--security-opt", "no-new-privileges", *NO_PROXY_ARGS,
 )
+
+
+@dataclass(frozen=True, slots=True)
+class ResourceLimits:
+    memory_mib: int
+    cpus: int
+    processes: int
+
+    @property
+    def memory_bytes(self) -> int:
+        return self.memory_mib * 1024**2
+
+    def docker_args(self) -> tuple[str, ...]:
+        memory = f"{self.memory_mib}m"
+        return (
+            "--memory", memory, "--memory-swap", memory,
+            "--cpus", str(self.cpus), "--pids-limit", str(self.processes),
+        )
+
+    def verify(self, container: str, env: dict[str, str] | None) -> None:
+        settings = subprocess.check_output(
+            ["docker", "inspect", "--format",
+             "{{.HostConfig.Memory}} {{.HostConfig.MemorySwap}} "
+             "{{.HostConfig.NanoCpus}} {{.HostConfig.PidsLimit}}", container],
+            text=True, timeout=5, env=env,
+        )
+        expected = f"{self.memory_bytes} {self.memory_bytes} {self.cpus * 10**9} {self.processes}"
+        if settings.strip() != expected:
+            raise AssertionError("container resource limits differ from the offline preview budget")
+
+
+PREVIEW_LIMITS = ResourceLimits(memory_mib=128, cpus=1, processes=32)
+RUN_LIMITS = (*ISOLATION_ARGS, *PREVIEW_LIMITS.docker_args())
+
 PROBE = """
 import errno
 import os
@@ -106,6 +140,7 @@ def prepared_container(
             capture_output=True, timeout=120, check=True, env=env,
         )
         prepared = True
+        PREVIEW_LIMITS.verify(name, env)
         yield name
     finally:
         subprocess.run(["docker", "rm", "--force", name], capture_output=True,
