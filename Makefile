@@ -5,12 +5,13 @@ PYTHON ?= $(if $(wildcard .venv/bin/python),.venv/bin/python,python3)
 .PHONY: help bootstrap test test-spec validate docs-check lint check demo coverage package clean \
         runtime-check rust-check rust-coverage rust-demo worker-check ui-check benchmark docker-check \
         fixture-worker-check fixture-worker-coverage compose-preview-check ui-preview-check \
-        compose-browser-preview
+        compose-browser-preview demos
 
 help: ## Show implemented blueprint commands and future-runtime boundaries.
 	@printf '%s\n' 'Implemented: bootstrap test validate docs-check lint check demo coverage package clean' \
 	  'Preview checks: rust-check rust-coverage rust-demo fixture-worker-check fixture-worker-coverage compose-preview-check ui-preview-check' \
 	  'Launch the isolated sales preview in a browser: compose-browser-preview' \
+	  'Run the bundled everyday workflow examples: demos' \
 	  'Future implementation gates: runtime-check worker-check ui-check benchmark docker-check' \
 	  'The Rust fixture driver runs the bundled sales demo. Product runtime gates remain separate.'
 
@@ -38,6 +39,9 @@ demo: ## Compute exact totals from included synthetic CSV; no model or email.
 
 rust-demo: ## Run the deterministic sales fixture through the Rust driver.
 	cargo run --quiet --locked -p oouu-core --bin sales_fixture -- "$$(command -v "$(PYTHON)")"
+
+demos: ## Print the bundled everyday workflow reports as JSON.
+	cargo run --quiet --locked -p oouu-core --bin workflow_demo -- --all
 
 coverage: ## Measure spec-harness lines/branches, separate from future framework coverage.
 	"$(PYTHON)" -m coverage erase

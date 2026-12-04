@@ -32,6 +32,7 @@ crates/core/src/bin/sales_fixture.rs
 crates/core/src/bin/sales_fixture/unix_slot.rs
 crates/core/src/bin/sales_fixture/worker.rs
 crates/core/src/bin/sales_fixture/workbook_summary.rs
+crates/core/src/bin/workflow_demo.rs
 crates/core/src/demos.rs
 crates/core/src/demos/money.rs
 crates/core/src/demos/quotes.rs
@@ -51,6 +52,7 @@ crates/core/tests/model_candidate.rs
 crates/core/tests/sales_fixture.rs
 crates/core/tests/tool_run.rs
 crates/core/tests/workflow.rs
+crates/core/tests/workflow_demo.rs
 deploy/compose.preview.yaml
 deploy/compose.reference.yaml
 deploy/preview-core.Dockerfile

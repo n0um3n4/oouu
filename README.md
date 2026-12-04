@@ -92,6 +92,17 @@ Use `sales_fixture summarize-xlsx <python-path>` with the selected workbook on s
 
 Run `make compose-preview-check` on a local Linux Docker host with Compose to build the two pinned images and run the fixture with networking disabled in both containers. The check replays the saved preview from a fresh core container and removes its temporary project. See the [Linux Compose preview result](quality/linux-compose-preview-smoke.json).
 
+## Everyday workflow demos
+
+Run all bundled everyday examples with `make demos`. To list the available examples or run one by ID, use these commands.
+
+```sh
+cargo run --quiet --locked -p oouu-core --bin workflow_demo -- --list
+cargo run --quiet --locked -p oouu-core --bin workflow_demo -- repair-quotes
+```
+
+Each example runs the same typed read, verify, and present workflow with deterministic code and bundled synthetic inputs. Reports record the workflow and input digests. The repair quote comparison flags differences in scope, unlisted disposal, and an inconsistent total. The spreadsheet-to-draft example has its own `make rust-demo` command.
+
 ## Local browser preview
 
 On a local Linux Docker and Compose host, install the locked UI dependencies with Node 22.22.2 and run the developer preview.

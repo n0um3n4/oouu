@@ -24,6 +24,7 @@ def validate_examples() -> dict:
         "spreadsheet_report_draft.json": "workflow.schema.json",
         "spreadsheet_report_deterministic.json": "workflow.schema.json",
         "spreadsheet_report_email.json": "workflow.schema.json",
+        "demos/workflow.json": "workflow.schema.json",
         "model_manifest.fixture.json": "model-manifest.schema.json",
         "model_residency.fixture.json": "residency-plan.schema.json",
     }
