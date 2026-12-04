@@ -97,17 +97,18 @@ impl Receipts {
         Admission::Start(ticket)
     }
 
-    fn finish(&mut self, ticket: Option<ActiveImport>, mut result: ImportCompletion) {
-        if let Some(ticket) = ticket
-            && self
+    fn finish(&mut self, ticket: Option<ActiveImport>, reply: Option<ImportCompletion>) {
+        let result = match (ticket, reply) {
+            (Some(ticket), Some(result)) => self
                 .journal
                 .as_mut()
                 .expect("a durable ticket owns its journal")
                 .finish(ticket, &result)
-                .is_err()
-        {
-            result = ImportCompletion::Unavailable;
-        }
+                .map_or(ImportCompletion::Unavailable, |()| result),
+            (None, Some(result)) => result,
+            // A lost reply closes admission and leaves the durable receipt for restart recovery.
+            (_, None) => ImportCompletion::Unavailable,
+        };
         self.blocked = matches!(result, ImportCompletion::Unavailable);
         self.latest
             .as_mut()
@@ -298,7 +299,7 @@ async fn transfer(
     format: Format,
     data: Bytes,
     digest: ArtifactId,
-) -> ImportCompletion {
+) -> Option<ImportCompletion> {
     use std::time::Duration;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::UnixStream;
@@ -318,23 +319,22 @@ async fn transfer(
         stream.take(MAX_REPLY + 1).read_to_end(&mut reply).await?;
         Ok::<_, io::Error>(reply)
     };
-    let Ok(Ok(reply)) = timeout(Duration::from_secs(420), exchange).await else {
-        return ImportCompletion::Unavailable;
-    };
-    if reply == b"rejected\n" {
-        return ImportCompletion::Rejected;
+    let reply = timeout(Duration::from_secs(420), exchange)
+        .await
+        .ok()?
+        .ok()?;
+    match reply.as_slice() {
+        b"rejected\n" => Some(ImportCompletion::Rejected),
+        b"unavailable\n" => Some(ImportCompletion::Unavailable),
+        bytes => SalesSummary::parse(format, digest, bytes.strip_prefix(b"ok\n")?)
+            .ok()
+            .map(ImportCompletion::Complete),
     }
-    if let Some(body) = reply.strip_prefix(b"ok\n")
-        && let Ok(summary) = SalesSummary::parse(format, digest, body)
-    {
-        return ImportCompletion::Complete(summary);
-    }
-    ImportCompletion::Unavailable
 }
 
 #[cfg(not(unix))]
-async fn transfer(_: &Path, _: Format, _: Bytes, _: ArtifactId) -> ImportCompletion {
-    ImportCompletion::Unavailable
+async fn transfer(_: &Path, _: Format, _: Bytes, _: ArtifactId) -> Option<ImportCompletion> {
+    None
 }
 
 #[cfg(all(test, unix))]
@@ -422,7 +422,7 @@ mod tests {
             receipts.begin(identity(&"b".repeat(32))),
             Admission::Conflict
         ));
-        receipts.finish(Some(abandoned), ImportCompletion::Rejected);
+        receipts.finish(Some(abandoned), Some(ImportCompletion::Rejected));
         assert!(receipts.blocked);
         assert_eq!(
             receipts.latest.as_ref().unwrap().status,
@@ -438,6 +438,39 @@ mod tests {
                 .unwrap()
                 .status,
             ImportStatus::Running
+        );
+    }
+
+    #[test]
+    fn a_lost_worker_reply_leaves_a_retained_import_for_restart_recovery() {
+        let temp = directory();
+        let path = temp.path().join("runs.sqlite3");
+        let (_, journal) = oouu_core::journal::RunJournal::open_with_imports(&path).unwrap();
+        let mut receipts = Receipts {
+            journal: Some(journal),
+            ..Default::default()
+        };
+        let Admission::Start(ticket) = receipts.begin(identity(KEY)) else {
+            panic!("import was not saved")
+        };
+        receipts.finish(ticket, None);
+        assert!(receipts.blocked);
+        assert_eq!(
+            receipts
+                .journal
+                .as_ref()
+                .unwrap()
+                .latest()
+                .unwrap()
+                .unwrap()
+                .status,
+            ImportStatus::Running
+        );
+        drop(receipts);
+        let (_, journal) = oouu_core::journal::RunJournal::open_with_imports(&path).unwrap();
+        assert_eq!(
+            journal.latest().unwrap().unwrap().status,
+            ImportStatus::Interrupted
         );
     }
 
@@ -583,12 +616,16 @@ mod tests {
             "csv_contract": "synthetic-sales-csv-v1", "rows": 1, "currency": "MXN", "total": "1.001"});
         let mut oversized = b"ok\n".to_vec();
         oversized.resize(MAX_SUMMARY_BYTES + 4, b' ');
-        for response in [
-            oversized,
-            b"unavailable\n".to_vec(),
-            b"ok\n{".to_vec(),
-            b"ok\n{\"source_sha256\":\"wrong\"}".to_vec(),
-            format!("ok\n{summary}").into_bytes(),
+        for (response, expected) in [
+            (oversized, None),
+            (
+                b"unavailable\n".to_vec(),
+                Some(ImportCompletion::Unavailable),
+            ),
+            (b"ok\n{".to_vec(), None),
+            (b"ok\n{\"source_sha256\":\"wrong\"}".to_vec(), None),
+            (format!("ok\n{summary}").into_bytes(), None),
+            (Vec::new(), None),
         ] {
             let server = async {
                 let (mut peer, _) = listener.accept().await.unwrap();
@@ -600,7 +637,7 @@ mod tests {
             })
             .await
             .unwrap();
-            assert!(matches!(outcome, ImportCompletion::Unavailable));
+            assert_eq!(outcome, expected);
         }
     }
 }
