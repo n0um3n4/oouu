@@ -55,5 +55,5 @@ jobs:
           git diff --exit-code -- quality/demo-result.json
       - name: Verify the Rust workflow compiler
         run: make rust-check
-      - name: Verify fixture worker container isolation
+      - name: Verify the isolated worker and Rust fixture workflow
         run: make fixture-worker-check PYTHON="$RUNNER_TEMP/policy-venv/bin/python"

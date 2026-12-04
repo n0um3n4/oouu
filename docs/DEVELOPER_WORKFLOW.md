@@ -23,6 +23,7 @@ Contributors need Python 3.12+ and GNU Make for blueprint work. End users of the
 | `make package` | Recheck, then write the consolidated guide and source ZIP. |
 | `make clean` | Delete reproducible `dist` output and selected Python caches; preserve examples, reports, user/model directories. |
 | `make rust-check` | Fail explicitly until Rust source and a lockfile exist; then run format, clippy, tests. |
+| `make fixture-worker-check` | Build the Linux worker and check container isolation, the framed protocol, and journaled Rust preview/replay through its private socket. |
 | `make worker-check`, `make ui-check` | Fail explicitly until real components and their check commands are wired. |
 | `make benchmark`, `make docker-check` | Fail explicitly because there is no implemented runtime, measured model lane, or release Compose stack yet. |
 

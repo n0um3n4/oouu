@@ -38,6 +38,7 @@ class FixtureContainerTests(unittest.TestCase):
             self.assertEqual(run.call_args.args[0][-1], started[started.index("--name") + 1])
 
     def test_qualification_requires_every_check(self) -> None:
+        driver = Path("/synthetic/sales_fixture")
         expected = check.RESPONSE + (check.ROOT / "quality/demo-result.json").read_bytes()
         success = CompletedProcess([], 0, expected, b"")
         summary = CompletedProcess([], 0, check.SUMMARY_RESPONSE + json.dumps({
@@ -48,9 +49,11 @@ class FixtureContainerTests(unittest.TestCase):
         isolated = CompletedProcess([], 0, b"fixture worker isolation verified\n", b"")
         mismatch = CompletedProcess([], 0, b"unexpected", b"")
         with patch.object(check, "build_image", return_value="sha256:fixture"), \
-             patch.object(check, "run_worker") as run:
+             patch.object(check, "run_worker") as run, \
+             patch.object(check, "run_socket_workflow") as slot:
             run.side_effect = [success, summary, rejected, isolated]
-            self.assertEqual(check.qualify()["status"], "passed")
+            self.assertEqual(check.qualify(driver)["status"], "passed")
+            slot.assert_called_once_with("sha256:fixture", driver, success.stdout[len(check.RESPONSE):])
             for results, reason in (
                 ([mismatch], "diverged"),
                 ([success, mismatch], "invalid summary frame"),
@@ -60,4 +63,80 @@ class FixtureContainerTests(unittest.TestCase):
             ):
                 with self.subTest(reason=reason), self.assertRaisesRegex(AssertionError, reason):
                     run.side_effect = results
-                    check.qualify()
+                    check.qualify(driver)
+
+    def test_socket_workflow_verifies_read_only_mount_preview_journal_and_replay(self) -> None:
+        driver = Path("/synthetic/sales_fixture")
+        reviewed = b"reviewed preview"
+        commands = {}
+        invalid_operation = None
+
+        def verify(args, **kwargs):
+            operation = args[1]
+            if operation == invalid_operation:
+                return {
+                    "inspect": b"[]", "isolated": b"wrong", "wait": b"1", "history": b"[]",
+                    "replay-run": b"wrong",
+                }[operation]
+            if operation == "inspect":
+                return json.dumps([{"Type": "bind", "Source": str(commands["slot"]),
+                                    "Destination": "/ipc", "RW": False}]).encode()
+            if operation == "isolated":
+                self.assertEqual(args[2], commands["slot"] / "job.sock")
+                self.assertEqual(args[3], commands["slot"].parent / "artifacts")
+                return reviewed
+            if operation == "history":
+                return json.dumps([{"id": 1, "status": "succeeded",
+                                    "artifact_id": sha256(reviewed).hexdigest()}]).encode()
+            if operation == "replay-run":
+                self.assertEqual(args[-1], "1")
+                return reviewed
+            self.assertEqual(operation, "wait")
+            return b"0\n"
+
+        def run(args, **kwargs):
+            if args[1] == "run":
+                mount = args[args.index("--mount") + 1]
+                prefix, suffix = "type=bind,src=", ",dst=/ipc,readonly"
+                self.assertTrue(mount.startswith(prefix) and mount.endswith(suffix))
+                commands["slot"] = Path(mount[len(prefix):-len(suffix)]).resolve()
+                self.assertEqual(args[args.index("--network") + 1], "none")
+                self.assertEqual(args[args.index("--user") + 1], "1000:1000")
+                commands["name"] = args[args.index("--name") + 1]
+            else:
+                self.assertEqual(args, ["docker", "rm", "--force", commands["name"]])
+                self.assertTrue(kwargs["check"])
+                commands["removed"] = True
+            return CompletedProcess(args, 0)
+
+        with patch.object(check.os, "geteuid", return_value=1000), \
+             patch.object(check.os, "getegid", return_value=1000), \
+             patch.object(check.subprocess, "run", side_effect=run), \
+             patch.object(check.subprocess, "check_output", side_effect=verify):
+            check.run_socket_workflow("sha256:fixture", driver, reviewed)
+            self.assertTrue(commands["removed"])
+            for operation, reason in (
+                ("inspect", "read-only"), ("isolated", "finish"), ("wait", "finish"),
+                ("history", "journal"), ("replay-run", "replayed"),
+            ):
+                with self.subTest(operation=operation), self.assertRaisesRegex(AssertionError, reason):
+                    invalid_operation = operation
+                    commands["removed"] = False
+                    check.run_socket_workflow("sha256:fixture", driver, reviewed)
+                self.assertTrue(commands["removed"])
+
+    def test_socket_workflow_requires_a_non_root_host_user(self) -> None:
+        with patch.object(check.os, "geteuid", return_value=0), \
+             self.assertRaisesRegex(SystemExit, "non-root Docker user"):
+            check.run_socket_workflow("sha256:fixture", Path("/synthetic/driver"), b"reviewed")
+
+    def test_socket_workflow_removes_the_named_container_on_startup_timeout(self) -> None:
+        with patch.object(check.os, "geteuid", return_value=1000), \
+             patch.object(check.subprocess, "run") as run:
+            run.side_effect = [TimeoutExpired("docker", 20), CompletedProcess([], 0)]
+            with self.assertRaises(TimeoutExpired):
+                check.run_socket_workflow("sha256:fixture", Path("/synthetic/driver"), b"reviewed")
+            started = run.call_args_list[0].args[0]
+            self.assertEqual(run.call_args.args[0],
+                             ["docker", "rm", "--force", started[started.index("--name") + 1]])
+            self.assertFalse(run.call_args.kwargs["check"])

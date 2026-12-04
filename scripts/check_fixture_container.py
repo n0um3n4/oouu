@@ -1,7 +1,9 @@
 """Build and qualify the Linux sales fixture worker in a disposable container."""
 
+import argparse
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -84,7 +86,52 @@ def run_worker(image: str, input_bytes: bytes, *, probe: bool = False) -> subpro
         raise
 
 
-def qualify(root: Path = ROOT) -> dict[str, str]:
+def run_socket_workflow(image: str, driver: Path, reviewed: bytes) -> None:
+    uid, gid = os.geteuid(), os.getegid()
+    if uid == 0:
+        raise SystemExit("run the isolated workflow check as a non-root Docker user")
+    name = f"oouu-slot-check-{uuid4().hex}"
+    with TemporaryDirectory(prefix="oouu-slot-") as directory:
+        slot = Path(directory) / "ipc"
+        slot.mkdir(mode=0o700)
+        artifacts = Path(directory) / "artifacts"
+        artifacts.mkdir(mode=0o700)
+        endpoint = slot / "job.sock"
+        command = [
+            "docker", "run", "--detach", "--pull", "never", "--name", name, *RUN_LIMITS,
+            "--user", f"{uid}:{gid}", "--mount", f"type=bind,src={slot},dst=/ipc,readonly",
+            image, "--socket", "/ipc/job.sock",
+        ]
+        started = False
+        try:
+            subprocess.run(command, capture_output=True, timeout=20, check=True)
+            started = True
+            mounts = json.loads(subprocess.check_output(
+                ["docker", "inspect", "--format", "{{json .Mounts}}", name], timeout=5,
+            ))
+            observed = [(entry["Type"], entry["Source"], entry["Destination"], entry["RW"])
+                        for entry in mounts]
+            if observed != [("bind", str(slot.resolve()), "/ipc", False)]:
+                raise AssertionError("worker slot must be the only mount and read-only")
+            preview = subprocess.check_output([driver, "isolated", endpoint, artifacts], timeout=20)
+            status = subprocess.check_output(["docker", "wait", name], timeout=5)
+            if preview != reviewed or status.strip() != b"0" or endpoint.exists():
+                raise AssertionError("isolated workflow did not finish with a verified preview")
+            rows = json.loads(subprocess.check_output([driver, "history", artifacts], timeout=5))
+            if (len(rows) != 1 or rows[0]["status"] != "succeeded"
+                    or rows[0]["artifact_id"] != sha256(reviewed).hexdigest()):
+                raise AssertionError("isolated workflow did not journal the verified preview")
+            replay = subprocess.check_output(
+                [driver, "replay-run", artifacts, str(rows[0]["id"])], timeout=5,
+            )
+            if replay != reviewed:
+                raise AssertionError("isolated workflow preview could not be replayed")
+        finally:
+            subprocess.run(["docker", "rm", "--force", name], capture_output=True,
+                           timeout=10, check=started)
+
+
+def qualify(driver: Path, root: Path = ROOT) -> dict[str, str]:
     image = build_image(root)
     source = (root / "examples" / "sales.fixture.csv").read_bytes()
     reviewed = (root / "quality" / "demo-result.json").read_bytes()
@@ -112,11 +159,15 @@ def qualify(root: Path = ROOT) -> dict[str, str]:
     probe.check_returncode()
     if probe.stdout != b"fixture worker isolation verified\n":
         raise AssertionError("container isolation probe did not complete")
+    run_socket_workflow(image, driver, reviewed)
     return {"status": "passed", "worker": "synthetic sales fixture",
             "preview": "matched reviewed frame", "summary": "matched independent exact total",
             "unframed_input": "rejected",
-            "isolation": "non-root, loopback only, read-only root, zero capabilities"}
+            "isolation": "non-root, loopback only, read-only root, zero capabilities",
+            "rust_workflow": "published and replayed through a read-only socket mount"}
 
 
 if __name__ == "__main__":
-    print(json.dumps(qualify(), indent=2))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("driver", type=Path, help="path to the built Rust sales fixture driver")
+    print(json.dumps(qualify(parser.parse_args().driver.resolve(strict=True)), indent=2))

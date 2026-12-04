@@ -53,8 +53,9 @@ rust-check:
 	cargo clippy --workspace --all-targets -- -D warnings
 	cargo test --workspace --locked
 
-fixture-worker-check: ## Qualify the synthetic worker container using Docker.
-	"$(PYTHON)" scripts/check_fixture_container.py
+fixture-worker-check: ## Verify the synthetic worker and Rust workflow using Docker.
+	cargo build --locked -p oouu-core --bin sales_fixture --target-dir target
+	"$(PYTHON)" scripts/check_fixture_container.py target/debug/sales_fixture
 
 worker-check:
 	@test -f workers/pyproject.toml || { printf '%s\n' 'BLOCKED: production Python worker is not implemented.'; exit 2; }

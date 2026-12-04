@@ -7,5 +7,7 @@
   "preview": "matched reviewed frame",
   "summary": "matched independent exact total",
   "unframed_input": "rejected",
-  "isolation": "non-root, loopback only, read-only root, zero capabilities"
+  "isolation": "non-root, loopback only, read-only root, zero capabilities",
+  "rust_workflow": "published and replayed through a read-only socket mount",
+  "rust_workflow_mounts": ["/ipc:ro"]
 }
