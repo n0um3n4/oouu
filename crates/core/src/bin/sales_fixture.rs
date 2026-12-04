@@ -88,7 +88,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     const USAGE: &str = "usage: sales_fixture <python-path> [artifact-directory]\n\
         or: sales_fixture isolated <slot-socket> [artifact-directory]\n\
         or: sales_fixture cancel <artifact-directory> <run-id>\n\
-        or: sales_fixture summarize-xlsx <python-path | isolated slot-socket>";
+        or: sales_fixture <summarize-csv | summarize-xlsx> <python-path | isolated slot-socket>";
     let mut arguments = std::env::args_os().skip(1);
     let python = arguments.next().ok_or(USAGE)?;
     if python == "history" || python == "replay-run" {
@@ -185,12 +185,17 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         return replay_preview(Path::new(&directory), hash.parse::<ArtifactId>()?);
     }
-    if python == "summarize-xlsx" {
+    let format = match python.to_str() {
+        Some("summarize-csv") => Some(workbook_summary::Format::Csv),
+        Some("summarize-xlsx") => Some(workbook_summary::Format::Xlsx),
+        _ => None,
+    };
+    if let Some(format) = format {
         let worker = select_transport(arguments.next().ok_or(USAGE)?, &mut arguments, USAGE)?;
         if arguments.next().is_some() {
             return Err(USAGE.into());
         }
-        let summary = workbook_summary::summarize(io::stdin().lock(), &worker)?;
+        let summary = workbook_summary::summarize(format, io::stdin().lock(), &worker)?;
         io::stdout().lock().write_all(&summary)?;
         return Ok(());
     }

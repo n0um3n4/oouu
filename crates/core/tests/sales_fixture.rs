@@ -77,6 +77,56 @@ fn publishes_the_reviewed_preview_through_the_real_worker() {
 }
 
 #[test]
+fn summarizes_only_supported_csv_snapshots_through_the_real_worker() {
+    use std::io::Write;
+    use std::process::Stdio;
+
+    use oouu_core::artifact::ArtifactId;
+
+    let run = |source: &[u8]| {
+        let mut driver = Command::new(DRIVER)
+            .args(["summarize-csv", "/usr/bin/python3"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        driver.stdin.take().unwrap().write_all(source).unwrap();
+        driver.wait_with_output().unwrap()
+    };
+    let source = b"order_id,currency,amount\r\n\"one\",MXN,0.10\r\ntwo,MXN,-0.01\r\n";
+    let result = run(source);
+    assert!(result.status.success(), "{:?}", result);
+    let summary: Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(
+        summary,
+        serde_json::json!({
+            "source_sha256": ArtifactId::of(source).to_string(),
+            "source_lines": [2, 3], "rows": 2, "currency": "MXN", "total": "0.09",
+            "csv_contract": "synthetic-sales-csv-v1",
+        })
+    );
+    for rejected in [
+        b"order_id,currency,amount\na,USD,1.00\n".as_slice(),
+        b"order_id,currency,amount\na,MXN,1.001\n",
+        b"order_id,currency,amount\na,MXN,1.00\na,MXN,2.00\n",
+    ] {
+        let result = run(rejected);
+        assert!(!result.status.success(), "{:?}", result);
+        assert!(result.stdout.is_empty());
+    }
+
+    let mut large = String::from("order_id,currency,amount\n");
+    for row in 1..=1_001 {
+        use std::fmt::Write as _;
+        writeln!(large, "order-{row},MXN,1").unwrap();
+    }
+    let result = run(large.as_bytes());
+    assert!(!result.status.success(), "{:?}", result);
+    assert!(result.stdout.is_empty());
+}
+
+#[test]
 fn summarizes_an_explicit_xlsx_snapshot_through_the_real_worker() {
     use std::io::Write;
     use std::process::Stdio;

@@ -1,4 +1,4 @@
-//! Validate the isolated worker's value-only workbook response.
+//! Validate a worker summary of an explicitly selected spreadsheet snapshot.
 
 use std::io::{self, Read};
 use std::time::{Duration, Instant};
@@ -10,24 +10,57 @@ use super::worker::{Transport, WorkerBudget};
 
 const MAX_SNAPSHOT_BYTES: usize = 1024 * 1024;
 const MAX_DATA_ROWS: usize = 1_000;
-const REQUEST: &[u8] = b"{\"schema_version\":1,\"operation\":\"sales.summarize_xlsx\"}\n";
-const RESPONSE: &[u8] = b"{\"schema_version\":1,\"result\":\"sales.summarize_xlsx\"}\n";
+const CSV_REQUEST: &[u8] = b"{\"schema_version\":1,\"operation\":\"sales.summarize\"}\n";
+const CSV_RESPONSE: &[u8] = b"{\"schema_version\":1,\"result\":\"sales.summarize\"}\n";
+const XLSX_REQUEST: &[u8] = b"{\"schema_version\":1,\"operation\":\"sales.summarize_xlsx\"}\n";
+const XLSX_RESPONSE: &[u8] = b"{\"schema_version\":1,\"result\":\"sales.summarize_xlsx\"}\n";
 
-pub(super) fn summarize(input: impl Read, worker: &Transport) -> io::Result<Vec<u8>> {
-    let mut request = REQUEST.to_vec();
+#[derive(Clone, Copy)]
+pub(super) enum Format {
+    Csv,
+    Xlsx,
+}
+
+impl Format {
+    fn frames(self) -> (&'static [u8], &'static [u8]) {
+        match self {
+            Self::Csv => (CSV_REQUEST, CSV_RESPONSE),
+            Self::Xlsx => (XLSX_REQUEST, XLSX_RESPONSE),
+        }
+    }
+}
+
+pub(super) fn summarize(
+    format: Format,
+    input: impl Read,
+    worker: &Transport,
+) -> io::Result<Vec<u8>> {
+    let (header, _) = format.frames();
+    let mut request = header.to_vec();
     input
         .take(MAX_SNAPSHOT_BYTES as u64 + 1)
         .read_to_end(&mut request)?;
-    let source = &request[REQUEST.len()..];
+    let source = &request[header.len()..];
     if source.is_empty() || source.len() > MAX_SNAPSHOT_BYTES {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
-            "sales XLSX input requires a snapshot of up to 1 MiB",
+            "sales input requires a snapshot of up to 1 MiB",
         ));
     }
     let deadline = Instant::now() + Duration::from_secs(15);
     let response = worker.exchange(&request, WorkerBudget::new(deadline, &|| Ok(())))?;
-    Ok(checked_payload(source, &response)?.to_vec())
+    Ok(checked_payload(format, source, &response)?.to_vec())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CsvSummary {
+    source_sha256: String,
+    source_lines: Vec<usize>,
+    csv_contract: String,
+    rows: usize,
+    currency: String,
+    total: String,
 }
 
 #[derive(Deserialize)]
@@ -42,25 +75,53 @@ struct XlsxSummary {
     total: String,
 }
 
-fn checked_payload<'a>(source: &[u8], response: &'a [u8]) -> io::Result<&'a [u8]> {
+fn checked_payload<'a>(format: Format, source: &[u8], response: &'a [u8]) -> io::Result<&'a [u8]> {
     let invalid = |message| io::Error::new(io::ErrorKind::InvalidData, message);
     let payload = response
-        .strip_prefix(RESPONSE)
-        .ok_or_else(|| invalid("invalid XLSX worker response header"))?;
-    let summary: XlsxSummary = serde_json::from_slice(payload)
-        .map_err(|_| invalid("invalid XLSX worker summary fields"))?;
-    if summary.source_sha256 != ArtifactId::of(source).to_string() {
-        return Err(invalid("XLSX worker summary has the wrong snapshot digest"));
+        .strip_prefix(format.frames().1)
+        .ok_or_else(|| invalid("invalid sales summary response header"))?;
+    let (digest, rows, coordinates, currency, total) = match format {
+        Format::Csv => {
+            let summary: CsvSummary = serde_json::from_slice(payload)
+                .map_err(|_| invalid("invalid CSV worker summary fields"))?;
+            if summary.csv_contract != "synthetic-sales-csv-v1" {
+                return Err(invalid("unsupported CSV summary contract"));
+            }
+            (
+                summary.source_sha256,
+                summary.rows,
+                summary.source_lines,
+                summary.currency,
+                summary.total,
+            )
+        }
+        Format::Xlsx => {
+            let summary: XlsxSummary = serde_json::from_slice(payload)
+                .map_err(|_| invalid("invalid XLSX worker summary fields"))?;
+            if summary.xlsx_contract != "synthetic-sales-xlsx-v1" || summary.worksheet != "Sales" {
+                return Err(invalid("unsupported XLSX summary contract or worksheet"));
+            }
+            (
+                summary.source_sha256,
+                summary.rows,
+                summary.source_rows,
+                summary.currency,
+                summary.total,
+            )
+        }
+    };
+    if digest != ArtifactId::of(source).to_string() {
+        return Err(invalid(
+            "sales worker summary has the wrong snapshot digest",
+        ));
     }
-    if summary.xlsx_contract != "synthetic-sales-xlsx-v1"
-        || summary.worksheet != "Sales"
-        || summary.currency != "MXN"
-        || !(1..=MAX_DATA_ROWS).contains(&summary.rows)
-        || !summary.source_rows.iter().copied().eq(2..=summary.rows + 1)
-        || !valid_total(&summary.total)
+    if currency != "MXN"
+        || !(1..=MAX_DATA_ROWS).contains(&rows)
+        || !coordinates.into_iter().eq(2..=rows + 1)
+        || !valid_total(&total)
     {
         return Err(invalid(
-            "XLSX worker summary violates the sales table contract",
+            "sales worker summary violates the sales table contract",
         ));
     }
     Ok(payload)
@@ -103,9 +164,9 @@ mod tests {
             "total": "0.09",
         });
         let body = serde_json::to_vec(&summary).unwrap();
-        assert!(checked_payload(source, &body).is_err());
+        assert!(checked_payload(Format::Xlsx, source, &body).is_err());
         assert_eq!(
-            checked_payload(source, &[RESPONSE, &body].concat()).unwrap(),
+            checked_payload(Format::Xlsx, source, &[XLSX_RESPONSE, &body].concat()).unwrap(),
             body
         );
         for (field, value) in [
@@ -121,8 +182,43 @@ mod tests {
         ] {
             let mut changed = summary.clone();
             changed[field] = value;
-            let response = [RESPONSE, &serde_json::to_vec(&changed).unwrap()].concat();
-            assert!(checked_payload(source, &response).is_err(), "{field}");
+            let response = [XLSX_RESPONSE, &serde_json::to_vec(&changed).unwrap()].concat();
+            assert!(
+                checked_payload(Format::Xlsx, source, &response).is_err(),
+                "{field}"
+            );
+        }
+    }
+
+    #[test]
+    fn verifies_csv_framing_contract_and_provenance_before_returning_a_summary() {
+        let source = b"order_id,currency,amount\r\nrefund,MXN,-0.01\r\n";
+        let summary = json!({
+            "source_sha256": ArtifactId::of(source).to_string(),
+            "source_lines": [2], "csv_contract": "synthetic-sales-csv-v1",
+            "rows": 1, "currency": "MXN", "total": "-0.01",
+        });
+        let payload = serde_json::to_vec(&summary).unwrap();
+        let response = [CSV_RESPONSE, &payload].concat();
+        assert_eq!(
+            checked_payload(Format::Csv, source, &response).unwrap(),
+            payload
+        );
+        assert!(checked_payload(Format::Xlsx, source, &response).is_err());
+        assert!(checked_payload(Format::Csv, b"replacement", &response).is_err());
+        for (field, value) in [
+            ("csv_contract", json!("unknown")),
+            ("source_lines", json!([1])),
+            ("total", json!("-0.001")),
+            ("draft", json!({})),
+        ] {
+            let mut changed = summary.clone();
+            changed[field] = value;
+            let response = [CSV_RESPONSE, &serde_json::to_vec(&changed).unwrap()].concat();
+            assert!(
+                checked_payload(Format::Csv, source, &response).is_err(),
+                "{field}"
+            );
         }
     }
 
@@ -156,7 +252,9 @@ mod tests {
         let worker = Transport::Python("/absent".into());
         for source in [vec![], vec![0; MAX_SNAPSHOT_BYTES + 1]] {
             assert_eq!(
-                summarize(source.as_slice(), &worker).unwrap_err().kind(),
+                summarize(Format::Csv, source.as_slice(), &worker)
+                    .unwrap_err()
+                    .kind(),
                 io::ErrorKind::InvalidInput
             );
         }

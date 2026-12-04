@@ -97,7 +97,7 @@ Build the Rust driver with `cargo build --locked -p oouu-core --bin sales_fixtur
 
 Run `make fixture-worker-check` as a non-root user on a Linux Docker host. It checks the reviewed preview, exact CSV and XLSX summaries, and rejection of cached formulas. It also checks journal replay and the Rust XLSX result through a read-only worker socket mount. The fixture driver uses `sales_fixture isolated <socket-path> [artifact-directory]` with a worker provisioned by a trusted launcher.
 
-Use `sales_fixture summarize-xlsx <python-path>` with the selected workbook on standard input, or pass `isolated <socket-path>` for a pre-provisioned worker. The preview accepts one visible `Sales` sheet with the fixed `order_id,currency,amount` columns. Rust checks the workbook digest, worksheet and row coordinates, and exact MXN result format before printing the summary.
+Use `sales_fixture summarize-csv isolated <socket-path>` or `sales_fixture summarize-xlsx isolated <socket-path>` with selected bytes on standard input and a pre-provisioned worker. The preview accepts up to 1 MiB and 1,000 data rows with the fixed `order_id,currency,amount` header. CSV uses UTF-8 and comma delimiters. XLSX requires one visible `Sales` sheet with supported values. Rust checks the result frame, source digest, coordinates, and exact MXN result format before printing the summary. A Python interpreter path is available for synthetic tests.
 
 Run `make compose-preview-check` on a local Linux Docker host with Compose to build the two pinned images and run the fixture with networking disabled in both containers. The check replays the saved preview from a fresh core container and removes its temporary project. See the [Linux Compose preview result](quality/linux-compose-preview-smoke.json).
 
