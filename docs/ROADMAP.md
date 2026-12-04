@@ -84,6 +84,8 @@ The [Linux fixture worker container check](../quality/linux-worker-container-smo
 
 The [Linux Compose fixture check](../quality/linux-compose-preview-smoke.json) ran that workflow in two offline containers and verified replay from a fresh Rust container. The consumer stack still requires the browser, inference supervisor, and guided onboarding.
 
+The fixture CLI records cancellation requests in SQLite, stops in-flight worker waits, and exposes pending and completed cancellation in run history. Recovery preserves a committed cancellation request after a crash. Production worker leases and retries remain open.
+
 ## 5. Workstream sequencing
 
 ### Build a complete thin workflow first

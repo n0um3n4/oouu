@@ -72,6 +72,8 @@ Use `sales_fixture recover /path/to/artifacts` to mark abandoned runs as interru
 
 Use `sales_fixture history /path/to/artifacts` to list the 50 most recent runs. Use `sales_fixture replay-run /path/to/artifacts 1` to replay the verified preview for a successful run by ID.
 
+Use `sales_fixture cancel /path/to/artifacts 1` to request cancellation of a recorded run. History shows `cancelling` after the request commits and `cancelled` when the driver stops or recovery finalizes the run.
+
 Run `cargo run --quiet --locked -p oouu-core --bin hardware_probe` for local Linux memory observations. The output labels unknown cgroup data and reports only the process-visible hierarchy.
 
 Run `cargo run --quiet --locked -p oouu-core --bin model_candidate` to print the pinned evaluation candidate. Pass `--verify` to check its public GGUF bytes from standard input. The command performs no download.

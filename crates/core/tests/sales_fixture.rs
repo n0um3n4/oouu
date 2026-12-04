@@ -7,6 +7,30 @@ use serde_json::Value;
 
 const DRIVER: &str = env!("CARGO_BIN_EXE_sales_fixture");
 
+#[cfg(unix)]
+fn connect_to_fixture_slot(endpoint: &Path) -> std::os::unix::net::UnixStream {
+    use std::io::ErrorKind;
+    use std::os::unix::net::UnixStream;
+    use std::thread;
+    use std::time::{Duration, Instant};
+
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        match UnixStream::connect(endpoint) {
+            Ok(peer) => return peer,
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    ErrorKind::NotFound | ErrorKind::ConnectionRefused
+                ) && Instant::now() < deadline =>
+            {
+                thread::sleep(Duration::from_millis(5));
+            }
+            Err(error) => panic!("test worker slot connection failed: {error}"),
+        }
+    }
+}
+
 fn preview_blobs(directory: &Path) -> Vec<PathBuf> {
     std::fs::read_dir(directory)
         .unwrap()
@@ -58,11 +82,10 @@ fn missing_arguments_and_worker_failures_do_not_publish() {
 #[test]
 fn refuses_occupied_slots_and_unverified_worker_responses() {
     use std::fs;
-    use std::io::{ErrorKind, Read, Write};
+    use std::io::{Read, Write};
     use std::os::unix::fs::PermissionsExt;
-    use std::os::unix::net::UnixStream;
     use std::thread;
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     let slot = tempfile::Builder::new()
         .permissions(fs::Permissions::from_mode(0o700))
@@ -87,21 +110,7 @@ fn refuses_occupied_slots_and_unverified_worker_responses() {
 
     let endpoint = path.clone();
     let worker = thread::spawn(move || {
-        let deadline = Instant::now() + Duration::from_secs(5);
-        let mut peer = loop {
-            match UnixStream::connect(&endpoint) {
-                Ok(peer) => break peer,
-                Err(error)
-                    if matches!(
-                        error.kind(),
-                        ErrorKind::NotFound | ErrorKind::ConnectionRefused
-                    ) && Instant::now() < deadline =>
-                {
-                    thread::sleep(Duration::from_millis(5));
-                }
-                Err(error) => panic!("test worker slot connection failed: {error}"),
-            }
-        };
+        let mut peer = connect_to_fixture_slot(&endpoint);
         peer.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
         let mut request = Vec::new();
         peer.read_to_end(&mut request).unwrap();
@@ -125,6 +134,125 @@ fn refuses_occupied_slots_and_unverified_worker_responses() {
         )
         .unwrap();
     assert_eq!(failed, 2);
+}
+
+#[test]
+fn cancel_requires_an_existing_journal_and_a_positive_run_id() {
+    let directory = tempfile::tempdir().unwrap();
+    for args in [vec![], vec!["0"], vec!["1", "extra"]] {
+        let rejected = Command::new(DRIVER)
+            .arg("cancel")
+            .arg(directory.path())
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(!rejected.status.success());
+        assert!(String::from_utf8_lossy(&rejected.stderr).contains("usage"));
+    }
+    let missing = Command::new(DRIVER)
+        .arg("cancel")
+        .arg(directory.path())
+        .arg("1")
+        .output()
+        .unwrap();
+    assert!(!missing.status.success());
+    assert!(!directory.path().join("runs.sqlite3").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn cancel_stops_a_stalled_worker_and_persists_a_cancelled_run() {
+    use std::fs::{self, Permissions};
+    use std::io::{Read, Write};
+    use std::os::unix::fs::PermissionsExt;
+    use std::process::{Child, Stdio};
+    use std::thread;
+    use std::time::{Duration, Instant};
+
+    struct RunningFixture(Child);
+    impl Drop for RunningFixture {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    let directory = tempfile::tempdir().unwrap();
+    let slot = directory.path().join("slot");
+    fs::create_dir(&slot).unwrap();
+    fs::set_permissions(&slot, Permissions::from_mode(0o700)).unwrap();
+    let socket = slot.join("job.sock");
+    let mut run = RunningFixture(
+        Command::new(DRIVER)
+            .arg("isolated")
+            .arg(&socket)
+            .arg(directory.path())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    let mut peer = connect_to_fixture_slot(&socket);
+    peer.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    let mut request = Vec::new();
+    peer.read_to_end(&mut request).unwrap();
+    assert!(request.starts_with(b"{\"schema_version\":1,\"operation\":\"sales.preview\"}\n"));
+    peer.write_all(b"partial response").unwrap();
+
+    let cancel = || {
+        Command::new(DRIVER)
+            .arg("cancel")
+            .arg(directory.path())
+            .arg("1")
+            .output()
+            .unwrap()
+    };
+    let requested = cancel();
+    assert!(requested.status.success(), "{:?}", requested);
+    assert_eq!(requested.stdout, b"Cancellation requested for run 1.\n");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let stopped = loop {
+        if let Some(status) = run.0.try_wait().unwrap() {
+            break status;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "cancelled fixture remained active"
+        );
+        thread::sleep(Duration::from_millis(5));
+    };
+    assert!(!stopped.success());
+    let mut stdout = Vec::new();
+    run.0
+        .stdout
+        .take()
+        .unwrap()
+        .read_to_end(&mut stdout)
+        .unwrap();
+    assert!(stdout.is_empty());
+    let mut stderr = String::new();
+    run.0
+        .stderr
+        .take()
+        .unwrap()
+        .read_to_string(&mut stderr)
+        .unwrap();
+    assert!(stderr.contains("run 1 cancelled"));
+    assert!(!socket.exists());
+    assert!(preview_blobs(directory.path()).is_empty());
+
+    let history = Command::new(DRIVER)
+        .arg("history")
+        .arg(directory.path())
+        .output()
+        .unwrap();
+    assert!(history.status.success());
+    let rows: Value = serde_json::from_slice(&history.stdout).unwrap();
+    assert_eq!(rows[0]["status"], "cancelled");
+    assert!(rows[0]["artifact_id"].is_null());
+    let terminal = cancel();
+    assert!(!terminal.status.success());
+    assert!(String::from_utf8_lossy(&terminal.stderr).contains("not running"));
 }
 
 #[test]

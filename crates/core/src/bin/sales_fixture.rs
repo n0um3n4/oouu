@@ -11,7 +11,10 @@ mod worker;
 use oouu_core::artifact::{ArtifactId, ArtifactStore};
 use oouu_core::fixture::{CompiledFixture, compile_json};
 use oouu_core::journal::history::{RunHistory, RunStatus};
-use oouu_core::journal::{RunCompletion, RunJournal, RunOutcome, RunningRun, StepOutcome};
+use oouu_core::journal::{
+    CancellationRequest, RunCompletion, RunJournal, RunOutcome, RunningRun, StepOutcome,
+    request_cancellation,
+};
 use oouu_core::tool_run::{RunState, ToolCall, ToolPlan};
 use worker::{Transport, WorkerBudget};
 
@@ -79,7 +82,8 @@ fn validate_preview(bytes: &[u8]) -> Result<(), Box<dyn Error>> {
 
 fn main() -> Result<(), Box<dyn Error>> {
     const USAGE: &str = "usage: sales_fixture <python-path> [artifact-directory]\n\
-        or: sales_fixture isolated <slot-socket> [artifact-directory]";
+        or: sales_fixture isolated <slot-socket> [artifact-directory]\n\
+        or: sales_fixture cancel <artifact-directory> <run-id>";
     let mut arguments = std::env::args_os().skip(1);
     let python = arguments.next().ok_or(USAGE)?;
     if python == "history" || python == "replay-run" {
@@ -126,6 +130,26 @@ fn main() -> Result<(), Box<dyn Error>> {
             return replay_preview(directory, artifact);
         }
         return Err("usage: sales_fixture history <artifact-directory>".into());
+    }
+    if python == "cancel" {
+        const CANCEL_USAGE: &str = "usage: sales_fixture cancel <artifact-directory> <run-id>";
+        let directory = arguments.next().ok_or(CANCEL_USAGE)?;
+        let id = arguments
+            .next()
+            .and_then(|value| value.into_string().ok())
+            .and_then(|value| value.parse::<i64>().ok())
+            .filter(|id| *id > 0)
+            .ok_or(CANCEL_USAGE)?;
+        if arguments.next().is_some() {
+            return Err(CANCEL_USAGE.into());
+        }
+        match request_cancellation(&Path::new(&directory).join("runs.sqlite3"), id)? {
+            CancellationRequest::Accepted => println!("Cancellation requested for run {id}."),
+            CancellationRequest::NotRunning => {
+                return Err(format!("run {id} is not running").into());
+            }
+        }
+        return Ok(());
     }
     if python == "recover" {
         const RECOVERY_USAGE: &str = "usage: sales_fixture recover <artifact-directory>";
