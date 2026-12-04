@@ -89,7 +89,7 @@ The 0.5B and 1.5B candidates ran the same frozen 20-case corpus on Linux x86-64 
 | [Qwen 0.5B](../../quality/linux-model-candidate-benchmark.json) | 13/20 | 5/8 | 34.9 | 614,348 |
 | [Qwen 1.5B](../../quality/linux-model-reference-benchmark.json) | 17/20 | 7/8 | 57.2 | 1,813,712 |
 
-Each benchmark result records:
+Full workflow and hardware-tier benchmarks record these conditions.
 
 - OS version, architecture, CPU model/instruction set, physical RAM and available RAM at start.
 - Docker Engine/Desktop version, selected Linux VM/WSL backend, VM limits, container limits, image digest, native/emulated architecture and host filesystem sharing mode.
