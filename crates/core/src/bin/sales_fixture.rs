@@ -156,6 +156,22 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         return replay_preview(Path::new(&directory), hash.parse::<ArtifactId>()?);
     }
+    let python = if python == "confirmed" {
+        let interpreter = arguments
+            .next()
+            .ok_or("confirmed requires a Python interpreter")?;
+        let column = arguments
+            .next()
+            .ok_or("confirmed requires an operator-selected column")?;
+        if column != "amount" {
+            return Err(
+                "the synthetic sales fixture only supports the confirmed amount column".into(),
+            );
+        }
+        interpreter
+    } else {
+        python
+    };
     let artifact_directory = arguments.next();
     if arguments.next().is_some() || Path::new(&python).file_name() == Some(python.as_os_str()) {
         return Err(USAGE.into());

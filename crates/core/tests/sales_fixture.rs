@@ -236,3 +236,23 @@ fn lists_journal_history_and_replays_by_completed_run_id() {
         assert!(refused.stdout.is_empty());
     }
 }
+
+#[test]
+fn confirms_the_fixture_mapping_before_dispatching() {
+    let run = |column: &str| {
+        Command::new(DRIVER)
+            .args(["confirmed", "/usr/bin/python3", column])
+            .output()
+            .unwrap()
+    };
+    let rejected = run("order_id");
+    assert!(!rejected.status.success());
+    assert!(rejected.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&rejected.stderr).contains("confirmed amount column"));
+
+    let confirmed = run("amount");
+    assert!(confirmed.status.success());
+    let preview: Value = serde_json::from_slice(&confirmed.stdout).unwrap();
+    assert_eq!(preview["total"], "10.00");
+    assert_eq!(preview["draft"]["state"], "DRAFT");
+}

@@ -90,6 +90,7 @@ quality/demo-result.json
 quality/future-target-checks.json
 quality/gates.json
 quality/linux-cpu-smoke.json
+quality/linux-guided-sales-smoke.json
 quality/linux-offline-smoke.json
 quality/linux-sales-mapping-eval.json
 quality/test-results.json
@@ -98,6 +99,7 @@ rust-toolchain.toml
 schemas/model-manifest.schema.json
 schemas/residency-plan.schema.json
 schemas/workflow.schema.json
+scripts/assist_sales_mapping.py
 scripts/blueprint-sources.txt
 scripts/check_coverage.py
 scripts/demo.py
@@ -106,6 +108,7 @@ scripts/package_blueprint.py
 scripts/run_tests.py
 scripts/smoke_local_model.py
 scripts/validate_blueprint.py
+tests/test_assist_sales_mapping.py
 tests/test_evaluate_sales_mapping.py
 tests/test_model_fixture_contracts.py
 tests/test_package_blueprint.py

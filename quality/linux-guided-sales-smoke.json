@@ -1,0 +1,13 @@
+{
+  "scope": "guided synthetic sales fixture in a Linux network namespace",
+  "status": "passed",
+  "backend": "llama.cpp b12972",
+  "model_sha256": "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db",
+  "mapping_review": {
+    "proposed_column": "amount",
+    "confirmed_column": "amount",
+    "model_revision": "9217f5db79a29953eb74d5343926648285ec7e67"
+  },
+  "confirmed_preview": "matched reviewed reference",
+  "declined_preview": "no preview published"
+}
