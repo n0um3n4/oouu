@@ -13,6 +13,8 @@ from scripts.smoke_local_model import (
     COMPLETION_TIMEOUT_SECONDS,
     CONTEXT_TOKENS,
     GENERATION_LIMIT,
+    MAX_COMPLETION_BYTES,
+    MAX_DIAGNOSTIC_BYTES,
     THREADS,
     CpuCandidate,
 )
@@ -56,6 +58,8 @@ def benchmark(archive: Path, model: Path, *, candidate: CpuCandidate = CpuCandid
             "generation_limit": GENERATION_LIMIT,
             "threads": THREADS,
             "completion_timeout_seconds": COMPLETION_TIMEOUT_SECONDS,
+            "stdout_limit_bytes": MAX_COMPLETION_BYTES,
+            "stderr_limit_bytes": MAX_DIAGNOSTIC_BYTES,
             "gpu_layers": 0,
             "temperature": 0,
         },

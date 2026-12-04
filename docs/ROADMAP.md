@@ -82,6 +82,8 @@ The first constrained sales-mapping evaluation scored 13 of 20, including 5 of 8
 
 The pinned 1.5B reference candidate reproduced 17 of 20 correct, including 7 of 8 held-out cases, under the same corpus and CPU settings. The benchmark command records the candidate identity, elapsed time, per-child peak RSS, and errors by case. Both models remain evaluation candidates. [Reference benchmark](../quality/linux-model-reference-benchmark.json)
 
+The Linux CPU evaluation records byte limits for completion text and diagnostics and stops the completion process group if a stream exceeds its limit or the deadline expires. The 0.5B candidate reproduced its benchmark score under these limits. [Preview validation](../quality/VALIDATION_REPORT.md)
+
 The [Linux fixture worker container check](../quality/linux-worker-container-smoke.json) verified the reviewed preview and exact summary of a second synthetic CSV. The container ran with a read-only root, loopback-only networking, a non-root UID, and zero effective capabilities. Rust published and replayed a journaled preview with the worker limited to a single read-only socket directory.
 
 The Linux launcher checks Docker's reported memory capacity before provisioning and samples available memory inside the engine. Imports, Compose, and replay share reservations per Linux account and Docker engine. A competing browser session deferred its import while an abandoned worker held its reservation, then retried successfully after recovery removed that worker. A disposable 32 MiB test confirmed a Docker memory-limit termination. Model-pool admission, production worker scheduling, and full deployment qualification remain open. [Preview validation](../quality/VALIDATION_REPORT.md)

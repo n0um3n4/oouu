@@ -3,17 +3,21 @@
 
 import argparse
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from enum import StrEnum
 from hashlib import file_digest
 import json
+import os
 from pathlib import Path
 import platform
 import re
+from selectors import DefaultSelector, EVENT_READ
+from signal import SIGKILL
 import subprocess
 import tarfile
 from tempfile import TemporaryDirectory
+from time import monotonic
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -25,6 +29,8 @@ CONTEXT_TOKENS = 512
 GENERATION_LIMIT = 24
 THREADS = 2
 COMPLETION_TIMEOUT_SECONDS = 40
+MAX_COMPLETION_BYTES = 64 * 1024
+MAX_DIAGNOSTIC_BYTES = 256 * 1024
 PROMPT = (
     "Return the final word in this sequence: first apple, then banana, "
     "finally cherry. Answer:"
@@ -54,6 +60,44 @@ def first_answer(stdout: str) -> str:
     return match.group(1).lower()
 
 
+def run_completion(command: list[str], *, directory: Path, environment: dict[str, str]) -> str:
+    deadline = monotonic() + COMPLETION_TIMEOUT_SECONDS
+    output = bytearray()
+    diagnostics = bytearray()
+    with subprocess.Popen(
+        command, cwd=directory, env=environment, start_new_session=True,
+        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0,
+    ) as process:
+        try:
+            with DefaultSelector() as streams:
+                streams.register(process.stdout, EVENT_READ, (output, MAX_COMPLETION_BYTES, "stdout"))
+                streams.register(process.stderr, EVENT_READ, (diagnostics, MAX_DIAGNOSTIC_BYTES, "stderr"))
+                while streams.get_map():
+                    remaining = deadline - monotonic()
+                    if remaining <= 0:
+                        raise subprocess.TimeoutExpired(command, COMPLETION_TIMEOUT_SECONDS)
+                    for event, _ in streams.select(remaining):
+                        buffer, limit, name = event.data
+                        block = os.read(event.fd, min(8192, limit - len(buffer) + 1))
+                        if not block:
+                            streams.unregister(event.fileobj)
+                        elif len(buffer) + len(block) > limit:
+                            raise ValueError(f"CPU backend exceeded the {name} limit of {limit} bytes")
+                        else:
+                            buffer.extend(block)
+            status = process.wait(timeout=max(0, deadline - monotonic()))
+        except BaseException:
+            # Reap the owned child after stopping its group, including helpers holding a pipe open.
+            if process.returncode is None:
+                with suppress(ProcessLookupError):
+                    os.killpg(process.pid, SIGKILL)
+            process.wait()
+            raise
+    if status:
+        raise subprocess.CalledProcessError(status, command)
+    return output.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
+
+
 @dataclass(frozen=True)
 class LocalCpuBackend:
     executable: Path
@@ -69,12 +113,11 @@ class LocalCpuBackend:
         ]
         if grammar is not None:
             command.extend(["--grammar", grammar])
-        return subprocess.run(
-            command, cwd=self.directory,
-            env={"LD_LIBRARY_PATH": str(self.executable.parent), "HOME": str(self.directory),
-                 "LANG": "C", "HF_HUB_OFFLINE": "1"},
-            capture_output=True, text=True, timeout=COMPLETION_TIMEOUT_SECONDS, check=True,
-        ).stdout
+        return run_completion(
+            command, directory=self.directory,
+            environment={"LD_LIBRARY_PATH": str(self.executable.parent), "HOME": str(self.directory),
+                         "LANG": "C", "HF_HUB_OFFLINE": "1"},
+        )
 
 
 @contextmanager
@@ -115,6 +158,8 @@ def smoke(archive: Path, model: Path) -> dict[str, object]:
         "qualification": manifest["qualification"],
         "context_tokens": CONTEXT_TOKENS,
         "generation_limit": GENERATION_LIMIT,
+        "stdout_limit_bytes": MAX_COMPLETION_BYTES,
+        "stderr_limit_bytes": MAX_DIAGNOSTIC_BYTES,
         "threads": THREADS,
         "first_answer": answer,
     }

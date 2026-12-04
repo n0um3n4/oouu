@@ -4,7 +4,9 @@ from hashlib import sha256
 import json
 from pathlib import Path
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
+from time import monotonic, sleep
 import unittest
 from unittest.mock import patch
 
@@ -38,14 +40,15 @@ class LocalModelSmokeTests(unittest.TestCase):
              patch.object(smoke.platform, "machine", return_value="x86_64"), \
              patch.object(smoke, "check_artifact") as verify, \
              patch.object(smoke.tarfile, "open") as archive, \
-             patch.object(smoke.subprocess, "run") as run:
+             patch.object(smoke, "run_completion") as run:
             archive.return_value.__enter__.return_value.extractall.side_effect = extract
-            run.return_value = subprocess.CompletedProcess([], 0, smoke.PROMPT + " cherry")
+            run.return_value = smoke.PROMPT + " cherry"
             result = smoke.smoke(Path("backend.tar.gz"), Path("public.gguf"))
             self.assertEqual(result["qualification"], "candidate")
             self.assertIn("--offline", run.call_args.args[0])
-            self.assertEqual(run.call_args.kwargs["timeout"], 40)
-            self.assertEqual(run.call_args.kwargs["env"]["HF_HUB_OFFLINE"], "1")
+            self.assertEqual(run.call_args.kwargs["environment"]["HF_HUB_OFFLINE"], "1")
+            self.assertEqual(result["stdout_limit_bytes"], smoke.MAX_COMPLETION_BYTES)
+            self.assertEqual(result["stderr_limit_bytes"], smoke.MAX_DIAGNOSTIC_BYTES)
 
             for candidate in smoke.CpuCandidate:
                 with smoke.local_cpu_backend(Path("backend.tar.gz"), Path("public.gguf"),
@@ -55,12 +58,63 @@ class LocalModelSmokeTests(unittest.TestCase):
                     verify.assert_called_with(Path("public.gguf"), selected.manifest["size_bytes"],
                                               selected.manifest["sha256"])
 
-            run.return_value.stdout = smoke.PROMPT + " banana"
+            run.return_value = smoke.PROMPT + " banana"
             with self.assertRaisesRegex(ValueError, "expected the first answer"):
                 smoke.smoke(Path("backend.tar.gz"), Path("public.gguf"))
             archive.return_value.__enter__.return_value.extractall.side_effect = None
             with self.assertRaisesRegex(ValueError, "must contain one"):
                 smoke.smoke(Path("backend.tar.gz"), Path("public.gguf"))
+
+    def run_backend(self, code: str, directory: Path = smoke.ROOT) -> str:
+        return smoke.run_completion([sys.executable, "-c", code], directory=directory, environment={})
+
+    def test_process_accepts_both_streams_at_their_byte_limits(self) -> None:
+        code = (f"import os; os.write(2, b'd' * {smoke.MAX_DIAGNOSTIC_BYTES});"
+                f"os.write(1, b'z' * {smoke.MAX_COMPLETION_BYTES})")
+        self.assertEqual(self.run_backend(code), "z" * smoke.MAX_COMPLETION_BYTES)
+        self.assertEqual(self.run_backend("import os; os.write(1, b'first\\r\\nsecond\\r')"), "first\nsecond\n")
+
+    def test_process_rejects_output_over_either_limit(self) -> None:
+        for fd, name, limit in [(1, "stdout", smoke.MAX_COMPLETION_BYTES), (2, "stderr", smoke.MAX_DIAGNOSTIC_BYTES)]:
+            with self.subTest(stream=name), self.assertRaisesRegex(ValueError, f"exceeded the {name} limit"):
+                self.run_backend(f"import os, time; os.write({fd}, b'x' * {limit + 1}); time.sleep(10)")
+
+    def test_deadline_stops_a_stalled_child_with_pipes_open_or_closed(self) -> None:
+        for before_sleep in ("", "import os\nos.close(1)\nos.close(2)\n"):
+            with self.subTest(before_sleep=before_sleep), \
+                 patch.object(smoke, "COMPLETION_TIMEOUT_SECONDS", 0.4), \
+                 self.assertRaises(subprocess.TimeoutExpired):
+                self.run_backend(f"{before_sleep}import time\ntime.sleep(10)")
+
+    def test_overflow_stops_helpers_in_the_backend_process_group(self) -> None:
+        with TemporaryDirectory() as directory:
+            code = f"""
+from pathlib import Path
+import os, sys, subprocess, time
+helper = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(10)'])
+Path('helper.pid').write_text(str(helper.pid))
+os.write(1, b'x' * {smoke.MAX_COMPLETION_BYTES + 1})
+time.sleep(10)
+"""
+            with self.assertRaisesRegex(ValueError, "stdout limit"):
+                self.run_backend(code, Path(directory))
+            pid = int((Path(directory) / "helper.pid").read_text())
+            status = Path(f"/proc/{pid}/stat")
+            deadline = monotonic() + 2
+            while True:
+                try:
+                    state = status.read_text().rsplit(") ", 1)[-1].split()[0]
+                except FileNotFoundError:
+                    break
+                if state == "Z":
+                    break
+                self.assertLess(monotonic(), deadline, "the backend helper was left running")
+                sleep(0.01)
+
+    def test_failed_backend_exit_does_not_return_partial_output(self) -> None:
+        with self.assertRaises(subprocess.CalledProcessError) as failure:
+            self.run_backend("print('synthetic partial completion', flush=True); raise SystemExit(7)")
+        self.assertEqual(failure.exception.returncode, 7)
 
     def test_unsupported_platform_is_reported(self) -> None:
         with patch.object(smoke.platform, "system", return_value="Other"):
