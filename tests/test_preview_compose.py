@@ -168,6 +168,7 @@ class PreviewComposeTests(unittest.TestCase):
              patch.object(check, "require_worker_host") as preflight, \
              patch.object(check, "build_core", return_value="sha256:core") as build_core, \
              patch.object(check, "build_image", return_value="sha256:worker") as build_worker, \
+             patch.object(check, "require_engine_headroom") as headroom, \
              patch.object(check, "verify_service") as verify, \
              patch.object(check, "replay_preview", return_value=reviewed) as replay, \
              patch.object(check.subprocess, "run") as run, \
@@ -187,6 +188,7 @@ class PreviewComposeTests(unittest.TestCase):
             preflight.assert_called_once_with(docker_env, compose=True)
             build_core.assert_called_once_with(check.ROOT, env=docker_env)
             build_worker.assert_called_once_with(check.ROOT, env=docker_env)
+            headroom.assert_called_once_with("sha256:worker", docker_env, 256 * 1024**2)
             env = create.kwargs["env"]
             self.assertEqual(env["DOCKER_HOST"], engine.endpoint)
             self.assertEqual(start_core.kwargs["env"], docker_env)
@@ -231,6 +233,19 @@ class PreviewComposeTests(unittest.TestCase):
                 check.qualify()
             build_core.assert_not_called()
             build_worker.assert_not_called()
+
+    def test_compose_declines_low_headroom_before_creating_its_project(self) -> None:
+        engine = check.LocalDocker("1000:1001", "unix:///synthetic/docker.sock")
+        with patch.object(check, "require_local_docker", return_value=engine), \
+             patch.object(check, "require_worker_host"), \
+             patch.object(check, "build_core", return_value="sha256:core"), \
+             patch.object(check, "build_image", return_value="sha256:worker"), \
+             patch.object(check, "require_engine_headroom",
+                          side_effect=check.MemoryAdmissionError("Free memory and try again.")), \
+             patch.object(check.subprocess, "run") as compose:
+            with self.assertRaisesRegex(SystemExit, "Free memory and try again"):
+                check.qualify()
+        compose.assert_not_called()
 
     def test_browser_launch_uses_verified_artifacts_and_fixed_local_arguments(self) -> None:
         with TemporaryDirectory() as directory:

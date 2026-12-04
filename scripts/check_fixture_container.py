@@ -133,20 +133,21 @@ def build_image(
 def prepared_container(
     name: str, options: list[str], *, env: dict[str, str] | None = None,
     limits: ResourceLimits = PREVIEW_LIMITS,
+    create_timeout: int = 120, cleanup_timeout: int = CONTAINER_CLEANUP_TIMEOUT,
 ) -> Iterator[str]:
     prepared = False
     try:
         subprocess.run(
             ["docker", "create", "--pull", "never", "--name", name,
              *ISOLATION_ARGS, *limits.docker_args(), *options],
-            capture_output=True, timeout=120, check=True, env=env,
+            capture_output=True, timeout=create_timeout, check=True, env=env,
         )
         prepared = True
         limits.verify(name, env)
         yield name
     finally:
         subprocess.run(["docker", "rm", "--force", name], capture_output=True,
-                       timeout=CONTAINER_CLEANUP_TIMEOUT, check=prepared, env=env)
+                       timeout=cleanup_timeout, check=prepared, env=env)
 
 
 def run_worker(image: str, input_bytes: bytes, *, probe: bool = False) -> subprocess.CompletedProcess:

@@ -21,6 +21,10 @@ from scripts.check_fixture_container import (
     build_image,
     prepared_container,
 )
+from scripts.preview_memory import MemoryAdmissionError, require_engine_headroom
+
+
+COMPOSE_MEMORY_BYTES = 2 * PREVIEW_LIMITS.memory_bytes
 
 
 @dataclass(frozen=True, slots=True)
@@ -75,11 +79,10 @@ def require_worker_host(env: dict[str, str], *, compose: bool) -> dict[str, str 
         engine_memory = int(total)
     except ValueError:
         raise SystemExit("Docker did not report a usable memory capacity.") from None
-    services = 2 if compose else 1
-    required_memory = PREVIEW_LIMITS.memory_bytes * services
+    required_memory = COMPOSE_MEMORY_BYTES if compose else PREVIEW_LIMITS.memory_bytes
     if engine_memory < required_memory:
         raise SystemExit(
-            f"The offline preview needs at least {PREVIEW_LIMITS.memory_mib * services} MiB "
+            f"The offline preview needs at least {required_memory // 1024**2} MiB "
             "of reported Docker engine memory for its container limits."
         )
     report: dict[str, str | int] = {
@@ -143,6 +146,10 @@ def completed_artifacts(root: Path = ROOT) -> Iterator[Path]:
     require_worker_host(docker_env, compose=True)
     core_image = build_core(root, env=docker_env)
     worker_image = build_image(root, env=docker_env)
+    try:
+        require_engine_headroom(worker_image, docker_env, COMPOSE_MEMORY_BYTES)
+    except MemoryAdmissionError as error:
+        raise SystemExit(str(error)) from None
     reviewed = (root / "quality/demo-result.json").read_bytes()
     with TemporaryDirectory(prefix="oouu-compose-") as directory:
         scratch = Path(directory).resolve()
