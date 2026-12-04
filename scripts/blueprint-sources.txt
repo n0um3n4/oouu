@@ -15,6 +15,7 @@ apps/ui/package-lock.json
 apps/ui/src/app.ts
 apps/ui/src/contract.ts
 apps/ui/styles.css
+apps/ui/tests/browser.test.mjs
 apps/ui/tests/contract.test.mjs
 apps/ui/tsconfig.json
 crates/api/Cargo.toml

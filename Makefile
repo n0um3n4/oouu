@@ -4,11 +4,11 @@ PYTHON ?= $(if $(wildcard .venv/bin/python),.venv/bin/python,python3)
 
 .PHONY: help bootstrap test test-spec validate docs-check lint check demo coverage package clean \
         runtime-check rust-check rust-coverage rust-demo worker-check ui-check benchmark docker-check \
-        fixture-worker-check fixture-worker-coverage compose-preview-check
+        fixture-worker-check fixture-worker-coverage compose-preview-check ui-preview-check
 
 help: ## Show implemented blueprint commands and future-runtime boundaries.
 	@printf '%s\n' 'Implemented: bootstrap test validate docs-check lint check demo coverage package clean' \
-	  'Preview checks: rust-check rust-coverage rust-demo fixture-worker-check fixture-worker-coverage compose-preview-check' \
+	  'Preview checks: rust-check rust-coverage rust-demo fixture-worker-check fixture-worker-coverage compose-preview-check ui-preview-check' \
 	  'Future implementation gates: runtime-check worker-check ui-check benchmark docker-check' \
 	  'The Rust fixture driver runs the bundled sales demo. Product runtime gates remain separate.'
 
@@ -77,14 +77,19 @@ fixture-worker-check: ## Verify the synthetic worker and Rust workflow using Doc
 compose-preview-check: ## Run the bundled offline fixture in a temporary Compose project.
 	"$(PYTHON)" -m scripts.check_preview_compose
 
+ui-preview-check: ## Build and test the paired local browser interface with Chromium.
+	cargo build --locked --target-dir target --bin oouu-api --bin sales_fixture
+	npm --prefix apps/ui run build
+	npm --prefix apps/ui test
+	OOUU_TEST_PYTHON="$$("$(PYTHON)" -c 'import sys; print(sys.executable)')" npm --prefix apps/ui run test:e2e
+
 worker-check:
 	@test -f workers/pyproject.toml || { printf '%s\n' 'BLOCKED: production Python worker is not implemented.'; exit 2; }
 	@printf '%s\n' 'BLOCKED: wire pinned worker lint/type/property/coverage commands after its dependency lock exists.'
 	@exit 2
 
 ui-check:
-	@test -f apps/ui/package.json || { printf '%s\n' 'BLOCKED: browser UI is not implemented.'; exit 2; }
-	@printf '%s\n' 'BLOCKED: wire pinned UI type/unit/accessibility/browser checks after the package-manager lock exists.'
+	@printf '%s\n' 'BLOCKED: production UI requires guided setup, task launch, and model selection. Use make ui-preview-check for the run review interface.'
 	@exit 2
 
 benchmark:

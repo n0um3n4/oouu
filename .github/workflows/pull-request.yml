@@ -60,6 +60,15 @@ jobs:
           cargo install cargo-llvm-cov --version 0.8.5 --locked --root "$RUNNER_TEMP/oouu-cargo-tools"
           PATH="$RUNNER_TEMP/oouu-cargo-tools/bin:$PATH" make rust-coverage
           make fixture-worker-coverage PYTHON="$RUNNER_TEMP/policy-venv/bin/python"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22.22.2'
+      - name: Install the locked browser test dependencies
+        run: |
+          npm --prefix apps/ui ci --ignore-scripts --no-audit --no-fund
+          npm --prefix apps/ui exec --offline -- playwright install --with-deps chromium
+      - name: Verify browser pairing, review and cancellation
+        run: make ui-preview-check PYTHON="$RUNNER_TEMP/policy-venv/bin/python"
       - name: Verify the isolated worker and Rust fixture workflow
         run: make fixture-worker-check PYTHON="$RUNNER_TEMP/policy-venv/bin/python"
       - name: Verify the offline two-service Compose preview
