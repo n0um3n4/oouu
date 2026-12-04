@@ -4,4 +4,5 @@ WORKDIR /app
 COPY scripts/demo.py /app/scripts/demo.py
 COPY tools/__init__.py tools/spec_harness.py tools/sales_csv.py tools/sales_preview.py tools/sales_source.py /app/tools/
 USER 10001:10001
-ENTRYPOINT ["python3", "-I", "-B", "/app/scripts/demo.py", "--worker"]
+ENTRYPOINT ["python3", "-I", "-B", "/app/scripts/demo.py"]
+CMD ["--worker"]

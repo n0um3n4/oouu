@@ -2,9 +2,14 @@
 """Verify the synthetic sales fixture and write its report and draft."""
 
 from dataclasses import asdict
+from io import BytesIO
 import json
 from pathlib import Path
+import socket
+import stat
 import sys
+from time import monotonic
+from typing import BinaryIO
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -45,31 +50,74 @@ OPERATIONS = {
     b'{"schema_version":1,"operation":"sales.summarize"}\n': ("sales.summarize", build_summary),
 }
 MAX_HEADER_BYTES = max(map(len, OPERATIONS))
+MAX_REQUEST_BYTES = MAX_HEADER_BYTES + MAX_SOURCE_BYTES
 
 
-def worker_response() -> str:
-    stdin = sys.stdin.buffer
-    selected = OPERATIONS.get(stdin.readline(MAX_HEADER_BYTES + 1))
+def worker_response(source: BinaryIO) -> str:
+    selected = OPERATIONS.get(source.readline(MAX_HEADER_BYTES + 1))
     if selected is None:
         raise SystemExit("invalid sales worker request header")
     name, handler = selected
-    data = stdin.read(MAX_SOURCE_BYTES + 1)
+    data = source.read(MAX_SOURCE_BYTES + 1)
     response = json.dumps({"schema_version": 1, "result": name}, separators=(",", ":"))
     payload = json.dumps(handler(data), indent=2)
     return f"{response}\n{payload}"
 
 
+def remaining_time(deadline: float) -> float:
+    remaining = deadline - monotonic()
+    if remaining <= 0:
+        raise TimeoutError("sales worker slot deadline expired")
+    return remaining
+
+
+def read_request(connection: socket.socket, deadline: float) -> BytesIO:
+    request = bytearray()
+    while len(request) <= MAX_REQUEST_BYTES:
+        connection.settimeout(remaining_time(deadline))
+        chunk = connection.recv(min(64 * 1024, MAX_REQUEST_BYTES + 1 - len(request)))
+        if not chunk:
+            return BytesIO(request)
+        request.extend(chunk)
+    raise SystemExit("sales worker request exceeds frame limit")
+
+
+def serve_worker(path: Path, *, timeout: float = 15) -> None:
+    """Accept one request on the private slot supplied by the launcher."""
+    mode = path.parent.lstat().st_mode
+    if not stat.S_ISDIR(mode) or mode & 0o077:
+        raise SystemExit("sales worker socket requires a private slot directory")
+    deadline = monotonic() + timeout
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
+        listener.bind(str(path))
+        try:
+            path.chmod(0o600)
+            listener.listen(1)
+            listener.settimeout(remaining_time(deadline))
+            connection, _ = listener.accept()
+            with connection:
+                request = read_request(connection, deadline)
+                payload = (worker_response(request) + "\n").encode("utf-8")
+                connection.settimeout(remaining_time(deadline))
+                connection.sendall(payload)
+        finally:
+            path.unlink()
+
+
 def main() -> None:
     args = sys.argv[1:]
     if args == ["--worker"]:
-        print(worker_response())
+        print(worker_response(sys.stdin.buffer))
+        return
+    if len(args) == 2 and args[0] == "--socket":
+        serve_worker(Path(args[1]))
         return
     if args == ["--stdin"]:
         data = sys.stdin.buffer.read(MAX_SOURCE_BYTES + 1)
     elif not args:
         data = read_sales_fixture(ROOT / "examples")
     else:
-        raise SystemExit("usage: demo.py [--stdin | --worker]")
+        raise SystemExit("usage: demo.py [--stdin | --worker | --socket PATH]")
     serialized = json.dumps(build_preview(data), indent=2)
     if not args:
         (ROOT / "quality" / "demo-result.json").write_text(serialized + "\n", encoding="utf-8")
