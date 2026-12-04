@@ -6,7 +6,8 @@ from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from enum import StrEnum
-from hashlib import file_digest
+from errno import EDQUOT, ENOSPC
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -14,6 +15,7 @@ import platform
 import re
 from selectors import DefaultSelector, EVENT_READ
 from signal import SIGKILL
+import stat
 import subprocess
 import tarfile
 from tempfile import TemporaryDirectory
@@ -31,6 +33,7 @@ THREADS = 2
 COMPLETION_TIMEOUT_SECONDS = 40
 MAX_COMPLETION_BYTES = 64 * 1024
 MAX_DIAGNOSTIC_BYTES = 256 * 1024
+ARTIFACT_CHUNK_BYTES = 1024 * 1024
 PROMPT = (
     "Return the final word in this sequence: first apple, then banana, "
     "finally cherry. Answer:"
@@ -43,13 +46,31 @@ class CpuCandidate(StrEnum):
     REFERENCE = "qwen2.5-1.5b-q4-k-m"
 
 
-def check_artifact(path: Path, size: int, expected: str) -> None:
-    if path.stat().st_size != size:
-        raise ValueError(f"{path.name} does not match the pinned byte length")
-    with path.open("rb") as source:
-        actual = file_digest(source, "sha256").hexdigest()
-    if actual != expected:
+def stage_artifact(path: Path, target: Path, size: int, expected: str) -> None:
+    digest = sha256()
+    remaining = size
+    # Opening a FIFO must not block before the file type check.
+    with open(
+        path, "rb", buffering=0, opener=lambda name, flags: os.open(name, flags | os.O_NONBLOCK),
+    ) as source:
+        info = os.fstat(source.fileno())
+        if not stat.S_ISREG(info.st_mode):
+            raise ValueError(f"{path.name} must be a regular file")
+        if info.st_size != size:
+            raise ValueError(f"{path.name} does not match the pinned byte length")
+        with target.open("xb") as staged:
+            while remaining:
+                block = source.read(min(remaining, ARTIFACT_CHUNK_BYTES))
+                if not block:
+                    break
+                staged.write(block)
+                digest.update(block)
+                remaining -= len(block)
+        if remaining or source.read(1):
+            raise ValueError(f"{path.name} changed from the pinned byte length during verification")
+    if digest.hexdigest() != expected:
         raise ValueError(f"{path.name} does not match the pinned SHA-256")
+    target.chmod(0o400)
 
 
 def first_answer(stdout: str) -> str:
@@ -127,17 +148,28 @@ def local_cpu_backend(
     if (platform.system(), platform.machine()) != ("Linux", "x86_64"):
         raise ValueError("the pinned backend smoke requires Linux x86_64")
     manifest = json.loads((CATALOG / f"{candidate.value}.json").read_text(encoding="utf-8"))
-    check_artifact(archive, BACKEND_BYTES, BACKEND_SHA256)
-    check_artifact(model, manifest["size_bytes"], manifest["sha256"])
 
     with TemporaryDirectory(prefix="oouu-cpu-smoke-") as directory:
         sandbox = Path(directory)
-        with tarfile.open(archive) as bundle:
-            bundle.extractall(sandbox, filter="data")
-        executables = list(sandbox.rglob("llama-completion"))
+        backend = sandbox / "backend"
+        archive_copy = sandbox / "backend.tar.gz"
+        model_copy = sandbox / "model.gguf"
+        try:
+            stage_artifact(archive, archive_copy, BACKEND_BYTES, BACKEND_SHA256)
+            stage_artifact(model, model_copy, manifest["size_bytes"], manifest["sha256"])
+            with tarfile.open(archive_copy) as bundle:
+                bundle.extractall(backend, filter="data")
+            archive_copy.unlink()
+        except OSError as error:
+            if error.errno in (ENOSPC, EDQUOT):
+                raise ValueError(
+                    "Free temporary space for the verified CPU assets or select another TMPDIR"
+                ) from None
+            raise
+        executables = list(backend.rglob("llama-completion"))
         if len(executables) != 1:
             raise ValueError("pinned archive must contain one llama-completion binary")
-        yield LocalCpuBackend(executables[0], sandbox, model, manifest)
+        yield LocalCpuBackend(executables[0], sandbox, model_copy, manifest)
 
 
 def smoke(archive: Path, model: Path) -> dict[str, object]:

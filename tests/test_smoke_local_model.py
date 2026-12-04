@@ -1,12 +1,16 @@
 """Test the deterministic smoke-check boundaries without running a model."""
 
+from errno import ENOSPC
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
+import tarfile
 from tempfile import TemporaryDirectory
 from time import monotonic, sleep
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -16,14 +20,32 @@ from scripts import smoke_local_model as smoke
 class LocalModelSmokeTests(unittest.TestCase):
     def test_checks_pinned_size_and_hash(self) -> None:
         with TemporaryDirectory() as directory:
-            path = Path(directory) / "synthetic"
+            root = Path(directory)
+            path = root / "synthetic"
+            staged = root / "verified"
             path.write_bytes(b"abc")
             digest = sha256(b"abc").hexdigest()
-            smoke.check_artifact(path, 3, digest)
+            smoke.stage_artifact(path, staged, 3, digest)
+            self.assertEqual(staged.read_bytes(), b"abc")
+            self.assertEqual(staged.stat().st_mode & 0o777, 0o400)
             with self.assertRaisesRegex(ValueError, "byte length"):
-                smoke.check_artifact(path, 4, digest)
+                smoke.stage_artifact(path, root / "wrong-length", 4, digest)
             with self.assertRaisesRegex(ValueError, "SHA-256"):
-                smoke.check_artifact(path, 3, "0" * 64)
+                smoke.stage_artifact(path, root / "wrong-digest", 3, "0" * 64)
+            with self.assertRaisesRegex(ValueError, "must be a regular file"):
+                smoke.stage_artifact(Path(os.devnull), root / "special-file", 3, digest)
+
+    def test_staging_rejects_a_source_that_shrank_or_grew_after_stat(self) -> None:
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / "synthetic"
+            path.write_bytes(b"abc")
+            mode = path.stat().st_mode
+            for size in (2, 4):
+                apparent = SimpleNamespace(st_mode=mode, st_size=size)
+                with patch.object(smoke.os, "fstat", return_value=apparent), \
+                     self.assertRaisesRegex(ValueError, "changed from the pinned byte length"):
+                    smoke.stage_artifact(path, root / f"copy-{size}", size, sha256(b"abc").hexdigest())
 
     def test_grades_generated_text_and_ignores_the_answer_in_the_prompt(self) -> None:
         self.assertEqual(smoke.first_answer(smoke.PROMPT + " Cherry.\n"), "cherry")
@@ -34,11 +56,15 @@ class LocalModelSmokeTests(unittest.TestCase):
     def test_fixture_driver_builds_the_pinned_offline_command(self) -> None:
         def extract(directory, *, filter):
             self.assertEqual(filter, "data")
+            directory.mkdir()
             (directory / "llama-completion").touch()
+
+        def stage(source, target, size, digest):
+            target.touch()
 
         with patch.object(smoke.platform, "system", return_value="Linux"), \
              patch.object(smoke.platform, "machine", return_value="x86_64"), \
-             patch.object(smoke, "check_artifact") as verify, \
+             patch.object(smoke, "stage_artifact", side_effect=stage) as verify, \
              patch.object(smoke.tarfile, "open") as archive, \
              patch.object(smoke, "run_completion") as run:
             archive.return_value.__enter__.return_value.extractall.side_effect = extract
@@ -46,6 +72,8 @@ class LocalModelSmokeTests(unittest.TestCase):
             result = smoke.smoke(Path("backend.tar.gz"), Path("public.gguf"))
             self.assertEqual(result["qualification"], "candidate")
             self.assertIn("--offline", run.call_args.args[0])
+            command = run.call_args.args[0]
+            self.assertEqual(Path(command[command.index("-m") + 1]).name, "model.gguf")
             self.assertEqual(run.call_args.kwargs["environment"]["HF_HUB_OFFLINE"], "1")
             self.assertEqual(result["stdout_limit_bytes"], smoke.MAX_COMPLETION_BYTES)
             self.assertEqual(result["stderr_limit_bytes"], smoke.MAX_DIAGNOSTIC_BYTES)
@@ -55,7 +83,7 @@ class LocalModelSmokeTests(unittest.TestCase):
                                              candidate=candidate) as selected:
                     self.assertEqual(selected.manifest["qualification"], "candidate")
                     self.assertTrue(selected.manifest["id"].startswith(candidate.value.split("-q4-")[0]))
-                    verify.assert_called_with(Path("public.gguf"), selected.manifest["size_bytes"],
+                    verify.assert_called_with(Path("public.gguf"), selected.model, selected.manifest["size_bytes"],
                                               selected.manifest["sha256"])
 
             run.return_value = smoke.PROMPT + " banana"
@@ -63,6 +91,49 @@ class LocalModelSmokeTests(unittest.TestCase):
                 smoke.smoke(Path("backend.tar.gz"), Path("public.gguf"))
             archive.return_value.__enter__.return_value.extractall.side_effect = None
             with self.assertRaisesRegex(ValueError, "must contain one"):
+                smoke.smoke(Path("backend.tar.gz"), Path("public.gguf"))
+
+    def test_activation_uses_the_verified_snapshots_after_source_replacement(self) -> None:
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            model = root / "candidate.gguf"
+            model.write_bytes(b"synthetic weights")
+            executable = root / "llama-completion"
+            executable.write_bytes(b"synthetic executable")
+            archive = root / "backend.tar.gz"
+            with tarfile.open(archive, "w:gz") as bundle:
+                bundle.add(executable, arcname=executable.name)
+            manifest = {"size_bytes": model.stat().st_size, "sha256": sha256(model.read_bytes()).hexdigest()}
+            (root / f"{smoke.CpuCandidate.SMALL.value}.json").write_text(
+                json.dumps(manifest), encoding="utf-8",
+            )
+            stage = smoke.stage_artifact
+
+            def replace_source_after_staging(path, target, size, expected):
+                stage(path, target, size, expected)
+                replacement = path.with_suffix(".replacement")
+                replacement.write_bytes(b"unverified replacement")
+                replacement.replace(path)
+
+            with patch.object(smoke, "CATALOG", root), \
+                 patch.object(smoke, "BACKEND_BYTES", archive.stat().st_size), \
+                 patch.object(smoke, "BACKEND_SHA256", sha256(archive.read_bytes()).hexdigest()), \
+                 patch.object(smoke, "stage_artifact", side_effect=replace_source_after_staging):
+                with smoke.local_cpu_backend(archive, model) as backend:
+                    self.assertEqual(backend.executable.read_bytes(), b"synthetic executable")
+                    self.assertEqual(backend.model.read_bytes(), b"synthetic weights")
+                    self.assertEqual(archive.read_bytes(), b"unverified replacement")
+                    self.assertEqual(model.read_bytes(), b"unverified replacement")
+                    self.assertFalse((backend.directory / "backend.tar.gz").exists())
+                self.assertFalse(backend.directory.exists())
+
+    def test_backend_explains_exhausted_temporary_storage(self) -> None:
+        for error, kind, message in [
+            (OSError(ENOSPC, "synthetic storage limit"), ValueError, "Free temporary space"),
+            (PermissionError("synthetic permission error"), PermissionError, "synthetic permission error"),
+        ]:
+            with patch.object(smoke, "stage_artifact", side_effect=error), \
+                 self.assertRaisesRegex(kind, message):
                 smoke.smoke(Path("backend.tar.gz"), Path("public.gguf"))
 
     def run_backend(self, code: str, directory: Path = smoke.ROOT) -> str:
@@ -104,7 +175,7 @@ time.sleep(10)
             while True:
                 try:
                     state = status.read_text().rsplit(") ", 1)[-1].split()[0]
-                except FileNotFoundError:
+                except (FileNotFoundError, ProcessLookupError):
                     break
                 if state == "Z":
                     break
