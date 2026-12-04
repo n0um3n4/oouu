@@ -3,10 +3,10 @@ SHELL := /bin/sh
 PYTHON ?= $(if $(wildcard .venv/bin/python),.venv/bin/python,python3)
 
 .PHONY: help bootstrap test test-spec validate docs-check lint check demo coverage package clean \
-        runtime-check rust-check rust-demo worker-check ui-check benchmark docker-check
+        runtime-check rust-check rust-demo worker-check ui-check benchmark docker-check fixture-worker-check
 
 help: ## Show implemented blueprint commands and future-runtime boundaries.
-	@printf '%s\n' 'Implemented: bootstrap test validate docs-check lint check demo rust-check rust-demo coverage package clean' \
+	@printf '%s\n' 'Implemented: bootstrap test validate docs-check lint check demo rust-check rust-demo fixture-worker-check coverage package clean' \
 	  'Future implementation gates: runtime-check worker-check ui-check benchmark docker-check' \
 	  'The Rust fixture driver runs the bundled sales demo. Product runtime gates remain separate.'
 
@@ -52,6 +52,9 @@ rust-check:
 	cargo fmt --all --check
 	cargo clippy --workspace --all-targets -- -D warnings
 	cargo test --workspace --locked
+
+fixture-worker-check: ## Qualify the synthetic worker container using Docker.
+	"$(PYTHON)" scripts/check_fixture_container.py
 
 worker-check:
 	@test -f workers/pyproject.toml || { printf '%s\n' 'BLOCKED: production Python worker is not implemented.'; exit 2; }
