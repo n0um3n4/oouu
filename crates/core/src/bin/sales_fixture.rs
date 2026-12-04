@@ -11,7 +11,7 @@ mod worker;
 use oouu_core::artifact::{ArtifactId, ArtifactStore};
 use oouu_core::fixture::{CompiledFixture, compile_json};
 use oouu_core::journal::history::{RunHistory, RunStatus};
-use oouu_core::journal::{RunJournal, RunOutcome, RunningRun, StepOutcome};
+use oouu_core::journal::{RunCompletion, RunJournal, RunOutcome, RunningRun, StepOutcome};
 use oouu_core::tool_run::{RunState, ToolCall, ToolPlan};
 use worker::Transport;
 
@@ -95,6 +95,8 @@ fn main() -> Result<(), Box<dyn Error>> {
                 .map(|row| {
                     let (status, artifact) = match row.status {
                         RunStatus::Running => ("running", None),
+                        RunStatus::Cancelling => ("cancelling", None),
+                        RunStatus::Cancelled => ("cancelled", None),
                         RunStatus::Failed => ("failed", None),
                         RunStatus::Interrupted => ("interrupted", None),
                         RunStatus::Succeeded(id) => ("succeeded", Some(id.to_string())),
@@ -256,16 +258,19 @@ fn run_recorded(
         let artifact = store.publish(&preview)?;
         Ok((preview, artifact.id))
     });
-    match result {
-        Ok((preview, artifact)) => {
-            let id = run.finish(RunOutcome::Succeeded(artifact))?;
-            eprintln!("Run {id} stored preview {artifact}.blob");
-            Ok(preview)
-        }
-        Err(error) => {
-            let id = run.finish(RunOutcome::Failed)?;
-            Err(format!("run {id} failed: {error}").into())
-        }
+    let outcome = match &result {
+        Ok((_, artifact)) => RunOutcome::Succeeded(*artifact),
+        Err(_) => RunOutcome::Failed,
+    };
+    match run.finish(outcome)? {
+        RunCompletion::Cancelled(id) => Err(format!("run {id} cancelled").into()),
+        RunCompletion::Recorded(id) => match result {
+            Ok((preview, artifact)) => {
+                eprintln!("Run {id} stored preview {artifact}.blob");
+                Ok(preview)
+            }
+            Err(error) => Err(format!("run {id} failed: {error}").into()),
+        },
     }
 }
 

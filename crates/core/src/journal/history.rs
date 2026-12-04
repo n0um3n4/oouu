@@ -1,12 +1,11 @@
 //! Read-only queries over the durable run projection.
 
 use std::path::Path;
-use std::time::Duration;
 
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Row};
 
 use crate::artifact::ArtifactId;
-use crate::journal::JournalError;
+use crate::journal::{BUSY_TIMEOUT, JournalError, SCHEMA_VERSION};
 
 const HISTORY_LIMIT: i64 = 50;
 
@@ -25,6 +24,8 @@ pub struct RunRecord {
 #[derive(Debug, Eq, PartialEq)]
 pub enum RunStatus {
     Running,
+    Cancelling,
+    Cancelled,
     Succeeded(ArtifactId),
     Failed,
     Interrupted,
@@ -33,11 +34,14 @@ pub enum RunStatus {
 impl RunHistory {
     pub fn open(path: &Path) -> Result<Self, JournalError> {
         let connection = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-        connection.busy_timeout(Duration::from_millis(250))?;
+        connection.busy_timeout(BUSY_TIMEOUT)?;
         let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
         let fields = match version {
-            1 => "id, workflow_id, state, artifact_id, NULL",
-            2 | 3 => "id, workflow_id, state, artifact_id, failure_reason",
+            1 => "id, workflow_id, state, artifact_id, NULL, 0",
+            2 | 3 => "id, workflow_id, state, artifact_id, failure_reason, 0",
+            SCHEMA_VERSION => {
+                "id, workflow_id, state, artifact_id, failure_reason, cancel_requested"
+            }
             other => return Err(JournalError::UnsupportedSchema(other)),
         };
         Ok(Self { connection, fields })
@@ -71,6 +75,7 @@ struct StoredRow {
     state: String,
     artifact: Option<String>,
     reason: Option<String>,
+    cancel_requested: bool,
 }
 
 fn read_row(row: &Row<'_>) -> rusqlite::Result<StoredRow> {
@@ -80,16 +85,24 @@ fn read_row(row: &Row<'_>) -> rusqlite::Result<StoredRow> {
         state: row.get(2)?,
         artifact: row.get(3)?,
         reason: row.get(4)?,
+        cancel_requested: row.get(5)?,
     })
 }
 
 impl RunRecord {
     fn from_row(row: StoredRow) -> Result<Self, JournalError> {
-        let status = match (row.state.as_str(), row.artifact, row.reason.as_deref()) {
-            ("running", None, None) => RunStatus::Running,
-            ("failed", None, None) => RunStatus::Failed,
-            ("failed", None, Some("interrupted")) => RunStatus::Interrupted,
-            ("succeeded", Some(artifact), None) => {
+        let status = match (
+            row.state.as_str(),
+            row.artifact,
+            row.reason.as_deref(),
+            row.cancel_requested,
+        ) {
+            ("running", None, None, false) => RunStatus::Running,
+            ("running", None, None, true) => RunStatus::Cancelling,
+            ("failed", None, Some("cancelled"), true) => RunStatus::Cancelled,
+            ("failed", None, None, false) => RunStatus::Failed,
+            ("failed", None, Some("interrupted"), false) => RunStatus::Interrupted,
+            ("succeeded", Some(artifact), None, false) => {
                 RunStatus::Succeeded(artifact.parse().map_err(JournalError::Io)?)
             }
             _ => return Err(JournalError::InvalidRecord),

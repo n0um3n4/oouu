@@ -1,7 +1,12 @@
 use std::path::Path;
 
 use oouu_core::artifact::ArtifactStore;
-use oouu_core::journal::{JournalError, RunJournal, RunOutcome};
+use oouu_core::journal::history::{RunHistory, RunStatus};
+use oouu_core::journal::{
+    CancellationRequest, JournalError, RunCompletion, RunJournal, RunOutcome, StepOutcome,
+    request_cancellation,
+};
+use oouu_core::workflow::StepId;
 use rusqlite::Connection;
 
 #[test]
@@ -14,7 +19,10 @@ fn reopens_the_projection_and_sequence_with_the_stored_artifact_reference() {
         .unwrap();
     let mut journal = RunJournal::open(&database).unwrap();
     let run = journal.begin("sales", b"workflow").unwrap();
-    let id = run.finish(RunOutcome::Succeeded(artifact.id)).unwrap();
+    assert_eq!(
+        run.finish(RunOutcome::Succeeded(artifact.id)).unwrap(),
+        RunCompletion::Recorded(1)
+    );
     journal
         .begin("sales", b"workflow")
         .unwrap()
@@ -27,7 +35,7 @@ fn reopens_the_projection_and_sequence_with_the_stored_artifact_reference() {
     let (state, digest_bytes, reference): (String, i64, String) = conn
         .query_row(
             "SELECT state, length(workflow_digest), artifact_id FROM runs WHERE id = ?1",
-            [id],
+            [1],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
         .unwrap();
@@ -74,11 +82,11 @@ fn refuses_unsupported_schema_and_storage_without_wal() {
     let database = directory.path().join("runs.sqlite3");
     Connection::open(&database)
         .unwrap()
-        .pragma_update(None, "user_version", 4)
+        .pragma_update(None, "user_version", 5)
         .unwrap();
     assert!(matches!(
         RunJournal::open(&database),
-        Err(JournalError::UnsupportedSchema(4))
+        Err(JournalError::UnsupportedSchema(5))
     ));
 }
 
@@ -140,6 +148,7 @@ fn upgrades_version_one_rows_and_retains_existing_terminal_events() {
     let conn = Connection::open(&database).unwrap();
     conn.execute_batch(
         "DROP TABLE step_attempts;
+         ALTER TABLE runs DROP COLUMN cancel_requested;
          ALTER TABLE runs DROP COLUMN failure_reason;
          ALTER TABLE run_events DROP COLUMN failure_reason;
          PRAGMA user_version = 1;",
@@ -159,8 +168,6 @@ fn upgrades_version_one_rows_and_retains_existing_terminal_events() {
 
 #[test]
 fn history_reads_committed_rows_during_a_run_and_limits_results() {
-    use oouu_core::journal::history::{RunHistory, RunStatus};
-
     let directory = tempfile::tempdir().unwrap();
     let database = directory.path().join("runs.sqlite3");
     let mut owner = RunJournal::open(&database).unwrap();
@@ -191,8 +198,6 @@ fn history_reads_committed_rows_during_a_run_and_limits_results() {
 
 #[test]
 fn history_does_not_create_or_migrate_a_journal() {
-    use oouu_core::journal::history::RunHistory;
-
     let directory = tempfile::tempdir().unwrap();
     let database = directory.path().join("runs.sqlite3");
     assert!(RunHistory::open(&database).is_err());
@@ -207,6 +212,7 @@ fn history_does_not_create_or_migrate_a_journal() {
     let conn = Connection::open(&database).unwrap();
     conn.execute_batch(
         "DROP TABLE step_attempts;
+         ALTER TABLE runs DROP COLUMN cancel_requested;
          ALTER TABLE runs DROP COLUMN failure_reason;
          ALTER TABLE run_events DROP COLUMN failure_reason;
          PRAGMA user_version = 1;",
@@ -221,17 +227,19 @@ fn history_does_not_create_or_migrate_a_journal() {
             .unwrap(),
         1
     );
-    conn.pragma_update(None, "user_version", 4).unwrap();
+    assert!(matches!(
+        request_cancellation(&database, 1),
+        Err(JournalError::UnsupportedSchema(1))
+    ));
+    conn.pragma_update(None, "user_version", 5).unwrap();
     assert!(matches!(
         RunHistory::open(&database),
-        Err(JournalError::UnsupportedSchema(4))
+        Err(JournalError::UnsupportedSchema(5))
     ));
 }
 
 #[test]
 fn history_rejects_a_corrupt_artifact_reference() {
-    use oouu_core::journal::history::RunHistory;
-
     let directory = tempfile::tempdir().unwrap();
     let database = directory.path().join("runs.sqlite3");
     let mut journal = RunJournal::open(&database).unwrap();
@@ -257,9 +265,6 @@ fn history_rejects_a_corrupt_artifact_reference() {
 
 #[test]
 fn recovery_preserves_completed_steps_and_marks_only_the_open_attempt() {
-    use oouu_core::journal::StepOutcome;
-    use oouu_core::workflow::StepId;
-
     let directory = tempfile::tempdir().unwrap();
     let database = directory.path().join("runs.sqlite3");
     {
@@ -303,9 +308,6 @@ fn recovery_preserves_completed_steps_and_marks_only_the_open_attempt() {
 
 #[test]
 fn a_failed_step_cannot_produce_a_successful_run() {
-    use oouu_core::journal::StepOutcome;
-    use oouu_core::workflow::StepId;
-
     let directory = tempfile::tempdir().unwrap();
     let database = directory.path().join("runs.sqlite3");
     let artifact = ArtifactStore::open(directory.path())
@@ -322,4 +324,102 @@ fn a_failed_step_cannot_produce_a_successful_run() {
         run.finish(RunOutcome::Succeeded(artifact.id)),
         Err(JournalError::InvalidTransition)
     ));
+}
+
+#[test]
+fn cancellation_is_idempotent_and_wins_over_a_late_result() {
+    let directory = tempfile::tempdir().unwrap();
+    let database = directory.path().join("runs.sqlite3");
+    assert!(request_cancellation(&database, 1).is_err());
+    assert!(!database.exists());
+    let mut journal = RunJournal::open(&database).unwrap();
+    let mut run = journal.begin("sales", b"workflow").unwrap();
+    let step = StepId::new("summarize").unwrap();
+    let attempt = run.begin_step(&step, "fixture.summarize").unwrap();
+    assert!(!attempt.cancellation_requested().unwrap());
+    for _ in 0..2 {
+        assert_eq!(
+            request_cancellation(&database, 1).unwrap(),
+            CancellationRequest::Accepted
+        );
+    }
+    let history = RunHistory::open(&database).unwrap();
+    assert_eq!(
+        history.get(1).unwrap().unwrap().status,
+        RunStatus::Cancelling
+    );
+    assert!(attempt.cancellation_requested().unwrap());
+    attempt.finish(StepOutcome::Succeeded).unwrap();
+    assert!(
+        run.begin_step(&StepId::new("preview").unwrap(), "fixture.preview")
+            .is_err()
+    );
+    let artifact = ArtifactStore::open(directory.path())
+        .unwrap()
+        .publish(b"late result")
+        .unwrap();
+    assert_eq!(
+        run.finish(RunOutcome::Succeeded(artifact.id)).unwrap(),
+        RunCompletion::Cancelled(1)
+    );
+    assert_eq!(
+        history.get(1).unwrap().unwrap().status,
+        RunStatus::Cancelled
+    );
+    assert_eq!(
+        request_cancellation(&database, 1).unwrap(),
+        CancellationRequest::NotRunning
+    );
+    let conn = Connection::open(&database).unwrap();
+    let step_state: String = conn
+        .query_row("SELECT state FROM step_attempts", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(step_state, "interrupted");
+    let events: Vec<(String, Option<String>)> = conn
+        .prepare("SELECT state, failure_reason FROM run_events ORDER BY sequence")
+        .unwrap()
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(
+        events,
+        [
+            ("running".into(), None),
+            ("cancel_requested".into(), None),
+            ("failed".into(), Some("cancelled".into())),
+        ]
+    );
+}
+
+#[test]
+fn a_rolled_back_request_leaves_the_run_active_and_recovery_honors_a_commit() {
+    let directory = tempfile::tempdir().unwrap();
+    let database = directory.path().join("runs.sqlite3");
+    let mut journal = RunJournal::open(&database).unwrap();
+    let run = journal.begin("sales", b"workflow").unwrap();
+    let conn = Connection::open(&database).unwrap();
+    conn.execute_batch(
+        "CREATE TRIGGER fail_cancellation BEFORE INSERT ON run_events
+         WHEN NEW.state = 'cancel_requested' BEGIN SELECT RAISE(ABORT, 'injected failure'); END;",
+    )
+    .unwrap();
+    let history = RunHistory::open(&database).unwrap();
+    assert!(request_cancellation(&database, 1).is_err());
+    assert_eq!(history.get(1).unwrap().unwrap().status, RunStatus::Running);
+    conn.execute_batch("DROP TRIGGER fail_cancellation")
+        .unwrap();
+    assert_eq!(
+        request_cancellation(&database, 1).unwrap(),
+        CancellationRequest::Accepted
+    );
+    drop(run);
+    drop(journal);
+    let mut recovery = RunJournal::open(&database).unwrap();
+    assert_eq!(recovery.recover_interrupted().unwrap(), 1);
+    assert_eq!(recovery.recover_interrupted().unwrap(), 0);
+    assert_eq!(
+        history.get(1).unwrap().unwrap().status,
+        RunStatus::Cancelled
+    );
 }

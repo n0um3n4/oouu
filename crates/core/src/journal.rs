@@ -6,12 +6,15 @@ use std::io;
 use std::path::Path;
 use std::time::Duration;
 
-use rusqlite::{Connection, TransactionBehavior, params};
+use rusqlite::{Connection, OpenFlags, TransactionBehavior, params};
 use sha2::{Digest, Sha256};
 
 use crate::artifact::ArtifactId;
 use crate::workflow::StepId;
 pub mod history;
+
+const SCHEMA_VERSION: i64 = 4;
+const BUSY_TIMEOUT: Duration = Duration::from_millis(250);
 
 #[derive(Debug)]
 pub enum JournalError {
@@ -64,10 +67,60 @@ pub enum RunOutcome {
     Failed,
 }
 
+#[derive(Debug, Eq, PartialEq)]
+pub enum RunCompletion {
+    Recorded(i64),
+    Cancelled(i64),
+}
+
+#[derive(Debug, Eq, PartialEq)]
+pub enum CancellationRequest {
+    Accepted,
+    NotRunning,
+}
+
+/// Request cancellation without taking ownership of the executing run.
+pub fn request_cancellation(path: &Path, id: i64) -> Result<CancellationRequest, JournalError> {
+    let mut connection = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+    connection.busy_timeout(BUSY_TIMEOUT)?;
+    connection.pragma_update(None, "synchronous", "FULL")?;
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let version = transaction.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    if version != SCHEMA_VERSION {
+        return Err(JournalError::UnsupportedSchema(version));
+    }
+    let changed = transaction.execute(
+        "UPDATE runs SET cancel_requested = 1
+         WHERE id = ?1 AND state = 'running' AND cancel_requested = 0",
+        [id],
+    )?;
+    let accepted = if changed == 1 {
+        transaction.execute(
+            "INSERT INTO run_events(run_id, sequence, state) VALUES (?1, 2, 'cancel_requested')",
+            [id],
+        )?;
+        true
+    } else {
+        transaction.query_row(
+            "SELECT EXISTS(
+                SELECT 1 FROM runs WHERE id = ?1 AND state = 'running' AND cancel_requested = 1
+             )",
+            [id],
+            |row| row.get::<_, bool>(0),
+        )?
+    };
+    transaction.commit()?;
+    Ok(if accepted {
+        CancellationRequest::Accepted
+    } else {
+        CancellationRequest::NotRunning
+    })
+}
+
 impl RunJournal {
     pub fn open(path: &Path) -> Result<Self, JournalError> {
         let mut connection = Connection::open(path)?;
-        connection.busy_timeout(Duration::from_millis(250))?;
+        connection.busy_timeout(BUSY_TIMEOUT)?;
         let mode: String =
             connection.query_row("PRAGMA journal_mode = WAL", [], |row| row.get(0))?;
         if mode != "wal" {
@@ -99,7 +152,7 @@ impl RunJournal {
                 ) STRICT;
                 PRAGMA user_version = 1;",
             )?,
-            1..=3 => {}
+            1..=SCHEMA_VERSION => {}
             other => return Err(JournalError::UnsupportedSchema(other)),
         }
         if version < 2 {
@@ -123,6 +176,13 @@ impl RunJournal {
                 PRAGMA user_version = 3;",
             )?;
         }
+        if version < 4 {
+            transaction.execute_batch(
+                "ALTER TABLE runs ADD COLUMN cancel_requested INTEGER NOT NULL DEFAULT 0
+                 CHECK(cancel_requested IN (0, 1));
+                 PRAGMA user_version = 4;",
+            )?;
+        }
         transaction.commit()?;
         Ok(Self {
             connection,
@@ -136,7 +196,9 @@ impl RunJournal {
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         transaction.execute(
             "INSERT INTO run_events(run_id, sequence, state, failure_reason)
-             SELECT id, 2, 'failed', 'interrupted' FROM runs WHERE state = 'running'",
+             SELECT id, 2 + cancel_requested, 'failed',
+                    CASE cancel_requested WHEN 1 THEN 'cancelled' ELSE 'interrupted' END
+             FROM runs WHERE state = 'running'",
             [],
         )?;
         transaction.execute(
@@ -145,7 +207,8 @@ impl RunJournal {
             [],
         )?;
         let count = transaction.execute(
-            "UPDATE runs SET state = 'failed', failure_reason = 'interrupted'
+            "UPDATE runs SET state = 'failed',
+                    failure_reason = CASE cancel_requested WHEN 1 THEN 'cancelled' ELSE 'interrupted' END
              WHERE state = 'running'",
             [],
         )?;
@@ -183,6 +246,7 @@ pub enum StepOutcome {
 pub struct StepAttempt<'run> {
     connection: &'run mut Connection,
     id: i64,
+    run_id: i64,
 }
 
 impl RunningRun<'_> {
@@ -194,52 +258,72 @@ impl RunningRun<'_> {
         let connection = &mut self.journal.connection;
         let changed = connection.execute(
             "INSERT INTO step_attempts(run_id, step_id, tool, state)
-             SELECT id, ?2, ?3, 'running' FROM runs WHERE id = ?1 AND state = 'running'",
+             SELECT id, ?2, ?3, 'running' FROM runs
+             WHERE id = ?1 AND state = 'running' AND cancel_requested = 0",
             params![self.id, step.as_str(), tool],
         )?;
         if changed != 1 {
             return Err(JournalError::InvalidTransition);
         }
         let id = connection.last_insert_rowid();
-        Ok(StepAttempt { connection, id })
+        Ok(StepAttempt {
+            connection,
+            id,
+            run_id: self.id,
+        })
     }
 
-    pub fn finish(self, outcome: RunOutcome) -> Result<i64, JournalError> {
-        let (state, artifact) = match outcome {
-            RunOutcome::Succeeded(id) => ("succeeded", Some(id.to_string())),
-            RunOutcome::Failed => ("failed", None),
+    pub fn finish(self, outcome: RunOutcome) -> Result<RunCompletion, JournalError> {
+        let transaction = self
+            .journal
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let cancelled = cancellation_requested(&transaction, self.id)?;
+        let (state, artifact, reason) = match (cancelled, outcome) {
+            (true, _) => ("failed", None, Some("cancelled")),
+            (false, RunOutcome::Succeeded(id)) => ("succeeded", Some(id.to_string()), None),
+            (false, RunOutcome::Failed) => ("failed", None, None),
         };
-        let transaction = self.journal.connection.transaction()?;
-        let values = params![self.id, state, artifact];
         let changed = transaction.execute(
-            "UPDATE runs SET state = ?2, artifact_id = ?3
+            "UPDATE runs SET state = ?2, artifact_id = ?3, failure_reason = ?4
              WHERE id = ?1 AND state = 'running'
                AND NOT EXISTS (
                    SELECT 1 FROM step_attempts WHERE run_id = ?1
                      AND (state = 'running' OR (?2 = 'succeeded' AND state != 'succeeded'))
                )",
-            values,
+            params![self.id, state, artifact, reason],
         )?;
         if changed != 1 {
             return Err(JournalError::InvalidTransition);
         }
         transaction.execute(
-            "INSERT INTO run_events(run_id, sequence, state, artifact_id) VALUES (?1, 2, ?2, ?3)",
-            values,
+            "INSERT INTO run_events(run_id, sequence, state, artifact_id, failure_reason)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![self.id, 2 + i64::from(cancelled), state, artifact, reason],
         )?;
         transaction.commit()?;
-        Ok(self.id)
+        Ok(if cancelled {
+            RunCompletion::Cancelled(self.id)
+        } else {
+            RunCompletion::Recorded(self.id)
+        })
     }
 }
 
 impl StepAttempt<'_> {
+    pub fn cancellation_requested(&self) -> Result<bool, JournalError> {
+        cancellation_requested(self.connection, self.run_id)
+    }
+
     pub fn finish(self, outcome: StepOutcome) -> Result<(), JournalError> {
         let state = match outcome {
             StepOutcome::Succeeded => "succeeded",
             StepOutcome::Failed => "failed",
         };
         let changed = self.connection.execute(
-            "UPDATE step_attempts SET state = ?2
+            "UPDATE step_attempts SET state = CASE
+                 WHEN (SELECT cancel_requested FROM runs WHERE id = step_attempts.run_id) = 1
+                 THEN 'interrupted' ELSE ?2 END
              WHERE id = ?1 AND state = 'running'
                AND run_id IN (SELECT id FROM runs WHERE state = 'running')",
             params![self.id, state],
@@ -249,6 +333,14 @@ impl StepAttempt<'_> {
         }
         Ok(())
     }
+}
+
+fn cancellation_requested(connection: &Connection, id: i64) -> Result<bool, JournalError> {
+    Ok(connection.query_row(
+        "SELECT cancel_requested FROM runs WHERE id = ?1",
+        [id],
+        |row| row.get(0),
+    )?)
 }
 
 fn lock_writer(path: &Path) -> Result<File, JournalError> {
