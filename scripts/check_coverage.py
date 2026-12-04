@@ -8,7 +8,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 WORKER_FILES = (
     "scripts/demo.py", "tools/sales_csv.py", "tools/sales_preview.py", "tools/sales_source.py",
-    "tools/sales_table.py", "tools/xlsx_package.py",
+    "tools/sales_table.py", "tools/xlsx_package.py", "tools/xlsx_sheet.py",
 )
 
 

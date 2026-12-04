@@ -2,10 +2,11 @@
 
 from io import BytesIO
 from typing import Iterable
+from xml.sax.saxutils import escape
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 from tools.xlsx_package import (
-    CONTENT_TYPES, PACKAGE_RELATIONSHIPS, WORKBOOK, WORKBOOK_RELATIONSHIPS, WORKSHEET,
+    CONTENT_TYPES, PACKAGE_RELATIONSHIPS, SHARED_STRINGS, WORKBOOK, WORKBOOK_RELATIONSHIPS, WORKSHEET,
 )
 
 MAIN = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
@@ -60,3 +61,14 @@ def archive_parts(parts: Iterable[tuple[str, bytes]]) -> bytes:
             entry.compress_type = ZIP_DEFLATED
             archive.writestr(entry, content)
     return buffer.getvalue()
+
+
+def add_shared_strings(parts: dict[str, bytes], values: Iterable[str]) -> None:
+    items = "".join(f"<si><t>{escape(value)}</t></si>" for value in values)
+    parts[SHARED_STRINGS] = f'<sst xmlns="{MAIN}">{items}</sst>'.encode()
+    item = f'<Override PartName="/{SHARED_STRINGS}" ContentType="{SPREADSHEET_TYPE}.sharedStrings+xml"/>'
+    parts[CONTENT_TYPES] = parts[CONTENT_TYPES].replace(b"</Types>", item.encode() + b"</Types>")
+    link = f'<Relationship Id="rIdStrings" Type="{DOCUMENT_REL}/sharedStrings" Target="sharedStrings.xml"/>'
+    parts[WORKBOOK_RELATIONSHIPS] = parts[WORKBOOK_RELATIONSHIPS].replace(
+        b"</Relationships>", link.encode() + b"</Relationships>",
+    )

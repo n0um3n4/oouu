@@ -32,6 +32,7 @@ ZIP_FLAGS = 0x080E  # UTF-8 names, data descriptors, and compression level.
 
 @dataclass(frozen=True)
 class SalesWorkbookParts:
+    names: frozenset[str]
     content_types: ET.Element
     package_relationships: ET.Element
     workbook: ET.Element
@@ -65,8 +66,12 @@ class SalesWorkbookParts:
                 parts = {member.filename: _read_part(archive, member) for member in members}
         except (BadZipFile, DeflateError, EOFError, NotImplementedError, RuntimeError):
             raise SpecError("sales XLSX requires a valid ZIP archive") from None
-        return cls(parts[CONTENT_TYPES], parts[PACKAGE_RELATIONSHIPS], parts[WORKBOOK],
-                   parts[WORKBOOK_RELATIONSHIPS], parts[WORKSHEET], parts.get(SHARED_STRINGS))
+        return cls(
+            names=frozenset(parts), content_types=parts[CONTENT_TYPES],
+            package_relationships=parts[PACKAGE_RELATIONSHIPS], workbook=parts[WORKBOOK],
+            workbook_relationships=parts[WORKBOOK_RELATIONSHIPS], worksheet=parts[WORKSHEET],
+            shared_strings=parts.get(SHARED_STRINGS),
+        )
 
 
 def _read_part(archive: ZipFile, member: ZipInfo) -> ET.Element:
