@@ -2,12 +2,14 @@ FROM docker.io/library/rust:1.95.0-bookworm@sha256:6258907abe69656e41cd992e0b705
 
 WORKDIR /source
 COPY Cargo.toml Cargo.lock ./
-COPY crates/api/ crates/api/
-COPY crates/core/ crates/core/
+COPY crates/api/Cargo.toml crates/api/
+COPY crates/core/Cargo.toml crates/core/
+RUN cargo fetch --locked
+
+COPY crates/core/src/ crates/core/src/
 COPY examples/sales.fixture.csv examples/spreadsheet_report_deterministic.json examples/
 COPY models/catalog/qwen2.5-0.5b-q4-k-m.json models/catalog/
 COPY quality/demo-result.json quality/
-RUN cargo fetch --locked
 RUN --network=none cargo build --locked --offline --release --jobs 2 -p oouu-core --bin sales_fixture
 
 FROM docker.io/library/debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e

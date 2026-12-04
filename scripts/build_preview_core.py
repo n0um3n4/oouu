@@ -6,11 +6,11 @@ from scripts.check_fixture_container import ROOT, build_image
 
 
 DOCKERFILE = "deploy/preview-core.Dockerfile"
+CORE_BUILD_TIMEOUT_SECONDS = 900
 INPUTS = (
     "Cargo.toml",
     "Cargo.lock",
     "crates/api/Cargo.toml",
-    "crates/api/src/main.rs",
     "crates/core/Cargo.toml",
     "examples/sales.fixture.csv",
     "examples/spreadsheet_report_deterministic.json",
@@ -25,7 +25,7 @@ def build_core(root: Path = ROOT) -> str:
         name for name in inventory if name.startswith("crates/core/src/") and name.endswith(".rs")
     )
     return build_image(root, dockerfile=DOCKERFILE, files=(*INPUTS, *rust_sources),
-                       network="default", timeout=420)
+                       network="default", timeout=CORE_BUILD_TIMEOUT_SECONDS)
 
 
 if __name__ == "__main__":

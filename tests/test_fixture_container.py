@@ -34,11 +34,13 @@ class FixtureContainerTests(unittest.TestCase):
                      for path in context.rglob("*") if path.is_file()}
             self.assertIn(core.DOCKERFILE, files)
             self.assertIn("crates/core/src/bin/sales_fixture/unix_slot.rs", files)
+            self.assertNotIn("crates/api/src/main.rs", files)
             self.assertEqual(
                 {name for name in files if not name.startswith("crates/core/src/")},
                 {core.DOCKERFILE, *core.INPUTS},
             )
             self.assertEqual(command[command.index("--network") + 1], "default")
+            self.assertEqual(kwargs["timeout"], core.CORE_BUILD_TIMEOUT_SECONDS)
             Path(command[command.index("--iidfile") + 1]).write_text("sha256:core\n")
 
         with patch.object(check.subprocess, "run", side_effect=fake_build):

@@ -5,6 +5,10 @@ edition = "2024"
 rust-version = "1.95"
 publish = false
 
+[[bin]]
+name = "oouu-api"
+path = "src/main.rs"
+
 [dependencies]
 base64 = "=0.22.1"
 getrandom = { version = "=0.4.3", features = ["std"] }
