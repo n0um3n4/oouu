@@ -297,7 +297,8 @@ mod tests {
         Connection::open(&path)
             .unwrap()
             .execute_batch(
-                "DROP TABLE run_leases; DROP TABLE import_receipt; PRAGMA user_version = 5;",
+                "DROP INDEX one_demo_retry; ALTER TABLE demo_jobs DROP COLUMN retry_of;
+                 DROP TABLE run_leases; DROP TABLE import_receipt; PRAGMA user_version = 5;",
             )
             .unwrap();
         assert_eq!(RunHistory::open(&path).unwrap().recent().unwrap().len(), 1);

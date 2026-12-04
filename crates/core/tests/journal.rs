@@ -4,7 +4,7 @@ use oouu_core::artifact::ArtifactStore;
 use oouu_core::demos::Demo;
 use oouu_core::journal::backup::copy_state;
 use oouu_core::journal::history::{RunHistory, RunStatus};
-use oouu_core::journal::queue::{Enqueue, RequestKey, enqueue};
+use oouu_core::journal::queue::{DemoRequest, Enqueue, RequestKey, enqueue};
 use oouu_core::journal::{
     CancellationRequest, JournalError, RunCompletion, RunJournal, RunOutcome, StepOutcome,
     request_cancellation,
@@ -197,11 +197,11 @@ fn refuses_unsupported_schema_and_storage_without_wal() {
     let database = directory.path().join("runs.sqlite3");
     Connection::open(&database)
         .unwrap()
-        .pragma_update(None, "user_version", 8)
+        .pragma_update(None, "user_version", 9)
         .unwrap();
     assert!(matches!(
         RunJournal::open(&database),
-        Err(JournalError::UnsupportedSchema(8))
+        Err(JournalError::UnsupportedSchema(9))
     ));
 }
 
@@ -381,19 +381,27 @@ fn refuses_to_commit_a_result_when_lease_retirement_fails() {
 fn migrates_a_version_six_journal_and_preserves_its_queued_work() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("runs.sqlite3");
+    let demo = Demo::find("family-week").unwrap();
+    let key = RequestKey::parse("00000000000000000000000000000007").unwrap();
     {
         let mut owner = RunJournal::open(&path).unwrap();
         let _abandoned = owner.begin("sales", b"workflow").unwrap();
-        let demo = Demo::find("family-week").unwrap();
-        let key = RequestKey::parse("00000000000000000000000000000007").unwrap();
         assert_eq!(enqueue(&path, demo, &key).unwrap(), Enqueue::Accepted(2));
     }
     let db = Connection::open(&path).unwrap();
-    db.execute_batch("DROP TABLE run_leases; PRAGMA user_version = 6;")
-        .unwrap();
+    db.execute_batch(
+        "DROP INDEX one_demo_retry; ALTER TABLE demo_jobs DROP COLUMN retry_of;
+         DROP TABLE run_leases; PRAGMA user_version = 6;",
+    )
+    .unwrap();
     let history = RunHistory::open(&path).unwrap();
     assert_eq!(history.get(1).unwrap().unwrap().status, RunStatus::Running);
     assert_eq!(history.get(2).unwrap().unwrap().status, RunStatus::Queued);
+    assert_eq!(enqueue(&path, demo, &key).unwrap(), Enqueue::Accepted(2));
+    assert!(matches!(
+        DemoRequest::Retry(1).enqueue(&path, &key),
+        Err(JournalError::UnsupportedSchema(6))
+    ));
     let mut owner = RunJournal::open(&path).unwrap();
     assert_eq!(owner.recover_interrupted().unwrap(), 1);
     assert_eq!(
@@ -534,10 +542,10 @@ fn history_does_not_create_or_migrate_a_journal() {
         request_cancellation(&database, 1),
         Err(JournalError::UnsupportedSchema(1))
     ));
-    conn.pragma_update(None, "user_version", 8).unwrap();
+    conn.pragma_update(None, "user_version", 9).unwrap();
     assert!(matches!(
         RunHistory::open(&database),
-        Err(JournalError::UnsupportedSchema(8))
+        Err(JournalError::UnsupportedSchema(9))
     ));
 }
 

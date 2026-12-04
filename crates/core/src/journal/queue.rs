@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use rusqlite::{OptionalExtension, TransactionBehavior, params};
+use rusqlite::{OptionalExtension, Transaction, TransactionBehavior, params};
 
 use super::leases::RunLease;
 use crate::artifact::ArtifactStore;
@@ -13,6 +13,10 @@ use crate::journal::{
 };
 
 const QUEUE_LIMIT: i64 = 16;
+pub(super) const RETRY_VERSION: i64 = 8;
+pub(super) const RETRY_MIGRATION: &str = "ALTER TABLE demo_jobs ADD COLUMN retry_of INTEGER
+    REFERENCES demo_jobs(run_id) CHECK(retry_of > 0 AND retry_of < run_id);
+    CREATE UNIQUE INDEX one_demo_retry ON demo_jobs(retry_of) WHERE retry_of IS NOT NULL;";
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RequestKey(String);
@@ -36,46 +40,107 @@ pub enum Enqueue {
     Accepted(i64),
     Conflict,
     Full,
+    RetryUnavailable,
 }
 
 /// A repeat of an accepted request returns its original run ID.
 pub fn enqueue(path: &Path, demo: Demo, key: &RequestKey) -> Result<Enqueue, JournalError> {
-    let mut connection = open_control(path)?;
-    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let version = transaction.pragma_query_value(None, "user_version", |row| row.get(0))?;
-    if !(5..=SCHEMA_VERSION).contains(&version) {
-        return Err(JournalError::UnsupportedSchema(version));
-    }
-    let existing: Option<(i64, String)> = transaction
-        .query_row(
-            "SELECT runs.id, runs.workflow_id FROM demo_jobs
-         JOIN runs ON runs.id = demo_jobs.run_id WHERE demo_jobs.request_key = ?1",
-            [&key.0],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .optional()?;
-    if let Some((id, workflow)) = existing {
-        return Ok(if workflow == demo.id {
-            Enqueue::Accepted(id)
+    DemoRequest::Start(demo).enqueue(path, key)
+}
+
+pub enum DemoRequest {
+    Start(Demo),
+    Retry(i64),
+}
+
+impl DemoRequest {
+    /// Bind the request key to its template or retry source and enqueue the workflow.
+    pub fn enqueue(self, path: &Path, key: &RequestKey) -> Result<Enqueue, JournalError> {
+        let mut connection = open_control(path)?;
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let version = transaction.pragma_query_value(None, "user_version", |row| row.get(0))?;
+        let oldest = match self {
+            Self::Start(_) => 5,
+            Self::Retry(_) => RETRY_VERSION,
+        };
+        if !(oldest..=SCHEMA_VERSION).contains(&version) {
+            return Err(JournalError::UnsupportedSchema(version));
+        }
+        let retry_column = if version >= RETRY_VERSION {
+            "demo_jobs.retry_of"
         } else {
-            Enqueue::Conflict
-        });
+            "NULL"
+        };
+        let existing: Option<(i64, String, Option<i64>)> = transaction
+            .query_row(
+                &format!(
+                    "SELECT runs.id, runs.workflow_id, {retry_column} FROM demo_jobs
+                 JOIN runs ON runs.id = demo_jobs.run_id WHERE demo_jobs.request_key = ?1"
+                ),
+                [&key.0],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .optional()?;
+        if let Some((id, workflow, retry_of)) = existing {
+            let same = match self {
+                Self::Start(demo) => retry_of.is_none() && workflow == demo.id,
+                Self::Retry(source) => retry_of == Some(source),
+            };
+            return Ok(if same {
+                Enqueue::Accepted(id)
+            } else {
+                Enqueue::Conflict
+            });
+        }
+
+        let (demo, retry_of) = match self {
+            Self::Start(demo) => (demo, None),
+            Self::Retry(source) => {
+                let Some(demo) = retry_source(&transaction, source)? else {
+                    return Ok(Enqueue::RetryUnavailable);
+                };
+                (demo, Some(source))
+            }
+        };
+        let pending: i64 = transaction.query_row(
+            "SELECT count(*) FROM demo_jobs WHERE claimed = 0",
+            [],
+            |row| row.get(0),
+        )?;
+        if pending >= QUEUE_LIMIT {
+            return Ok(Enqueue::Full);
+        }
+        let id = insert_run(&transaction, demo.id, &demo.fingerprint(), "queued")?;
+        if let Some(source) = retry_of {
+            transaction.execute(
+                "INSERT INTO demo_jobs(run_id, request_key, retry_of) VALUES (?1, ?2, ?3)",
+                params![id, key.0, source],
+            )?;
+        } else {
+            transaction.execute(
+                "INSERT INTO demo_jobs(run_id, request_key) VALUES (?1, ?2)",
+                params![id, key.0],
+            )?;
+        }
+        transaction.commit()?;
+        Ok(Enqueue::Accepted(id))
     }
-    let pending: i64 = transaction.query_row(
-        "SELECT count(*) FROM demo_jobs WHERE claimed = 0",
-        [],
-        |row| row.get(0),
-    )?;
-    if pending >= QUEUE_LIMIT {
-        return Ok(Enqueue::Full);
-    }
-    let id = insert_run(&transaction, demo.id, &demo.fingerprint(), "queued")?;
-    transaction.execute(
-        "INSERT INTO demo_jobs(run_id, request_key) VALUES (?1, ?2)",
-        params![id, key.0],
-    )?;
-    transaction.commit()?;
-    Ok(Enqueue::Accepted(id))
+}
+
+fn retry_source(transaction: &Transaction<'_>, id: i64) -> Result<Option<Demo>, JournalError> {
+    let stored: Option<(String, Vec<u8>)> = transaction.query_row(
+        "SELECT workflow_id, workflow_digest FROM runs JOIN demo_jobs ON demo_jobs.run_id = runs.id
+         WHERE runs.id = ?1 AND demo_jobs.claimed = 1 AND runs.state = 'failed'
+           AND runs.cancel_requested = 0 AND runs.failure_reason IN ('interrupted', 'lease_expired')
+           AND NOT EXISTS(SELECT 1 FROM demo_jobs WHERE retry_of = runs.id)",
+        [id],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    ).optional()?;
+    Ok(stored.and_then(|(template, fingerprint)| current_demo(&template, &fingerprint)))
+}
+
+pub(super) fn current_demo(template: &str, fingerprint: &[u8]) -> Option<Demo> {
+    Demo::find(template).filter(|demo| demo.fingerprint() == fingerprint)
 }
 
 struct ClaimedDemo<'journal> {
@@ -146,9 +211,7 @@ impl ClaimedDemo<'_> {
             }
             Err(error) => return Err(error),
         }
-        let Some(demo) = Demo::find(&self.template)
-            .filter(|demo| demo.fingerprint() == self.fingerprint.as_slice())
-        else {
+        let Some(demo) = current_demo(&self.template, &self.fingerprint) else {
             return self.run.finish(RunOutcome::DemoRevisionChanged);
         };
         let result = demo.report(Some(&mut self.run)).and_then(|report| {

@@ -1,12 +1,124 @@
 use oouu_core::artifact::ArtifactStore;
 use oouu_core::demos::Demo;
+use oouu_core::journal::backup::copy_state;
 use oouu_core::journal::history::{RunHistory, RunStatus};
-use oouu_core::journal::queue::{Enqueue, RequestKey, enqueue};
+use oouu_core::journal::queue::{DemoRequest, Enqueue, RequestKey, enqueue};
 use oouu_core::journal::{CancellationRequest, RunCompletion, RunJournal, request_cancellation};
 use rusqlite::Connection;
 
 fn key(index: u32) -> RequestKey {
     RequestKey::parse(&format!("{index:032x}")).unwrap()
+}
+
+#[test]
+fn retry_preserves_the_interrupted_run_and_survives_a_state_copy() {
+    let directory = tempfile::tempdir().unwrap();
+    let backups = tempfile::tempdir().unwrap();
+    let path = directory.path().join("runs.sqlite3");
+    let store = ArtifactStore::open(directory.path()).unwrap();
+    let mut owner = RunJournal::open(&path).unwrap();
+    let demo = Demo::find("repair-quotes").unwrap();
+    assert_eq!(enqueue(&path, demo, &key(1)).unwrap(), Enqueue::Accepted(1));
+    let db = Connection::open(&path).unwrap();
+    db.execute_batch(
+        "CREATE TRIGGER expire_demo AFTER INSERT ON run_leases BEGIN
+           UPDATE run_leases SET expires_at_ms = 0 WHERE generation = NEW.generation;
+         END;",
+    )
+    .unwrap();
+    assert_eq!(
+        owner.dispatch_next_demo(&store).unwrap(),
+        Some(RunCompletion::Interrupted(1))
+    );
+    let retry = |index| DemoRequest::Retry(1).enqueue(&path, &key(index));
+    assert_eq!(retry(1).unwrap(), Enqueue::Conflict);
+
+    db.execute_batch(
+        "DROP TRIGGER expire_demo;
+         CREATE TRIGGER block_retry BEFORE INSERT ON demo_jobs WHEN NEW.retry_of IS NOT NULL
+         BEGIN SELECT RAISE(ABORT, 'injected retry admission failure'); END;",
+    )
+    .unwrap();
+    assert!(retry(2).is_err());
+    let history = RunHistory::open(&path).unwrap();
+    let original = history.get(1).unwrap().unwrap();
+    assert_eq!(original.status, RunStatus::Interrupted);
+    assert!(original.retryable);
+    assert!(history.get(2).unwrap().is_none());
+
+    db.execute_batch("DROP TRIGGER block_retry").unwrap();
+    assert_eq!(retry(2).unwrap(), Enqueue::Accepted(2));
+    assert_eq!(retry(2).unwrap(), Enqueue::Accepted(2));
+    assert_eq!(retry(3).unwrap(), Enqueue::RetryUnavailable);
+    assert_eq!(enqueue(&path, demo, &key(2)).unwrap(), Enqueue::Conflict);
+    assert_eq!(
+        DemoRequest::Retry(2).enqueue(&path, &key(2)).unwrap(),
+        Enqueue::Conflict
+    );
+    assert_eq!(
+        DemoRequest::Retry(2).enqueue(&path, &key(3)).unwrap(),
+        Enqueue::RetryUnavailable
+    );
+    drop(owner);
+
+    let restored = copy_state(directory.path(), backups.path()).unwrap();
+    let restored_path = restored.join("runs.sqlite3");
+    let mut owner = RunJournal::open(&restored_path).unwrap();
+    assert_eq!(owner.recover_interrupted().unwrap(), 0);
+    let history = RunHistory::open(&restored_path).unwrap();
+    let previous = history.get(1).unwrap().unwrap();
+    assert_eq!(previous.status, original.status);
+    assert_eq!(previous.workflow_id, original.workflow_id);
+    assert!(!previous.retryable);
+    let queued = history.get(2).unwrap().unwrap();
+    assert_eq!(queued.status, RunStatus::Queued);
+    assert_eq!(queued.retry_of, Some(1));
+    assert!(!queued.retryable);
+    let store = ArtifactStore::open(&restored).unwrap();
+    assert_eq!(
+        owner.dispatch_next_demo(&store).unwrap(),
+        Some(RunCompletion::Recorded(2))
+    );
+    let completed = history.get(2).unwrap().unwrap();
+    assert!(matches!(completed.status, RunStatus::Succeeded(_)));
+    assert_eq!(completed.retry_of, Some(1));
+    assert_eq!(
+        DemoRequest::Retry(1)
+            .enqueue(&restored_path, &key(2))
+            .unwrap(),
+        Enqueue::Accepted(2)
+    );
+    assert!(history.get(3).unwrap().is_none());
+}
+
+#[test]
+fn retry_refuses_unavailable_sources_and_stale_templates() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("runs.sqlite3");
+    let mut owner = RunJournal::open(&path).unwrap();
+    let demo = Demo::find("repair-quotes").unwrap();
+    let _ = owner.begin(demo.id, b"unregistered workflow").unwrap();
+    assert_eq!(enqueue(&path, demo, &key(2)).unwrap(), Enqueue::Accepted(2));
+    assert_eq!(owner.recover_interrupted().unwrap(), 1);
+    let db = Connection::open(&path).unwrap();
+    db.execute_batch(
+        "UPDATE demo_jobs SET claimed = 1 WHERE run_id = 2;
+         UPDATE runs SET state = 'failed', failure_reason = 'interrupted',
+                         workflow_digest = zeroblob(32) WHERE id = 2;",
+    )
+    .unwrap();
+    let history = RunHistory::open(&path).unwrap();
+    for id in [1, 2, 3] {
+        assert_eq!(
+            DemoRequest::Retry(id).enqueue(&path, &key(3)).unwrap(),
+            Enqueue::RetryUnavailable
+        );
+    }
+    for run in history.recent().unwrap() {
+        assert_eq!(run.status, RunStatus::Interrupted);
+        assert!(!run.retryable);
+    }
+    assert_eq!(history.recent().unwrap().len(), 2);
 }
 
 #[test]

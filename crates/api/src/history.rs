@@ -170,6 +170,10 @@ impl History {
                 StatusCode::TOO_MANY_REQUESTS,
                 r#"{"error":"demo queue is full"}"#,
             ),
+            Ok(Enqueue::RetryUnavailable) => reply(
+                StatusCode::CONFLICT,
+                r#"{"error":"this run cannot be retried"}"#,
+            ),
             Err(_) => unavailable(),
         }
     }

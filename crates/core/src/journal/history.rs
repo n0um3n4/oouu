@@ -4,6 +4,7 @@ use std::path::Path;
 
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Row};
 
+use super::queue::{RETRY_VERSION, current_demo};
 use crate::artifact::ArtifactId;
 use crate::journal::{BUSY_TIMEOUT, JournalError, SCHEMA_VERSION};
 
@@ -19,6 +20,8 @@ pub struct RunRecord {
     pub id: i64,
     pub workflow_id: String,
     pub status: RunStatus,
+    pub retry_of: Option<i64>,
+    pub retryable: bool,
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -39,12 +42,22 @@ impl RunHistory {
         connection.busy_timeout(BUSY_TIMEOUT)?;
         let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
         let fields = match version {
-            1 => "id, workflow_id, state, artifact_id, NULL, 0, 0",
-            2 | 3 => "id, workflow_id, state, artifact_id, failure_reason, 0, 0",
-            4 => "id, workflow_id, state, artifact_id, failure_reason, cancel_requested, 0",
-            5..=SCHEMA_VERSION => {
+            1 => "id, workflow_id, state, artifact_id, NULL, 0, 0, NULL, NULL",
+            2 | 3 => "id, workflow_id, state, artifact_id, failure_reason, 0, 0, NULL, NULL",
+            4 => {
                 "id, workflow_id, state, artifact_id, failure_reason, cancel_requested,
-                 EXISTS(SELECT 1 FROM demo_jobs WHERE run_id = runs.id AND claimed = 0)"
+                 0, NULL, NULL"
+            }
+            5..=super::leases::VERSION => {
+                "id, workflow_id, state, artifact_id, failure_reason, cancel_requested,
+                 EXISTS(SELECT 1 FROM demo_jobs WHERE run_id = runs.id AND claimed = 0), NULL, NULL"
+            }
+            RETRY_VERSION..=SCHEMA_VERSION => {
+                "id, workflow_id, state, artifact_id, failure_reason, cancel_requested,
+                 EXISTS(SELECT 1 FROM demo_jobs WHERE run_id = runs.id AND claimed = 0),
+                 (SELECT retry_of FROM demo_jobs WHERE run_id = runs.id),
+                 (SELECT runs.workflow_digest FROM demo_jobs WHERE run_id = runs.id AND claimed = 1
+                    AND NOT EXISTS(SELECT 1 FROM demo_jobs WHERE retry_of = runs.id))"
             }
             other => return Err(JournalError::UnsupportedSchema(other)),
         };
@@ -81,6 +94,8 @@ struct StoredRow {
     reason: Option<String>,
     cancel_requested: bool,
     queued: bool,
+    retry_of: Option<i64>,
+    retry_digest: Option<Vec<u8>>,
 }
 
 fn read_row(row: &Row<'_>) -> rusqlite::Result<StoredRow> {
@@ -92,6 +107,8 @@ fn read_row(row: &Row<'_>) -> rusqlite::Result<StoredRow> {
         reason: row.get(4)?,
         cancel_requested: row.get(5)?,
         queued: row.get(6)?,
+        retry_of: row.get(7)?,
+        retry_digest: row.get(8)?,
     })
 }
 
@@ -120,10 +137,16 @@ impl RunRecord {
             }
             _ => return Err(JournalError::InvalidRecord),
         };
+        let retryable = matches!(status, RunStatus::Interrupted)
+            && row
+                .retry_digest
+                .is_some_and(|digest| current_demo(&row.workflow_id, &digest).is_some());
         Ok(Self {
             id: row.id,
             workflow_id: row.workflow_id,
             status,
+            retry_of: row.retry_of,
+            retryable,
         })
     }
 }
