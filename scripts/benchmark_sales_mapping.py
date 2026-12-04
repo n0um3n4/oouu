@@ -1,0 +1,81 @@
+"""Measure the pinned synthetic CPU candidate in a fresh Linux process."""
+
+import argparse
+import json
+import os
+from pathlib import Path
+import platform
+import socket
+from time import perf_counter_ns
+
+from scripts.evaluate_sales_mapping import evaluate
+from scripts.smoke_local_model import (
+    COMPLETION_TIMEOUT_SECONDS,
+    CONTEXT_TOKENS,
+    GENERATION_LIMIT,
+    THREADS,
+)
+
+
+def benchmark(archive: Path, model: Path) -> dict:
+    system = platform.uname()
+    if (system.system, system.machine) != ("Linux", "x86_64"):
+        raise ValueError("the CPU candidate benchmark requires Linux x86_64")
+
+    from resource import RUSAGE_CHILDREN, getrusage
+
+    interfaces = sorted(name for _, name in socket.if_nameindex())
+    if interfaces != ["lo"]:
+        raise ValueError("run the benchmark in a network namespace with only loopback")
+    if getrusage(RUSAGE_CHILDREN).ru_maxrss != 0:
+        raise ValueError("run the benchmark in a fresh process without previous children")
+
+    start = perf_counter_ns()
+    evaluation = evaluate(archive, model)
+    elapsed = perf_counter_ns() - start
+    peak_child_kib = getrusage(RUSAGE_CHILDREN).ru_maxrss
+    if peak_child_kib <= 0:
+        raise ValueError("the benchmark did not measure a completed child process")
+
+    return {
+        "schema_version": 1,
+        "scope": "synthetic Linux CPU column-mapping candidate",
+        "qualification": "candidate",
+        "host": {
+            "os": system.system,
+            "architecture": system.machine,
+            "kernel_release": system.release,
+            "logical_cpus_available": len(os.sched_getaffinity(0)),
+        },
+        "conditions": {
+            "network_interfaces": interfaces,
+            "process_per_case": True,
+            "context_tokens": CONTEXT_TOKENS,
+            "generation_limit": GENERATION_LIMIT,
+            "threads": THREADS,
+            "completion_timeout_seconds": COMPLETION_TIMEOUT_SECONDS,
+            "gpu_layers": 0,
+            "temperature": 0,
+        },
+        "measurements": {
+            "elapsed_ms": elapsed // 1_000_000,
+            "max_waited_child_rss_kib": peak_child_kib,
+        },
+        "evaluation": evaluation,
+    }
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("backend_archive", type=Path)
+    parser.add_argument("model_gguf", type=Path)
+    args = parser.parse_args()
+    try:
+        result = benchmark(args.backend_archive, args.model_gguf)
+    except ValueError as error:
+        parser.exit(2, f"{error}\n")
+    print(json.dumps(result, indent=2))
+
+
+if __name__ == "__main__":
+    main()

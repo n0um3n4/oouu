@@ -5,13 +5,15 @@ PYTHON ?= $(if $(wildcard .venv/bin/python),.venv/bin/python,python3)
 .PHONY: help bootstrap test test-spec validate docs-check lint check demo coverage package clean \
         runtime-check rust-check rust-coverage rust-demo worker-check ui-check benchmark docker-check \
         fixture-worker-check fixture-worker-coverage compose-preview-check ui-preview-check \
-        compose-browser-preview demos browser-demos browser-preview-assets rust-branch-coverage
+        compose-browser-preview demos browser-demos browser-preview-assets rust-branch-coverage \
+        model-candidate-benchmark
 
 help: ## Show implemented blueprint commands and future-runtime boundaries.
 	@printf '%s\n' 'Implemented: bootstrap test validate docs-check lint check demo coverage package clean' \
 	  'Preview checks: rust-check rust-coverage rust-branch-coverage rust-demo fixture-worker-check fixture-worker-coverage compose-preview-check ui-preview-check' \
 	  'Launch the isolated sales preview in a browser: compose-browser-preview' \
 	  'Run the bundled everyday workflow examples: demos or browser-demos' \
+	  'Measure the pinned Linux CPU candidate: model-candidate-benchmark' \
 	  'Future implementation gates: runtime-check worker-check ui-check benchmark docker-check' \
 	  'The Rust fixture driver runs the bundled sales demo. Product runtime gates remain separate.'
 
@@ -71,7 +73,7 @@ rust-branch-coverage: ## Enforce line and branch coverage for each Rust crate.
 	cargo +nightly-2026-06-30 llvm-cov --workspace --locked --branch --summary-only --json --output-path "$$oouu_rust_coverage"; \
 	"$(PYTHON)" scripts/check_coverage.py --rust-branches "$$oouu_rust_coverage"
 
-fixture-worker-coverage: ## Enforce line and branch coverage for the Python worker and harness.
+fixture-worker-coverage: ## Enforce line and branch coverage for the Python worker and preview harnesses.
 	@set -e; \
 	oouu_coverage_dir=$$(mktemp -d); \
 	trap 'rm -rf -- "$$oouu_coverage_dir"' 0; \
@@ -115,8 +117,13 @@ ui-check:
 	@printf '%s\n' 'BLOCKED: production UI requires guided setup, task launch, and model selection. Use make ui-preview-check for the run review interface.'
 	@exit 2
 
+model-candidate-benchmark: ## Measure the pinned CPU candidate with off-device networking unavailable.
+	@unshare --user --map-root-user --net "$(PYTHON)" -m scripts.benchmark_sales_mapping \
+	  "$${OOUU_BACKEND_ARCHIVE:?Set OOUU_BACKEND_ARCHIVE to the pinned release archive}" \
+	  "$${OOUU_MODEL_GGUF:?Set OOUU_MODEL_GGUF to the pinned model file}"
+
 benchmark:
-	@printf '%s\n' 'BLOCKED: no local model/runtime benchmark exists. See docs/engineering/PERFORMANCE.md.'
+	@printf '%s\n' 'BLOCKED: full workflow and hardware-tier benchmarks are pending. Use make model-candidate-benchmark for the synthetic CPU candidate.'
 	@exit 2
 
 docker-check:

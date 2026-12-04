@@ -84,6 +84,15 @@ The [offline smoke evidence](quality/linux-offline-smoke.json) repeats the CPU c
 
 Run `python3 -m scripts.evaluate_sales_mapping BACKEND_ARCHIVE MODEL_GGUF` for the [synthetic column-mapping corpus](examples/evals/sales-column-mapping.v1.json). The [recorded evaluation](quality/linux-sales-mapping-eval.json) reports development and held-out outcomes separately. Model output is graded and does not invoke a tool.
 
+Measure the same candidate offline on Linux x86-64 with the pinned files and user namespaces enabled.
+
+```sh
+OOUU_BACKEND_ARCHIVE=/path/to/backend.tar.gz OOUU_MODEL_GGUF=/path/to/model.gguf \
+  make model-candidate-benchmark
+```
+
+The [recorded benchmark](quality/linux-model-candidate-benchmark.json) reports timing, per-process peak memory and quality separately. The model remains an evaluation candidate.
+
 Build the Rust driver with `cargo build --locked -p oouu-core --bin sales_fixture`, then run `python3 -m scripts.assist_sales_mapping BACKEND_ARCHIVE MODEL_GGUF` for the guided local fixture. The candidate sees the synthetic header names. The operator must type the supported amount column before the Rust demo calculates a report and unsent draft.
 
 Run `make fixture-worker-check` as a non-root user on a Linux Docker host. It checks the reviewed preview, exact CSV and XLSX summaries, and rejection of cached formulas. It also checks journal replay and the Rust XLSX result through a read-only worker socket mount. The fixture driver uses `sales_fixture isolated <socket-path> [artifact-directory]` with a worker provisioned by a trusted launcher.

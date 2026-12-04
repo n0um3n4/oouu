@@ -1,6 +1,6 @@
 # Performance and resource engineering
 
-Status: proposed budgets and benchmark plan. No model speed, memory usage, battery life or framework performance has been measured by this blueprint. Last reviewed: 2026-12-03.
+Status: proposed budgets and benchmark plan. The pinned Linux CPU candidate has a reproducible synthetic measurement path. Complete workflow, battery and hardware-tier benchmarks remain pending.
 
 ## 1. Product objective
 
@@ -79,6 +79,8 @@ External HDDs may make cold loading much slower than SSDs. Present measured cold
 Account for downloaded model, temporary download, verification and rollback needs before admitting an update. Garbage collection must preserve artifacts referenced by active runs, approvals and rollback snapshots. Run deletion in bounded batches and test concurrent acquisition/deletion races.
 
 ## 8. Benchmark matrix
+
+Run `make model-candidate-benchmark` on Linux x86-64 with `OOUU_BACKEND_ARCHIVE` and `OOUU_MODEL_GGUF` set to the previously downloaded pinned files. The command starts a fresh evaluator with only a loopback network interface. It records elapsed time for the entire synthetic column-mapping evaluation, the largest peak RSS of any waited-for llama.cpp child in KiB, and quality outcomes for both corpus splits. Each case starts a new backend process. The elapsed time includes asset verification, extraction, model loads and grading. Whole-machine and concurrent workflow memory still need separate measurements. [Linux resource accounting](https://man7.org/linux/man-pages/man2/getrusage.2.html)
 
 Each benchmark result records:
 

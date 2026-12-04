@@ -30,7 +30,7 @@ class CoverageGateTests(unittest.TestCase):
             ]}]}
 
         gate = {"line_percent": 95, "branch_percent": 90}
-        assert rust_coverage(report(90, 91), gate)[0]["branches"]["covered"] == 90
+        self.assertEqual(rust_coverage(report(90, 91), gate)[0]["branches"]["covered"], 90)
         for invalid in (report(89, 100), report(100, 89), report(0, 0, 0), {}):
             with self.subTest(report=invalid), self.assertRaises(AssertionError):
                 rust_coverage(invalid, gate)

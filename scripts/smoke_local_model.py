@@ -19,6 +19,10 @@ CATALOG_PATH = ROOT / "models" / "catalog" / "qwen2.5-0.5b-q4-k-m.json"
 BACKEND = "llama.cpp b12972"
 BACKEND_BYTES = 23_771_043
 BACKEND_SHA256 = "8d3429e98b01976314212e41a2b710ecddccf3323692f3e6bb6e7ce6d628f639"
+CONTEXT_TOKENS = 512
+GENERATION_LIMIT = 24
+THREADS = 2
+COMPLETION_TIMEOUT_SECONDS = 40
 PROMPT = (
     "Return the final word in this sequence: first apple, then banana, "
     "finally cherry. Answer:"
@@ -53,8 +57,8 @@ class LocalCpuBackend:
     def complete(self, prompt: str, *, grammar: str | None = None) -> str:
         command = [
             str(self.executable), "--offline", "-m", str(self.model.resolve()),
-            "-c", "512", "-t", "2", "-ngl", "0", "--temp", "0",
-            "-n", "24", "--no-conversation", "-p", prompt,
+            "-c", str(CONTEXT_TOKENS), "-t", str(THREADS), "-ngl", "0", "--temp", "0",
+            "-n", str(GENERATION_LIMIT), "--no-conversation", "-p", prompt,
         ]
         if grammar is not None:
             command.extend(["--grammar", grammar])
@@ -62,7 +66,7 @@ class LocalCpuBackend:
             command, cwd=self.directory,
             env={"LD_LIBRARY_PATH": str(self.executable.parent), "HOME": str(self.directory),
                  "LANG": "C", "HF_HUB_OFFLINE": "1"},
-            capture_output=True, text=True, timeout=40, check=True,
+            capture_output=True, text=True, timeout=COMPLETION_TIMEOUT_SECONDS, check=True,
         ).stdout
 
 
@@ -100,9 +104,9 @@ def smoke(archive: Path, model: Path) -> dict[str, object]:
         "model_revision": manifest["revision"],
         "model_sha256": manifest["sha256"],
         "qualification": manifest["qualification"],
-        "context_tokens": 512,
-        "generation_limit": 24,
-        "threads": 2,
+        "context_tokens": CONTEXT_TOKENS,
+        "generation_limit": GENERATION_LIMIT,
+        "threads": THREADS,
         "first_answer": answer,
     }
 

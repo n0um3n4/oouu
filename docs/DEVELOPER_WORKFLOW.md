@@ -20,7 +20,7 @@ Contributors need Python 3.12+ and GNU Make for blueprint work. End users of the
 | `make check` | Run syntax checks, tests, and blueprint validation. |
 | `make demo` | Calculate the synthetic fixture's exact MXN total and record that no model/email ran. |
 | `make coverage` | Measure lines and branches for `tools/spec_harness.py`, with separate thresholds. |
-| `make fixture-worker-coverage` | Require 95% line and 90% branch coverage separately for the synthetic worker and its check harness. |
+| `make fixture-worker-coverage` | Require 95% line and 90% branch coverage separately for the synthetic worker, Docker check harness and CPU candidate evaluation harness. |
 | `make package` | Recheck, then write the consolidated guide and source ZIP. |
 | `make clean` | Delete reproducible `dist` output and selected Python caches; preserve examples, reports, user/model directories. |
 | `make rust-check` | Fail explicitly until Rust source and a lockfile exist; then run format, clippy, tests. |
@@ -31,7 +31,8 @@ Contributors need Python 3.12+ and GNU Make for blueprint work. End users of the
 | `make compose-browser-preview` | Launch the loopback browser preview of a verified offline Compose fixture. |
 | `make ui-preview-check` | Compile the browser assets and enforce 90% line and branch coverage for the contract unit suite and Chromium application suite. |
 | `make worker-check`, `make ui-check` | Report missing production worker and consumer UI capabilities. |
-| `make benchmark`, `make docker-check` | Fail explicitly because there is no implemented runtime, measured model lane, or release Compose stack yet. |
+| `make model-candidate-benchmark` | Measure the pinned synthetic Linux CPU candidate in a fresh network namespace. Supply both pinned public asset paths through the environment. |
+| `make benchmark`, `make docker-check` | Report pending full workflow and hardware-tier benchmarks or the release Compose stack. |
 
 `requirements-dev.txt` pins the directly used Python tools. A future product release must additionally produce reviewed transitive dependency locks and integrity information for all build/runtime environments. The blueprint's direct pins are not represented as a completed supply-chain lock.
 
