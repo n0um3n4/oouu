@@ -167,7 +167,7 @@ To review an existing fixture journal, build with `npm --prefix apps/ui run buil
 
 To keep demo history between sessions, supply a private local artifact directory and append `--run-demos` to that service command.
 
-Run `npm --prefix apps/ui exec --offline -- playwright install chromium` once to provision the test browser, then run `make ui-preview-check` for contract and Chromium tests. Guided consumer setup, durable import recovery, and qualified model selection remain release work.
+Run `npm --prefix apps/ui exec --offline -- playwright install chromium` once to provision the test browser, then run `make ui-preview-check` for contract and Chromium tests. Guided consumer setup, general workflow recovery, and qualified model selection remain release work.
 
 ### Import a sales file
 
@@ -182,18 +182,20 @@ python3 -m scripts.sales_xlsx_fixture --cached-formula > "$samples/sales-cached-
 printf '%s\n' "$samples"
 ```
 
-Select `sales-values.xlsx` to verify MXN 0.09 or `sales-cached-formula.xlsx` to see the import rejected. Files use the CSV or value-only XLSX contract above. Each import uses a fresh offline worker. The preview keeps the latest receipt in memory, and the import summary stays on the paired page.
+Select `sales-values.xlsx` to verify MXN 0.09 or `sales-cached-formula.xlsx` to see the import rejected. Files use the CSV or value-only XLSX contract above. Each import uses a fresh offline worker. The default preview keeps the latest receipt in session memory.
 
-To recover an abandoned worker after a launcher crash, start the preview with a persistent private state directory.
+To keep the latest receipt and verified summary across restarts, start the preview with a persistent private state directory.
 
 ```sh
 make browser-import-assets
 python3 -m scripts.launch_preview --demos-only --imports --state-dir "$HOME/oouu-import-preview"
 ```
 
-Restart that command with the same state directory and Docker engine. The launcher verifies and removes the interrupted worker before opening the next paired session. Pair again and select the source file to run a new import.
+Restart that command with the same state directory and Docker engine. The launcher reclaims any abandoned worker before opening the next paired session. Pair again to reopen the saved summary or see that the latest import was interrupted. Select the spreadsheet again to retry an interrupted import. Each new accepted import replaces the previous receipt.
 
-Run `make browser-imports-check` on the same Linux Docker host with the test Chromium installed. It interrupts a real worker, restarts the launcher, then checks both formats and cached-formula rejection through the paired browser.
+The private journal retains the receipt and verified summary. Selected file bytes stay in memory during processing. The state backup command includes the retained receipt and verifies its summary before publishing the copy.
+
+Run `make browser-imports-check` on the same Linux Docker host with the test Chromium installed. It verifies interruption recovery, completed-result replay after restart, both spreadsheet formats, and cached-formula rejection.
 
 ## Delivery boundaries
 
