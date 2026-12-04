@@ -167,7 +167,24 @@ To review an existing fixture journal, build with `npm --prefix apps/ui run buil
 
 To keep demo history between sessions, supply a private local artifact directory and append `--run-demos` to that service command.
 
-Run `npm --prefix apps/ui exec --offline -- playwright install chromium` once to provision the test browser, then run `make ui-preview-check` for contract and Chromium tests. Guided consumer setup, browser file imports, and qualified model selection remain release work.
+Run `npm --prefix apps/ui exec --offline -- playwright install chromium` once to provision the test browser, then run `make ui-preview-check` for contract and Chromium tests. Guided consumer setup, durable import recovery, and qualified model selection remain release work.
+
+### Import a sales file
+
+On a non-root Linux account with a local Docker engine, run `make browser-imports`. Pair the browser, choose `examples/sales-previous.fixture.csv` under **Summarize a sales file**, then select **Summarize file** and **Check import**. The summary shows two rows, MXN 3.50, and the source SHA-256 digest.
+
+Generate an XLSX demo and a cached-formula example in a private temporary folder.
+
+```sh
+samples=$(mktemp -d)
+python3 -m scripts.sales_xlsx_fixture > "$samples/sales-values.xlsx"
+python3 -m scripts.sales_xlsx_fixture --cached-formula > "$samples/sales-cached-formula.xlsx"
+printf '%s\n' "$samples"
+```
+
+Select `sales-values.xlsx` to verify MXN 0.09 or `sales-cached-formula.xlsx` to see the import rejected. Files use the CSV or value-only XLSX contract above. Each import uses a fresh offline worker. The preview keeps the latest receipt in memory, and the import summary stays on the paired page.
+
+Run `make browser-imports-check` on the same Linux Docker host with the test Chromium installed to exercise both formats and the formula rejection through the browser and real worker.
 
 ## Delivery boundaries
 

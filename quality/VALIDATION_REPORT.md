@@ -4,11 +4,12 @@
 
 | Check | Observed result |
 | --- | --- |
-| `make rust-check` | 103 tests passed. Formatting and Clippy checks passed. |
-| `make rust-coverage` | Stable instrumentation measured 3,257 of 3,377 lines (96.45%) across the workspace. |
-| `make rust-branch-coverage` | Core measured 2,726 of 2,830 lines (96.33%) and 381 of 420 branches (90.71%). API measured 531 of 547 lines (97.07%) and 97 of 106 branches (91.51%). |
-| `make fixture-worker-coverage` | 182 Python tests passed. The worker covered 435 of 435 lines and 140 of 140 branches. The Docker harness covered 305 of 306 lines and 77 of 78 branches. The sales launcher covered 65 of 65 lines and 10 of 10 branches. The CPU harness covered 185 of 189 lines and 44 of 48 branches. |
-| `make ui-preview-check` | Contract unit tests measured 100% lines and branches. Chromium measured 96.93% of application lines and 96.20% of application branches. |
+| `make rust-check` | 108 tests passed. Formatting and Clippy checks passed. |
+| `make rust-coverage` | Stable instrumentation measured 3,606 of 3,736 lines (96.52%) across the workspace. |
+| `make rust-branch-coverage` | Core measured 2,729 of 2,833 lines (96.33%) and 381 of 420 branches (90.71%). API measured 877 of 903 lines (97.12%) and 148 of 164 branches (90.24%). |
+| `make fixture-worker-coverage` | 186 Python tests passed. The worker covered 435 of 435 lines and 140 of 140 branches. The Docker harness covered 307 of 308 lines and 79 of 80 branches. The sales launcher covered 77 of 77 lines and 10 of 10 branches. The browser import broker covered 63 of 63 lines and 6 of 6 branches. The CPU harness covered 185 of 189 lines and 44 of 48 branches. |
+| `make ui-preview-check` | Contract unit tests measured 100% lines and branches. Chromium measured 96.70% of application lines and 97.08% of application branches. |
+| `make browser-imports-check` | Chromium paired with the local launcher on Linux x86-64 with Docker 28.5.2+dfsg4. The browser verified two rows and the source digest for each summary, with exact totals of MXN 3.50 for CSV and MXN 0.09 for XLSX. The cached-formula workbook was rejected. The test passed in 35.6 seconds. |
 | `make demos` | Reports from all seven bundled examples contained the expected inputs and source digests. |
 | `make sales-import` | On Linux x86-64, a single-use offline worker and Rust verifier produced exact totals of MXN 3.50 for the selected synthetic CSV and MXN 0.09 for the selected synthetic XLSX. A cached-formula workbook was rejected before returning a summary. |
 | `make preview-preflight` | The local engine reported support for the preview's memory, swap, CPU and process limits. The Compose plugin reported version 5.1.3. |
@@ -17,13 +18,15 @@
 | `make model-candidate-benchmark` | A Linux CPU evaluation ran 20 synthetic cases in an isolated network namespace. It completed in 34.9 seconds and graded 13 of 20 correct, including 5 of 8 held-out cases. [Recorded benchmark](linux-model-candidate-benchmark.json) |
 | `make model-candidate-benchmark` with the 1.5B profile | The reference candidate reproduced 17 of 20 correct and 7 of 8 held-out on the same corpus in two offline runs. The recorded command took 57.2 seconds and measured 1,813,712 KiB peak RSS for the largest child process. [Reference benchmark](linux-model-reference-benchmark.json) |
 | Git review policy | Eight unit and end-to-end tests passed with 100% line and branch coverage. |
-| Source packaging | The archive passed ZIP integrity, allowlist, length and SHA-256 checks for 205 files. |
+| Source packaging | The archive passed ZIP integrity, allowlist, length and SHA-256 checks for 210 files. |
 
 Chromium paired with the loopback service, displayed the exact synthetic MXN total and unsent draft, showed an error when Rust rejected an altered artifact, and requested cancellation of a stalled fixture worker. It also ran all seven examples, retried an accepted request after losing its response, and reopened the original history and source digest in a fresh browser session from a state copy. The pairing and review screens passed automated accessibility checks, including the review screen at a narrow viewport.
 
+The deterministic import test recovered a lost upload response using the original receipt key, handled oversized selection and worker failure, and passed automated accessibility checks at a narrow viewport. The separate Docker check exercised Chromium, the paired Rust service, the private launcher socket, and the worker together. Run history stayed empty, and the journal directory contained the SQLite database and its lock file after shutdown.
+
 The earlier Linux isolation checks verified exact CSV and XLSX results, rejected cached formulas, and replayed a saved sales draft in a fresh core container. [Worker container results](linux-worker-container-smoke.json), [Compose baseline](linux-compose-preview-smoke.json)
 
-Rust branch coverage uses a pinned nightly instrumentation toolchain. Production code builds and runs with the pinned stable toolchain. Worker leases, browser file imports, model qualification, guided setup, supported platforms, signing and update recovery, and the real-user pilot remain release gates. [Release roadmap](../docs/ROADMAP.md)
+Rust branch coverage uses a pinned nightly instrumentation toolchain. Production code builds and runs with the pinned stable toolchain. Worker leases, durable import recovery, model qualification, guided setup on supported platforms, signing and update recovery, and the real-user pilot remain release gates. [Release roadmap](../docs/ROADMAP.md)
 
 ## Initial blueprint baseline
 

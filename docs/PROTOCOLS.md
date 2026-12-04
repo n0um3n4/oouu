@@ -43,6 +43,10 @@ For the synthetic sales worker preview, the launcher creates a fresh mode 0700 d
 
 For a browser import, Rust sends `sales.csv.v1\n` or `sales.xlsx.v1\n` followed by up to 1 MiB of selected bytes over a separate private launcher socket, then half-closes the connection. The launcher replies with `ok\n` and a verified JSON summary, `rejected\n`, or `unavailable\n`, then closes the connection. The last outcome disables new imports for the session. The upload protocol carries no filename, host path, command or network destination.
 
+The paired loopback API advertises import support as `enabled` at `GET /api/sales-import`. Use `POST /api/sales-import/csv` or `POST /api/sales-import/xlsx` with an `application/octet-stream` body of 1 to 1,048,576 bytes, its exact `Content-Length`, and a 32-character lowercase hexadecimal `Idempotency-Key`. An accepted request returns HTTP 202 with the key as `id`. Retrieve the outcome with `GET /api/sales-import/<id>`. Its `status` is `running`, `rejected`, `unavailable`, or `complete` with a verified `summary`.
+
+The API keeps the latest receipt in memory and binds its key to the upload format and source digest. After a successful or rejected job, an identical retry returns the existing receipt ID. A different snapshot under an existing key or a submission while the worker is busy returns HTTP 409. An unknown or replaced receipt returns HTTP 404.
+
 The version 1 `sales.summarize_xlsx` fixture operation accepts a workbook snapshot up to 1 MiB after the header. The response records the snapshot SHA-256, the `Sales` worksheet, source row numbers, and the exact MXN total under `synthetic-sales-xlsx-v1`. Formula cells with cached values fail the operation.
 
 ## 5. Capability records
