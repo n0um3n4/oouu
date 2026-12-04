@@ -31,6 +31,16 @@ function start(t, file, args) {
   return { child, exited };
 }
 
+async function previewServer(t, directory, options = []) {
+  const { child } = start(t, api, ["0", directory, dist, ...options]);
+  const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+  const origin = (await lines.next()).value;
+  assert.match(origin, /^http:\/\/127\.0\.0\.1:[0-9]+$/);
+  const code = (await lines.next()).value?.slice("Pairing code ".length);
+  assert.equal(code?.length, 43);
+  return { origin, code };
+}
+
 async function stallRun(t, directory) {
   const ipc = join(directory, "ipc");
   mkdirSync(ipc, { mode: 0o700 });
@@ -65,12 +75,7 @@ test("Chromium pairs, reviews, cancels and safely recovers from errors", { timeo
   const directory = mkdtempSync(join(tmpdir(), "oouu-ui-"));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   execFileSync(fixture, [python, directory], { cwd: root, stdio: "ignore", timeout: 10_000 });
-  const { child } = start(t, api, ["0", directory, dist]);
-  const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
-  const origin = (await lines.next()).value;
-  assert.match(origin, /^http:\/\/127\.0\.0\.1:[0-9]+$/);
-  const code = (await lines.next()).value?.slice("Pairing code ".length);
-  assert.equal(code?.length, 43);
+  const { origin, code } = await previewServer(t, directory);
 
   const browser = await chromium.launch();
   t.after(() => browser.close());
@@ -148,6 +153,38 @@ test("Chromium pairs, reviews, cancels and safely recovers from errors", { timeo
   await message("Session ended. Restart OOUU for a new pairing code.");
   await collectCoverage();
   assert.deepEqual(foreign, []);
+
+  const demoDirectory = mkdtempSync(join(tmpdir(), "oouu-demos-ui-"));
+  t.after(() => rmSync(demoDirectory, { recursive: true, force: true }));
+  const demo = await previewServer(t, demoDirectory, ["--run-demos"]);
+  const demoPage = await context.newPage();
+  demoPage.setDefaultTimeout(5000);
+  await demoPage.coverage.startJSCoverage();
+  await demoPage.goto(demo.origin);
+  const demoCode = demoPage.getByLabel("Pairing code");
+  await demoCode.fill(demo.code);
+  await demoCode.press("Enter");
+  await demoPage.getByLabel("Bundled example").selectOption("repair-quotes");
+  const startButton = demoPage.getByRole("button", { name: "Run example" });
+  const startRoute = `${demo.origin}/api/demos/repair-quotes/run`;
+  await demoPage.route(startRoute, async (route) => {
+    const accepted = await route.fetch();
+    assert.equal(accepted.status(), 202);
+    await route.abort();
+  });
+  await startButton.click();
+  await demoPage.getByText("The request could not be confirmed. Run the same example to retry.").waitFor();
+  await demoPage.unroute(startRoute);
+  await startButton.click();
+  await demoPage.getByText("Run 1 accepted. Refresh runs to see its status.").waitFor();
+  await demoPage.getByRole("button", { name: "Refresh runs" }).click();
+  await demoPage.getByRole("button", { name: "View preview for run 1" }).click();
+  await demoPage.getByRole("heading", { name: "Compare repair quotes" }).waitFor();
+  await demoPage.getByText("Unspecified", { exact: true }).waitFor();
+  await demoPage.getByText("Source files and SHA-256 digests", { exact: true }).click();
+  await demoPage.getByText(/^repair-quotes\.txt · [a-f0-9]{64}$/).waitFor();
+  assert.equal(await demoPage.locator("#runs > li").count(), 1);
+  await collectApplicationCoverage(demoPage, demo.origin, report);
 
   // The pure protocol parser has its own unit coverage gate.
   const { lines: lineSummary, branches } = report.getCoverageSummary().data;

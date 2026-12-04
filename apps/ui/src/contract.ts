@@ -15,6 +15,18 @@ export interface Run {
   readonly id: string;
   readonly workflowId: string;
   readonly status: RunStatus;
+  readonly report: "demo" | "sales";
+}
+
+export interface DemoTemplate {
+  readonly id: string;
+  readonly title: string;
+}
+
+export interface DemoReport {
+  readonly title: string;
+  readonly sources: readonly { name: string; digest: string }[];
+  readonly result: Readonly<Record<string, unknown>>;
 }
 
 export interface Preview {
@@ -66,13 +78,54 @@ export function parseRuns(value: unknown): Run[] {
     throw new InvalidReply();
   }
   return runs.map((item: unknown): Run => {
-    const { id, status, workflow_id } = object(item);
-    if (typeof id !== "string" || !/^[1-9][0-9]{0,18}$/.test(id)
-        || BigInt(id) > 9_223_372_036_854_775_807n || !isRunStatus(status)) {
+    const { id, status, workflow_id, report = "sales" } = object(item);
+    if (!isRunStatus(status) || (report !== "demo" && report !== "sales")) {
       throw new InvalidReply();
     }
-    return { id, workflowId: text(workflow_id), status };
+    return { id: runId(id), workflowId: text(workflow_id), status, report };
   });
+}
+
+function runId(value: unknown): string {
+  if (typeof value !== "string" || !/^[1-9][0-9]{0,18}$/.test(value)
+      || BigInt(value) > 9_223_372_036_854_775_807n) {
+    throw new InvalidReply();
+  }
+  return value;
+}
+
+export function parseStart(value: unknown): string {
+  return runId(object(value).id);
+}
+
+export function parseDemoCatalogue(value: unknown): DemoTemplate[] {
+  const { demos } = object(value);
+  if (!Array.isArray(demos)) {
+    throw new InvalidReply();
+  }
+  return demos.map((item: unknown) => {
+    const { id, title } = object(item);
+    if (typeof id !== "string" || !/^[a-z][a-z0-9-]{0,63}$/.test(id)) {
+      throw new InvalidReply();
+    }
+    return { id, title: text(title) };
+  });
+}
+
+export function parseDemoReport(value: unknown, template: string): DemoReport {
+  const report = object(value);
+  if (report.schema_version !== 1 || report.template !== template || !Array.isArray(report.sources)) {
+    throw new InvalidReply();
+  }
+  const sources = report.sources.map((item: unknown) => {
+    const { name, sha256 } = object(item);
+    const digest = text(sha256);
+    if (!/^[a-f0-9]{64}$/.test(digest)) {
+      throw new InvalidReply();
+    }
+    return { name: text(name), digest };
+  });
+  return { title: text(report.title), sources, result: object(report.result) };
 }
 
 export function parsePreview(value: unknown): Preview {

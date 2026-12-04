@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { parsePreview, parseRuns, parseSession, statusLabels } from "../dist/contract.js";
+import {
+  parseDemoCatalogue, parseDemoReport, parsePreview, parseRuns, parseSession, parseStart, statusLabels,
+} from "../dist/contract.js";
 
 const fixture = JSON.parse(readFileSync(new URL("../../../quality/demo-result.json", import.meta.url), "utf8"));
 
@@ -17,11 +19,12 @@ test("keeps large run identifiers as decimal strings", () => {
   const id = "9223372036854775807";
   for (const status of Object.keys(statusLabels)) {
     assert.deepEqual(parseRuns({ runs: [{ id, status, workflow_id: "public-fixture" }] }),
-      [{ id, status, workflowId: "public-fixture" }]);
+      [{ id, status, workflowId: "public-fixture", report: "sales" }]);
   }
   assert.deepEqual(parseRuns({ runs: [] }), []);
   assert.throws(() => parseRuns({ runs: null }), /invalid response/);
   assert.throws(() => parseRuns({ runs: Array(51).fill(null) }), /invalid response/);
+  assert.throws(() => parseRuns({ runs: [{ id, status: "running", workflow_id: "sample", report: "unknown" }] }), /invalid response/);
   for (const [invalidId, status, workflow] of [
     [42, "running", "sample"],
     ["01", "running", "sample"],
@@ -32,6 +35,28 @@ test("keeps large run identifiers as decimal strings", () => {
   ]) {
     assert.throws(() => parseRuns({ runs: [{ id: invalidId, status, workflow_id: workflow }] }),
       /invalid response/);
+  }
+});
+
+test("checks demo templates, request IDs, and replay provenance", () => {
+  const template = { id: "repair-quotes", title: "Compare repair quotes" };
+  assert.deepEqual(parseDemoCatalogue({ demos: [template] }), [template]);
+  for (const demos of [true, [{ ...template, id: "../state" }], [{ ...template, id: 2 }]]) {
+    assert.throws(() => parseDemoCatalogue({ demos }), /invalid response/);
+  }
+  assert.equal(parseStart({ id: "1" }), "1");
+  assert.throws(() => parseStart({ id: 1 }), /invalid response/);
+  const digest = "a".repeat(64);
+  const report = {
+    schema_version: 1, template: template.id, title: template.title,
+    sources: [{ name: "repair-quotes.txt", sha256: digest }], result: { quotes: [] },
+  };
+  assert.deepEqual(parseDemoReport(report, template.id).sources, [{ name: "repair-quotes.txt", digest }]);
+  for (const change of [
+    { schema_version: 2 }, { template: "family-week" }, { sources: {} },
+    { sources: [{ name: "sample", sha256: "?" }] }, { result: ["quotes"] },
+  ]) {
+    assert.throws(() => parseDemoReport({ ...report, ...change }, template.id), /invalid response/);
   }
 });
 

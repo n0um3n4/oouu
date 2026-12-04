@@ -1,4 +1,6 @@
-import { parsePreview, parseRuns, parseSession, statusLabels } from "./contract.js";
+import {
+  parseDemoCatalogue, parseDemoReport, parsePreview, parseRuns, parseSession, parseStart, statusLabels,
+} from "./contract.js";
 import type { Run } from "./contract.js";
 
 const SESSION_KEY = "oouu.preview.session";
@@ -27,6 +29,10 @@ const workspace = element("workspace", HTMLElement);
 const notice = element("notice", HTMLElement);
 const list = element("runs", HTMLUListElement);
 const preview = element("preview", HTMLElement);
+const demoReport = element("demo-report", HTMLElement);
+const demoControls = element("demo-controls", HTMLElement);
+const demoChoice = element("demo-choice", HTMLSelectElement);
+const requests = new Map<string, string>();
 const hint = element("preview-hint", HTMLElement);
 
 let session: Session = readSession();
@@ -62,10 +68,15 @@ function changeSession(next: Session) {
   }
 }
 
-async function request(path: string, token: string, method: "GET" | "POST" = "GET"): Promise<Response> {
+async function request(
+  path: string,
+  token: string,
+  method: "GET" | "POST" = "GET",
+  headers: Readonly<Record<string, string>> = {},
+): Promise<Response> {
   const response = await fetch(path, {
     method,
-    headers: { Authorization: `Bearer ${token}` },
+    headers: { ...headers, Authorization: `Bearer ${token}` },
     mode: "same-origin",
     referrerPolicy: "same-origin",
     credentials: "omit",
@@ -110,11 +121,17 @@ async function perform(action: () => Promise<void>, failure: string) {
 
 function clearPreview() {
   preview.hidden = true;
+  demoReport.hidden = true;
   hint.hidden = false;
 }
 
-async function showPreview(id: string, token: string) {
+async function showPreview(run: Run, token: string) {
   clearPreview();
+  if (run.report === "demo") {
+    await showDemo(run, token);
+    return;
+  }
+  const { id } = run;
   const response = await request(`/api/runs/${id}/preview`, token);
   const saved = parsePreview(await response.json());
   for (const [field, value] of [
@@ -133,6 +150,47 @@ async function showPreview(id: string, token: string) {
   notice.textContent = `Showing saved preview for run ${id}.`;
 }
 
+async function showDemo(run: Run, token: string) {
+  const response = await request(`/api/runs/${run.id}/result`, token);
+  const saved = parseDemoReport(await response.json(), run.workflowId);
+  element("demo-title", HTMLElement).textContent = saved.title;
+  element("demo-result", HTMLElement).replaceChildren(renderValue(saved.result));
+  element("demo-sources", HTMLUListElement).replaceChildren(...saved.sources.map((source) => {
+    const item = document.createElement("li");
+    item.textContent = `${source.name} · ${source.digest}`;
+    return item;
+  }));
+  demoReport.hidden = false;
+  hint.hidden = true;
+  notice.textContent = `Showing saved preview for run ${run.id}.`;
+}
+
+function renderValue(value: unknown): HTMLElement {
+  if (Array.isArray(value)) {
+    const list = document.createElement("ul");
+    for (const entry of value) {
+      const item = document.createElement("li");
+      item.append(renderValue(entry));
+      list.append(item);
+    }
+    return list;
+  }
+  if (typeof value === "object" && value !== null) {
+    const fields = document.createElement("dl");
+    for (const [name, entry] of Object.entries(value)) {
+      const label = document.createElement("dt");
+      label.textContent = name.replaceAll("_", " ");
+      const detail = document.createElement("dd");
+      detail.append(renderValue(entry));
+      fields.append(label, detail);
+    }
+    return fields;
+  }
+  const text = document.createElement("span");
+  text.textContent = value === null ? "Unspecified" : String(value);
+  return text;
+}
+
 function runItem(run: Run, token: string): HTMLLIElement {
   const item = document.createElement("li");
   const name = document.createElement("strong");
@@ -143,14 +201,14 @@ function runItem(run: Run, token: string): HTMLLIElement {
   status.className = `status ${run.status}`;
   status.textContent = statusLabels[run.status];
   item.append(name, status, detail);
-  if (run.status === "succeeded" || run.status === "running") {
+  if (run.status === "succeeded" || run.status === "running" || run.status === "queued") {
     const action = document.createElement("button");
     action.type = "button";
     action.textContent = run.status === "succeeded" ? "View preview" : "Cancel";
     action.setAttribute("aria-label", `${action.textContent} for run ${run.id}`);
     action.addEventListener("click", () => {
       if (run.status === "succeeded") {
-        void perform(() => showPreview(run.id, token), "Could not verify this saved preview.");
+        void perform(() => showPreview(run, token), "Could not verify this saved preview.");
       } else {
         void perform(async () => {
           await request(`/api/runs/${run.id}/cancel`, token, "POST");
@@ -175,6 +233,30 @@ async function refresh(token: string) {
   }
 }
 
+async function loadWorkspace(token: string) {
+  await refresh(token);
+  const response = await request("/api/demos", token);
+  const catalogue = parseDemoCatalogue(await response.json());
+  demoChoice.replaceChildren(...catalogue.map(({ id, title }) => new Option(title, id)));
+  demoControls.hidden = catalogue.length === 0;
+}
+
+element("start-demo", HTMLButtonElement).addEventListener("click", () => {
+  if (session.kind === "paired") {
+    const { token } = session;
+    const id = demoChoice.value;
+    void perform(async () => {
+      const key = requests.get(id) ?? crypto.randomUUID().replaceAll("-", "");
+      requests.set(id, key);
+      const response = await request(`/api/demos/${id}/run`, token, "POST", { "Idempotency-Key": key });
+      const run = parseStart(await response.json());
+      await refresh(token);
+      requests.delete(id);
+      notice.textContent = `Run ${run} accepted. Refresh runs to see its status.`;
+    }, "The request could not be confirmed. Run the same example to retry.");
+  }
+});
+
 pairing.addEventListener("submit", (event) => {
   event.preventDefault();
   const candidate = code.value;
@@ -183,7 +265,7 @@ pairing.addEventListener("submit", (event) => {
     const response = await request("/api/session", candidate, "POST");
     const token = parseSession(await response.json());
     changeSession({ kind: "paired", token });
-    await refresh(token);
+    await loadWorkspace(token);
   }, "Check that OOUU is running, then try again.");
 });
 
@@ -197,5 +279,5 @@ element("refresh", HTMLButtonElement).addEventListener("click", () => {
 displaySession();
 if (session.kind === "paired") {
   const { token } = session;
-  void perform(() => refresh(token), "Could not load run history.");
+  void perform(() => loadWorkspace(token), "Could not load run history.");
 }

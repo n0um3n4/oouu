@@ -217,7 +217,12 @@ fn run_json(run: RunRecord) -> Value {
         RunStatus::Interrupted => "interrupted",
         RunStatus::DemoRevisionChanged => "demo_revision_changed",
     };
-    json!({ "id": run.id.to_string(), "workflow_id": run.workflow_id, "status": status })
+    let report = if Demo::find(&run.workflow_id).is_some() {
+        "demo"
+    } else {
+        "sales"
+    };
+    json!({ "id": run.id.to_string(), "workflow_id": run.workflow_id, "status": status, "report": report })
 }
 
 #[cfg(test)]

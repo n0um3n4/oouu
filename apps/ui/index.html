@@ -3,14 +3,14 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>OOUU · Sales previews</title>
+    <title>OOUU · Workflow previews</title>
     <link rel="stylesheet" href="/styles.css">
     <script type="module" src="/app.js"></script>
   </head>
   <body>
     <header class="masthead"><div class="container">OOUU</div></header>
     <main class="container">
-      <h1>Sales previews</h1>
+      <h1>Workflow previews</h1>
       <form id="pairing">
         <fieldset id="pair-controls">
           <legend>Pair this browser</legend>
@@ -28,13 +28,26 @@
         <section aria-labelledby="history-title" class="history">
           <h2 id="history-title" tabindex="-1">Run history</h2>
           <fieldset id="run-controls" aria-labelledby="history-title">
+            <div id="demo-controls" class="demo-controls" hidden>
+              <label for="demo-choice">Bundled example</label>
+              <select id="demo-choice"></select>
+              <button id="start-demo" type="button">Run example</button>
+            </div>
             <button id="refresh" type="button">Refresh runs</button>
             <ul id="runs" class="runs"></ul>
           </fieldset>
         </section>
         <section class="review" aria-labelledby="preview-title">
           <h2 id="preview-title">Saved preview</h2>
-          <p id="preview-hint">Choose a completed run to see its exact total and email draft.</p>
+          <p id="preview-hint">Choose a completed run to review its results.</p>
+          <div id="demo-report" hidden>
+            <h3 id="demo-title"></h3>
+            <div id="demo-result"></div>
+            <details>
+              <summary>Source files and SHA-256 digests</summary>
+              <ul id="demo-sources" class="digest"></ul>
+            </details>
+          </div>
           <div id="preview" hidden>
             <p id="total" class="total"></p>
             <dl>
