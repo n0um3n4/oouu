@@ -34,15 +34,15 @@ impl Preview {
 
     fn start(directory: Option<&Path>, ui: Option<&Path>, demos: bool) -> Self {
         let mut command = Command::new(env!("CARGO_BIN_EXE_oouu-api"));
-        command
-            .arg("0")
-            .args(directory)
-            .args(ui)
-            .stdout(Stdio::piped());
+        command.arg("0").args(directory).args(ui);
         if demos {
             command.arg("--run-demos");
         }
-        let mut child = command.spawn().unwrap();
+        Self::spawn(command)
+    }
+
+    fn spawn(mut command: Command) -> Self {
+        let mut child = command.stdout(Stdio::piped()).spawn().unwrap();
         let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
         let origin = lines.next().unwrap().unwrap();
         let address: SocketAddr = origin.strip_prefix("http://").unwrap().parse().unwrap();
@@ -58,6 +58,10 @@ impl Preview {
     }
 
     fn request(&self, method: &str, path: &str, headers: &str) -> String {
+        self.request_body(method, path, headers, b"")
+    }
+
+    fn request_body(&self, method: &str, path: &str, headers: &str, data: &[u8]) -> String {
         let mut stream = TcpStream::connect_timeout(&self.address, Duration::from_secs(2)).unwrap();
         stream
             .set_read_timeout(Some(Duration::from_secs(3)))
@@ -68,6 +72,7 @@ impl Preview {
             self.address
         )
         .unwrap();
+        stream.write_all(data).unwrap();
         let mut response = String::new();
         stream.read_to_string(&mut response).unwrap();
         response
