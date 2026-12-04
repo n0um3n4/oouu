@@ -1,6 +1,8 @@
 """Build and qualify the Linux sales fixture worker in a disposable container."""
 
 import argparse
+from collections.abc import Iterator
+from contextlib import contextmanager
 from hashlib import sha256
 import json
 import os
@@ -90,65 +92,91 @@ def build_image(
         return iid.read_text(encoding="utf-8").strip()
 
 
+@contextmanager
+def prepared_container(name: str, options: list[str]) -> Iterator[None]:
+    prepared = False
+    try:
+        subprocess.run(
+            ["docker", "create", "--pull", "never", "--name", name, *RUN_LIMITS, *options],
+            capture_output=True, timeout=120, check=True,
+        )
+        prepared = True
+        yield
+    finally:
+        subprocess.run(["docker", "rm", "--force", name], capture_output=True,
+                       timeout=15, check=prepared)
+
+
 def run_worker(image: str, input_bytes: bytes, *, probe: bool = False) -> subprocess.CompletedProcess:
     name = f"oouu-worker-check-{uuid4().hex}"
-    command = ["docker", "run", "--rm", "--interactive", "--pull", "never",
-               "--name", name, *RUN_LIMITS]
+    options = ["--interactive"]
     if probe:
-        command.extend(["--entrypoint", "python3", image, "-I", "-B", "-c", PROBE])
+        options.extend(["--entrypoint", "python3", image, "-I", "-B", "-c", PROBE])
     else:
-        command.append(image)
-    try:
-        return subprocess.run(command, input=input_bytes, capture_output=True, timeout=30, check=False)
-    except subprocess.TimeoutExpired:
-        subprocess.run(["docker", "stop", "--timeout", "0", name],
-                       capture_output=True, timeout=10, check=False)
-        raise
+        options.append(image)
+    with prepared_container(name, options):
+        return subprocess.run(
+            ["docker", "start", "--attach", "--interactive", name],
+            input=input_bytes, capture_output=True, timeout=30, check=False,
+        )
 
 
-def run_socket_workflow(image: str, driver: Path, reviewed: bytes) -> None:
+@contextmanager
+def isolated_worker_slot(image: str, slot: Path) -> Iterator[Path]:
     uid, gid = os.geteuid(), os.getegid()
     if uid == 0:
         raise SystemExit("run the isolated workflow check as a non-root Docker user")
     name = f"oouu-slot-check-{uuid4().hex}"
+    slot = slot.resolve()
+    endpoint = slot / "job.sock"
+    options = [
+        "--user", f"{uid}:{gid}", "--mount", f"type=bind,src={slot},dst=/ipc,readonly",
+        image, "--socket", "/ipc/job.sock",
+    ]
+    with prepared_container(name, options):
+        mounts = json.loads(subprocess.check_output(
+            ["docker", "inspect", "--format", "{{json .Mounts}}", name], timeout=5,
+        ))
+        observed = [(entry["Type"], entry["Source"], entry["Destination"], entry["RW"])
+                    for entry in mounts]
+        if observed != [("bind", str(slot.resolve()), "/ipc", False)]:
+            raise AssertionError("worker slot must be the only mount and read-only")
+        subprocess.run(["docker", "start", name], capture_output=True, timeout=30, check=True)
+        yield endpoint
+        status = subprocess.check_output(["docker", "wait", name], timeout=5)
+        if status.strip() != b"0" or endpoint.exists():
+            raise AssertionError("isolated worker did not finish cleanly")
+
+
+def run_socket_workflow(image: str, driver: Path, reviewed: bytes) -> None:
     with TemporaryDirectory(prefix="oouu-slot-") as directory:
         slot = Path(directory) / "ipc"
         slot.mkdir(mode=0o700)
         artifacts = Path(directory) / "artifacts"
         artifacts.mkdir(mode=0o700)
-        endpoint = slot / "job.sock"
-        command = [
-            "docker", "run", "--detach", "--pull", "never", "--name", name, *RUN_LIMITS,
-            "--user", f"{uid}:{gid}", "--mount", f"type=bind,src={slot},dst=/ipc,readonly",
-            image, "--socket", "/ipc/job.sock",
-        ]
-        started = False
-        try:
-            subprocess.run(command, capture_output=True, timeout=20, check=True)
-            started = True
-            mounts = json.loads(subprocess.check_output(
-                ["docker", "inspect", "--format", "{{json .Mounts}}", name], timeout=5,
-            ))
-            observed = [(entry["Type"], entry["Source"], entry["Destination"], entry["RW"])
-                        for entry in mounts]
-            if observed != [("bind", str(slot.resolve()), "/ipc", False)]:
-                raise AssertionError("worker slot must be the only mount and read-only")
+        with isolated_worker_slot(image, slot) as endpoint:
             preview = subprocess.check_output([driver, "isolated", endpoint, artifacts], timeout=20)
-            status = subprocess.check_output(["docker", "wait", name], timeout=5)
-            if preview != reviewed or status.strip() != b"0" or endpoint.exists():
+            if preview != reviewed:
                 raise AssertionError("isolated workflow did not finish with a verified preview")
-            rows = json.loads(subprocess.check_output([driver, "history", artifacts], timeout=5))
-            if (len(rows) != 1 or rows[0]["status"] != "succeeded"
-                    or rows[0]["artifact_id"] != sha256(reviewed).hexdigest()):
-                raise AssertionError("isolated workflow did not journal the verified preview")
-            replay = subprocess.check_output(
-                [driver, "replay-run", artifacts, str(rows[0]["id"])], timeout=5,
+        rows = json.loads(subprocess.check_output([driver, "history", artifacts], timeout=5))
+        if (len(rows) != 1 or rows[0]["status"] != "succeeded"
+                or rows[0]["artifact_id"] != sha256(reviewed).hexdigest()):
+            raise AssertionError("isolated workflow did not journal the verified preview")
+        replay = subprocess.check_output(
+            [driver, "replay-run", artifacts, str(rows[0]["id"])], timeout=5,
+        )
+        if replay != reviewed:
+            raise AssertionError("isolated workflow preview could not be replayed")
+
+
+def run_xlsx_socket(image: str, driver: Path, workbook: bytes, expected: dict) -> None:
+    with TemporaryDirectory(prefix="oouu-xlsx-slot-") as directory:
+        with isolated_worker_slot(image, Path(directory)) as endpoint:
+            output = subprocess.check_output(
+                [driver, "summarize-xlsx", "isolated", endpoint], input=workbook, timeout=20,
             )
-            if replay != reviewed:
-                raise AssertionError("isolated workflow preview could not be replayed")
-        finally:
-            subprocess.run(["docker", "rm", "--force", name], capture_output=True,
-                           timeout=10, check=started)
+            if json.loads(output) != expected:
+                raise AssertionError("isolated Rust XLSX summary did not match the expected evidence")
 
 
 def check_summary(result: subprocess.CompletedProcess, response: bytes, expected: dict) -> None:
@@ -175,10 +203,11 @@ def qualify(driver: Path, root: Path = ROOT) -> dict[str, str]:
 
     parts = fixture_parts()
     workbook = archive_parts(parts.items())
-    check_summary(run_worker(image, XLSX_REQUEST + workbook), XLSX_RESPONSE, {
+    xlsx_expected = {
         "source_sha256": sha256(workbook).hexdigest(), "worksheet": "Sales", "source_rows": [2, 3],
         "xlsx_contract": "synthetic-sales-xlsx-v1", "rows": 2, "currency": "MXN", "total": "0.09",
-    })
+    }
+    check_summary(run_worker(image, XLSX_REQUEST + workbook), XLSX_RESPONSE, xlsx_expected)
     parts[WORKSHEET] = parts[WORKSHEET].replace(b"<v>0.10</v>", b"<f>1/10</f><v>0.10</v>")
     formula = run_worker(image, XLSX_REQUEST + archive_parts(parts.items()))
     if formula.returncode != 1 or formula.stdout or b"formula cells are unsupported" not in formula.stderr:
@@ -193,10 +222,12 @@ def qualify(driver: Path, root: Path = ROOT) -> dict[str, str]:
     if probe.stdout != b"fixture worker isolation verified\n":
         raise AssertionError("container isolation probe did not complete")
     run_socket_workflow(image, driver, reviewed)
+    run_xlsx_socket(image, driver, workbook, xlsx_expected)
     return {"status": "passed", "worker": "synthetic sales fixture",
             "preview": "matched reviewed frame", "summary": "matched independent exact total",
             "xlsx_summary": "matched exact total and worksheet rows",
             "xlsx_formula": "rejected cached formula value",
+            "rust_xlsx_summary": "matched the XLSX evidence through the read-only socket mount",
             "unframed_input": "rejected",
             "isolation": "non-root, loopback only, read-only root, zero capabilities",
             "rust_workflow": "published and replayed through a read-only socket mount"}

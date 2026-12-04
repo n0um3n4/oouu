@@ -54,7 +54,7 @@ On Windows, these contributor commands can run in WSL2. End users are not expect
 
 ## Rust workflow compiler
 
-Run `make rust-check` for formatting, Clippy, and tests on the pinned toolchain. The `oouu-core` crate compiles typed in-memory plans and returns their dependency order. The fixture loader accepts version 1 JSON, caps input at 64 KiB, and preserves node metadata alongside the compiled plan. Run `make rust-demo` to execute the bundled offline sales fixture with the trusted Python tools and print its verified report and unsent draft. The driver accepts only the bundled workflow and fixture. Durable execution and runtime authorization remain future work.
+Run `make rust-check` for formatting, Clippy, and tests on the pinned toolchain. The `oouu-core` crate compiles typed in-memory plans and returns their dependency order. The fixture loader accepts version 1 JSON, caps input at 64 KiB, and preserves node metadata alongside the compiled plan. Run `make rust-demo` to execute the bundled offline sales fixture with the trusted Python tools and print its verified report and unsent draft. The fixture driver journals recorded runs and tool attempts. Production scheduling and runtime authorization remain future work.
 
 To save the preview and journal the run, pass an existing local artifact directory as the second argument. The directory contains the SQLite journal of runs and tool attempts plus the completed preview blobs.
 
@@ -86,7 +86,7 @@ Run `python3 -m scripts.evaluate_sales_mapping BACKEND_ARCHIVE MODEL_GGUF` for t
 
 Build the Rust driver with `cargo build --locked -p oouu-core --bin sales_fixture`, then run `python3 -m scripts.assist_sales_mapping BACKEND_ARCHIVE MODEL_GGUF` for the guided local fixture. The candidate sees the synthetic header names. The operator must type the supported amount column before the Rust demo calculates a report and unsent draft.
 
-Run `make fixture-worker-check` as a non-root user on a Linux Docker host. The check builds the pinned worker, verifies the reviewed preview and an exact MXN CSV summary, and runs the Rust workflow with an isolated worker. It checks that the worker sees only the read-only socket directory and that Rust can replay the journaled preview. The fixture driver uses `sales_fixture isolated <socket-path> [artifact-directory]` with a worker provisioned by a trusted launcher.
+Run `make fixture-worker-check` as a non-root user on a Linux Docker host. It checks the reviewed preview, exact CSV and XLSX summaries, and rejection of cached formulas. It also checks journal replay and the Rust XLSX result through a read-only worker socket mount. The fixture driver uses `sales_fixture isolated <socket-path> [artifact-directory]` with a worker provisioned by a trusted launcher.
 
 Use `sales_fixture summarize-xlsx <python-path>` with the selected workbook on standard input, or pass `isolated <socket-path>` for a pre-provisioned worker. The preview accepts one visible `Sales` sheet with the fixed `order_id,currency,amount` columns. Rust checks the workbook digest, worksheet and row coordinates, and exact MXN result format before printing the summary.
 

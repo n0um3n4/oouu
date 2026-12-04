@@ -1,5 +1,6 @@
 """Cover Compose preview prerequisites, isolation evidence and cleanup."""
 
+from contextlib import nullcontext
 import json
 import os
 from pathlib import Path
@@ -43,20 +44,37 @@ class PreviewComposeTests(unittest.TestCase):
                     output.side_effect = results
                     check.verify_service("worker", "1000:1001", mounts)
 
+    def test_fresh_replay_receives_only_the_artifact_directory(self) -> None:
+        artifacts = Path("/synthetic/artifacts")
+        with patch.object(check, "prepared_container", return_value=nullcontext()) as create, \
+             patch.object(check.subprocess, "check_output", return_value=b"reviewed") as start:
+            self.assertEqual(check.replay_preview("sha256:core", artifacts, "1000:1001"), b"reviewed")
+            name, options = create.call_args.args
+            self.assertEqual(options, [
+                "--user", "1000:1001", "--mount", "type=bind,src=/synthetic/artifacts,dst=/artifacts",
+                "sha256:core", "replay-run", "/artifacts", "1",
+            ])
+            start.assert_called_once_with(["docker", "start", "--attach", name], timeout=30)
+
     def test_tears_down_only_its_project_after_success_or_failure(self) -> None:
         reviewed = (check.ROOT / "quality/demo-result.json").read_bytes()
         with patch.object(check, "require_local_docker", return_value="1000:1001"), \
              patch.object(check, "build_core", return_value="sha256:core"), \
              patch.object(check, "build_image", return_value="sha256:worker"), \
              patch.object(check, "verify_service") as verify, \
+             patch.object(check, "replay_preview", return_value=reviewed) as replay, \
              patch.object(check.subprocess, "run") as run, \
              patch.object(check.subprocess, "check_output") as output:
-            output.side_effect = ["core-id\n", "worker-id\n", reviewed]
+            output.side_effect = ["core-id\n", "worker-id\n"]
             self.assertEqual(check.qualify()["status"], "passed")
-            up, down = run.call_args_list
-            self.assertEqual(down.args[0][:-3], up.args[0][:-5])
-            self.assertIn("--no-build", up.args[0])
-            env = up.kwargs["env"]
+            create, start_core, start_worker, down = run.call_args_list
+            project = create.args[0][:-4]
+            self.assertEqual(down.args[0][:-3], project)
+            self.assertEqual(start_core.args[0], [*project, "start", "core"])
+            self.assertEqual(start_worker.args[0], [*project, "start", "worker"])
+            self.assertEqual(start_worker.kwargs["timeout"], 30)
+            self.assertIn("--no-build", create.args[0])
+            env = create.kwargs["env"]
             ipc = env["OOUU_PREVIEW_IPC"]
             artifacts = env["OOUU_PREVIEW_ARTIFACTS"]
             self.assertFalse(Path(ipc).parent.exists())
@@ -64,13 +82,15 @@ class PreviewComposeTests(unittest.TestCase):
                                    [("bind", ipc, "/ipc", True),
                                     ("bind", artifacts, "/artifacts", True)])
             verify.assert_any_call("worker-id", "1000:1001", [("bind", ipc, "/ipc", False)])
+            replay.assert_called_once_with("sha256:core", Path(artifacts), "1000:1001")
 
-            output.side_effect = ["core-id\n", "worker-id\n", b"wrong"]
+            output.side_effect = ["core-id\n", "worker-id\n"]
+            replay.return_value = b"wrong"
             with self.assertRaisesRegex(AssertionError, "did not replay"):
                 check.qualify()
             self.assertEqual(run.call_args.args[0][-3:], ["down", "--timeout", "2"])
 
-            run.side_effect = [subprocess.TimeoutExpired("docker", 30), None]
+            run.side_effect = [subprocess.TimeoutExpired("docker", 120), None]
             with self.assertRaises(subprocess.TimeoutExpired):
                 check.qualify()
             self.assertEqual(run.call_args.args[0][-3:], ["down", "--timeout", "2"])

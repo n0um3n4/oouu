@@ -8,6 +8,7 @@
   "summary": "matched independent exact total",
   "xlsx_summary": "matched exact total and worksheet rows",
   "xlsx_formula": "rejected cached formula value",
+  "rust_xlsx_summary": "matched the XLSX evidence through the read-only socket mount",
   "unframed_input": "rejected",
   "isolation": "non-root, loopback only, read-only root, zero capabilities",
   "rust_workflow": "published and replayed through a read-only socket mount",

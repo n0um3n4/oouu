@@ -1,6 +1,6 @@
 """Test the qualification harness with a synthetic Docker command boundary."""
 
-from contextlib import redirect_stdout
+from contextlib import nullcontext, redirect_stdout
 from hashlib import sha256
 from io import StringIO
 import json
@@ -51,20 +51,30 @@ class FixtureContainerTests(unittest.TestCase):
     def test_docker_invocation_disables_network_and_cleans_up_on_timeout(self) -> None:
         with patch.object(check.subprocess, "run") as run:
             check.run_worker("sha256:fixture", b"fixture")
-            command = run.call_args.args[0]
+            creation, execution, cleanup = run.call_args_list
+            command = creation.args[0]
             self.assertIn("--read-only", command)
             self.assertEqual(command[command.index("--network") + 1], "none")
             self.assertNotIn("--mount", command)
             for name in check.PROXY_VARIABLES:
                 self.assertIn(f"{name}=", command)
                 self.assertIn(f"{name.lower()}=", command)
+            name = command[command.index("--name") + 1]
+            self.assertEqual(creation.kwargs["timeout"], 120)
+            self.assertEqual(execution.kwargs["timeout"], 30)
+            self.assertEqual(execution.args[0], ["docker", "start", "--attach", "--interactive", name])
+            self.assertEqual(cleanup.args[0], ["docker", "rm", "--force", name])
 
-            run.side_effect = [TimeoutExpired("docker", 30), CompletedProcess([], 0)]
+            run.reset_mock()
+            run.side_effect = [CompletedProcess([], 0), TimeoutExpired("docker", 30), CompletedProcess([], 0)]
             with self.assertRaises(TimeoutExpired):
                 check.run_worker("sha256:fixture", b"", probe=True)
-            started = run.call_args_list[-2].args[0]
-            self.assertIn("--entrypoint", started)
-            self.assertEqual(run.call_args.args[0][-1], started[started.index("--name") + 1])
+            created = run.call_args_list[0].args[0]
+            self.assertIn("--entrypoint", created)
+            self.assertEqual(
+                run.call_args.args[0],
+                ["docker", "rm", "--force", created[created.index("--name") + 1]],
+            )
 
     def test_qualification_requires_every_check(self) -> None:
         driver = Path("/synthetic/sales_fixture")
@@ -75,20 +85,23 @@ class FixtureContainerTests(unittest.TestCase):
             "csv_contract": "synthetic-sales-csv-v1", "rows": 2, "currency": "MXN", "total": "0.09",
         }).encode(), b"")
         workbook = check.archive_parts(check.fixture_parts().items())
-        xlsx_summary = CompletedProcess([], 0, check.XLSX_RESPONSE + json.dumps({
+        xlsx_fields = {
             "source_sha256": sha256(workbook).hexdigest(), "worksheet": "Sales", "source_rows": [2, 3],
             "xlsx_contract": "synthetic-sales-xlsx-v1", "rows": 2, "currency": "MXN", "total": "0.09",
-        }).encode(), b"")
+        }
+        xlsx_summary = CompletedProcess([], 0, check.XLSX_RESPONSE + json.dumps(xlsx_fields).encode(), b"")
         formula = CompletedProcess([], 1, b"", b"sales XLSX formula cells are unsupported")
         rejected = CompletedProcess([], 1, b"", b"invalid sales worker request header")
         isolated = CompletedProcess([], 0, b"fixture worker isolation verified\n", b"")
         mismatch = CompletedProcess([], 0, b"unexpected", b"")
         with patch.object(check, "build_image", return_value="sha256:fixture"), \
              patch.object(check, "run_worker") as run, \
-             patch.object(check, "run_socket_workflow") as slot:
+             patch.object(check, "run_socket_workflow") as slot, \
+             patch.object(check, "run_xlsx_socket") as xlsx_slot:
             run.side_effect = [success, summary, xlsx_summary, formula, rejected, isolated]
             self.assertEqual(check.qualify(driver)["status"], "passed")
             slot.assert_called_once_with("sha256:fixture", driver, success.stdout[len(check.RESPONSE):])
+            xlsx_slot.assert_called_once_with("sha256:fixture", driver, workbook, xlsx_fields)
             for results, reason in (
                 ([mismatch], "diverged"),
                 ([success, mismatch], "invalid summary frame"),
@@ -106,6 +119,20 @@ class FixtureContainerTests(unittest.TestCase):
         command = [sys.executable, str(check.ROOT / "scripts/check_fixture_container.py"), "--help"]
         result = run(command, check=True, capture_output=True)
         self.assertIn(b"path to the built Rust sales fixture driver", result.stdout)
+
+    def test_rust_xlsx_socket_receives_the_selected_bytes_and_checks_the_result(self) -> None:
+        driver = Path("/synthetic/sales_fixture")
+        endpoint = Path("/synthetic/job.sock")
+        expected = {"total": "0.09"}
+        with patch.object(check, "isolated_worker_slot", return_value=nullcontext(endpoint)), \
+             patch.object(check.subprocess, "check_output", return_value=b'{"total":"0.09"}') as call:
+            check.run_xlsx_socket("sha256:fixture", driver, b"workbook", expected)
+            call.assert_called_once_with(
+                [driver, "summarize-xlsx", "isolated", endpoint], input=b"workbook", timeout=20,
+            )
+            call.return_value = b'{"total":"1.00"}'
+            with self.assertRaisesRegex(AssertionError, "expected evidence"):
+                check.run_xlsx_socket("sha256:fixture", driver, b"workbook", expected)
 
     def test_socket_workflow_verifies_read_only_mount_preview_journal_and_replay(self) -> None:
         driver = Path("/synthetic/sales_fixture")
@@ -137,7 +164,7 @@ class FixtureContainerTests(unittest.TestCase):
             return b"0\n"
 
         def run(args, **kwargs):
-            if args[1] == "run":
+            if args[1] == "create":
                 mount = args[args.index("--mount") + 1]
                 prefix, suffix = "type=bind,src=", ",dst=/ipc,readonly"
                 self.assertTrue(mount.startswith(prefix) and mount.endswith(suffix))
@@ -145,6 +172,8 @@ class FixtureContainerTests(unittest.TestCase):
                 self.assertEqual(args[args.index("--network") + 1], "none")
                 self.assertEqual(args[args.index("--user") + 1], "1000:1000")
                 commands["name"] = args[args.index("--name") + 1]
+            elif args[1] == "start":
+                self.assertEqual(args, ["docker", "start", commands["name"]])
             else:
                 self.assertEqual(args, ["docker", "rm", "--force", commands["name"]])
                 self.assertTrue(kwargs["check"])
@@ -172,10 +201,10 @@ class FixtureContainerTests(unittest.TestCase):
              self.assertRaisesRegex(SystemExit, "non-root Docker user"):
             check.run_socket_workflow("sha256:fixture", Path("/synthetic/driver"), b"reviewed")
 
-    def test_socket_workflow_removes_the_named_container_on_startup_timeout(self) -> None:
+    def test_socket_workflow_removes_the_named_container_on_provisioning_timeout(self) -> None:
         with patch.object(check.os, "geteuid", return_value=1000), \
              patch.object(check.subprocess, "run") as run:
-            run.side_effect = [TimeoutExpired("docker", 20), CompletedProcess([], 0)]
+            run.side_effect = [TimeoutExpired("docker", 120), CompletedProcess([], 0)]
             with self.assertRaises(TimeoutExpired):
                 check.run_socket_workflow("sha256:fixture", Path("/synthetic/driver"), b"reviewed")
             started = run.call_args_list[0].args[0]

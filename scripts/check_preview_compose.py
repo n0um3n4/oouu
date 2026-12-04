@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 from uuid import uuid4
 
 from scripts.build_preview_core import build_core
-from scripts.check_fixture_container import ROOT, build_image
+from scripts.check_fixture_container import ROOT, build_image, prepared_container
 
 
 def require_local_docker() -> str:
@@ -45,6 +45,16 @@ def verify_service(container: str, user: str, mounts: list[tuple[str, str, str, 
         raise AssertionError("preview container mounted an unexpected directory")
 
 
+def replay_preview(core_image: str, artifacts: Path, user: str) -> bytes:
+    name = f"oouu-replay-check-{uuid4().hex}"
+    options = [
+        "--user", user, "--mount", f"type=bind,src={artifacts},dst=/artifacts",
+        core_image, "replay-run", "/artifacts", "1",
+    ]
+    with prepared_container(name, options):
+        return subprocess.check_output(["docker", "start", "--attach", name], timeout=30)
+
+
 def qualify(root: Path = ROOT) -> dict[str, str]:
     user = require_local_docker()
     core_image = build_core(root)
@@ -69,8 +79,10 @@ def qualify(root: Path = ROOT) -> dict[str, str]:
             "--file", str(root / "deploy/compose.preview.yaml"),
         ]
         try:
-            subprocess.run([*compose, "up", "--detach", "--no-build", "--pull", "never"],
-                           env=env, timeout=30, check=True)
+            subprocess.run([*compose, "create", "--no-build", "--pull", "never"],
+                           env=env, timeout=120, check=True)
+            subprocess.run([*compose, "start", "core"], env=env, timeout=30, check=True)
+            subprocess.run([*compose, "start", "worker"], env=env, timeout=30, check=True)
             for service, mounts in (
                 ("core", [("bind", str(ipc), "/ipc", True),
                           ("bind", str(artifacts), "/artifacts", True)]),
@@ -80,10 +92,7 @@ def qualify(root: Path = ROOT) -> dict[str, str]:
                     [*compose, "ps", "--all", "--quiet", service], env=env, text=True, timeout=5,
                 ).strip()
                 verify_service(container, user, mounts)
-            replay = subprocess.check_output(
-                [*compose, "run", "--rm", "--no-deps", "-T", "core", "replay-run", "/artifacts", "1"],
-                env=env, timeout=15,
-            )
+            replay = replay_preview(core_image, artifacts, user)
             if replay != reviewed or (ipc / "job.sock").exists():
                 raise AssertionError("Compose preview did not replay cleanly")
         finally:
