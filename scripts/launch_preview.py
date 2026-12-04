@@ -48,7 +48,7 @@ def launch(
             print("Open the loopback URL and enter the pairing code. Press Ctrl-C to stop.", flush=True)
             command = [binary, "0", Path(artifacts), ui, "--run-demos"]
             if imports:
-                return launch_imports(root, command, Path(artifacts))
+                return launch_imports(root, command, Path(artifacts), retain=state_dir is not None)
             return subprocess.run(command, cwd=root, check=False).returncode
     except LeaseError as error:
         raise SystemExit(str(error)) from None
@@ -59,7 +59,7 @@ def launch(
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--demos-only", action="store_true", help="serve the bundled examples")
-    parser.add_argument("--state-dir", type=Path, help="keep bundled demo runs in the chosen directory")
+    parser.add_argument("--state-dir", type=Path, help="keep demo runs and the latest import receipt in the chosen directory")
     parser.add_argument("--imports", action="store_true", help="enable one isolated sales import at a time")
     options = parser.parse_args()
     sys.exit(launch(demos_only=options.demos_only, state_dir=options.state_dir, imports=options.imports))

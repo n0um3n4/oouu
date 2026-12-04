@@ -243,6 +243,7 @@ class PreviewComposeTests(unittest.TestCase):
                 self.assertEqual(command[3:], [ui, "--run-demos"])
                 self.assertEqual(command[2], state)
                 self.assertFalse(command[2].exists())
+                self.assertEqual(imports.call_args.kwargs, {"retain": False})
 
                 with patch.object(launcher, "launch_imports", side_effect=launcher.LeaseError("Import state is busy")), \
                      self.assertRaisesRegex(SystemExit, "Import state is busy"):
@@ -254,6 +255,10 @@ class PreviewComposeTests(unittest.TestCase):
                 self.assertEqual(state.stat().st_mode & 0o777, 0o700)
                 self.assertEqual(launcher.launch(root, demos_only=True, state_dir=state), 0)
                 self.assertTrue(state.is_dir())
+                with patch.object(launcher, "launch_imports", return_value=0) as imports:
+                    self.assertEqual(launcher.launch(root, demos_only=True, imports=True, state_dir=state), 0)
+                self.assertEqual(imports.call_args.args[2], state)
+                self.assertEqual(imports.call_args.kwargs, {"retain": True})
 
     def test_persistent_demo_state_requires_a_private_owned_directory(self) -> None:
         with TemporaryDirectory() as directory:

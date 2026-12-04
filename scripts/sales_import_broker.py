@@ -48,7 +48,7 @@ def send_reply(connection: socket.socket, reply: bytes) -> None:
         pass
 
 
-def launch_imports(root: Path, command: list[str | Path], state: Path) -> int:
+def launch_imports(root: Path, command: list[str | Path], state: Path, *, retain: bool = False) -> int:
     engine = require_local_docker()
     with open_import_lease(state, engine) as lease, \
          TemporaryDirectory(prefix="oouu-import-broker-") as directory, \
@@ -59,10 +59,10 @@ def launch_imports(root: Path, command: list[str | Path], state: Path) -> int:
         endpoint.chmod(0o600)
         listener.listen(1)
         listener.settimeout(0.2)
-        app = subprocess.Popen(
-            [*command, "--import-socket", endpoint, "--watch-launcher"],
-            cwd=root, stdin=subprocess.PIPE, pass_fds=(lease.lock_fd,),
-        )
+        argv = [*command, "--import-socket", endpoint, "--watch-launcher"]
+        if retain:
+            argv.append("--retain-imports")
+        app = subprocess.Popen(argv, cwd=root, stdin=subprocess.PIPE, pass_fds=(lease.lock_fd,))
         try:
             while app.poll() is None:
                 try:

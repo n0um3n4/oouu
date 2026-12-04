@@ -55,9 +55,9 @@ class BrowserImportBrokerTests(unittest.TestCase):
                                   (AssertionError("cleanup failed"), b"unavailable\n")]:
             with self.subTest(failure=failure):
                 self.worker.summarize.side_effect = failure
-                self.assert_private_socket_launch(expected)
+                self.assert_private_socket_launch(expected, retain=failure is None)
 
-    def assert_private_socket_launch(self, expected: bytes) -> None:
+    def assert_private_socket_launch(self, expected: bytes, *, retain: bool) -> None:
         app = Mock(spec=subprocess.Popen)
         app.stdin = Mock()
         app.poll.side_effect = [None, 0, 0]
@@ -66,8 +66,11 @@ class BrowserImportBrokerTests(unittest.TestCase):
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
             def start(argv, *, cwd, stdin, pass_fds):
                 nonlocal endpoint
-                endpoint = argv[-2]
-                self.assertEqual(argv, ["preview", "--import-socket", endpoint, "--watch-launcher"])
+                endpoint = argv[2]
+                expected_args = ["preview", "--import-socket", endpoint, "--watch-launcher"]
+                if retain:
+                    expected_args.append("--retain-imports")
+                self.assertEqual(argv, expected_args)
                 self.assertEqual(cwd, self.root)
                 self.assertEqual(stdin, subprocess.PIPE)
                 self.assertEqual(pass_fds, (self.lease.lock_fd,))
@@ -82,7 +85,7 @@ class BrowserImportBrokerTests(unittest.TestCase):
                  patch.object(broker, "open_import_lease", return_value=nullcontext(self.lease)), \
                  patch.object(broker, "prepare_worker", return_value=self.worker), \
                  patch.object(broker.subprocess, "Popen", side_effect=start):
-                self.assertEqual(broker.launch_imports(self.root, ["preview"], self.root), 0)
+                self.assertEqual(broker.launch_imports(self.root, ["preview"], self.root, retain=retain), 0)
             with client.makefile("rb") as response:
                 self.assertEqual(response.read(), expected)
         self.assertFalse(endpoint.parent.exists())

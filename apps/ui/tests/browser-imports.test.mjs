@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -77,7 +77,7 @@ async function summarize(page, source) {
   return page.locator("#import-status").textContent();
 }
 
-test("Chromium imports through Docker after recovering an interrupted launcher", { timeout: 2_000_000 }, async (t) => {
+test("Chromium reopens retained offline imports after a crash and a restart", { timeout: 2_000_000 }, async (t) => {
   const python = process.env.OOUU_TEST_PYTHON;
   assert.ok(python, "set OOUU_TEST_PYTHON to the launcher interpreter path");
   const directory = mkdtempSync(join(tmpdir(), "oouu-browser-import-check-"));
@@ -91,6 +91,29 @@ test("Chromium imports through Docker after recovering an interrupted launcher",
     });
   }
 });
+
+async function pair(browser, preview, foreign) {
+  const page = await browser.newPage();
+  page.setDefaultTimeout(8000);
+  await page.route("**/*", (route) => {
+    const origin = new URL(route.request().url()).origin;
+    if (origin === preview.origin) return route.continue();
+    foreign.add(origin);
+    return route.abort();
+  });
+  await page.goto(preview.origin);
+  const pairing = page.getByLabel("Pairing code");
+  await pairing.fill(preview.code);
+  await pairing.press("Enter");
+  return page;
+}
+
+async function assertSummary(page, total, digest) {
+  await page.getByText("Sales summary verified.", { exact: true }).waitFor();
+  assert.equal(await page.locator("#import-total").textContent(), `MXN ${total}`);
+  assert.equal(await page.locator("#import-rows").textContent(), "2");
+  assert.equal(await page.locator("#import-digest").textContent(), digest);
+}
 
 async function checkRecoveredImports(t, python, directory, state) {
   const xlsx = join(directory, "sales-values.xlsx");
@@ -108,33 +131,34 @@ async function checkRecoveredImports(t, python, directory, state) {
   t.diagnostic("Reaped the Docker worker left by the killed launcher before accepting another import");
   const browser = await chromium.launch();
   t.after(() => browser.close());
-  const page = await browser.newPage();
-  page.setDefaultTimeout(8000);
   const foreign = new Set();
-  await page.route("**/*", (route) => {
-    const origin = new URL(route.request().url()).origin;
-    if (origin === preview.origin) return route.continue();
-    foreign.add(origin);
-    return route.abort();
-  });
-  await page.goto(preview.origin);
-  const pairing = page.getByLabel("Pairing code");
-  await pairing.fill(preview.code);
-  await pairing.press("Enter");
+  const recovered = await pair(browser, preview, foreign);
+  const status = recovered.locator("#import-status");
+  await status.filter({ hasText: /\S/ }).waitFor();
+  assert.equal(await status.textContent(), "Import interrupted. Select the spreadsheet again to start a new import.");
+  assert.equal(await recovered.locator("#import-summary").isVisible(), false);
 
-  for (const [source, total] of [[csv, "3.50"], [xlsx, "0.09"]]) {
-    assert.equal(await summarize(page, source), "Sales summary verified.");
-    assert.equal(await page.locator("#import-total").textContent(), `MXN ${total}`);
-    assert.equal(await page.locator("#import-rows").textContent(), "2");
-    const digest = createHash("sha256").update(readFileSync(source)).digest("hex");
-    assert.equal(await page.locator("#import-digest").textContent(), digest);
-    t.diagnostic(`Verified MXN ${total} and the selected file digest`);
-  }
+  const selected = join(directory, "selected.csv");
+  const contents = readFileSync(csv);
+  writeFileSync(selected, contents, { mode: 0o600, flag: "wx" });
+  const digest = createHash("sha256").update(contents).digest("hex");
+  assert.equal(await summarize(recovered, selected), "Sales summary verified.");
+  await assertSummary(recovered, "3.50", digest);
+  await preview.stop();
+  unlinkSync(selected);
+
+  const restarted = await demoLauncher(t, python, state, ["--imports"]);
+  const page = await pair(browser, restarted, foreign);
+  await assertSummary(page, "3.50", digest);
+  assert.equal(await page.getByLabel("Sales spreadsheet").inputValue(), "");
+  t.diagnostic("Reopened the verified CSV total and source digest after restart");
+  assert.equal(await summarize(page, xlsx), "Sales summary verified.");
+  await assertSummary(page, "0.09", createHash("sha256").update(readFileSync(xlsx)).digest("hex"));
   assert.equal(await summarize(page, cached), "Could not verify a summary. Check the spreadsheet format and values.");
   assert.equal(await page.locator("#import-summary").isVisible(), false);
   assert.equal(await page.locator("#runs > li").count(), 0);
   assert.deepEqual([...foreign], []);
-  await preview.stop();
+  await restarted.stop();
   assert.deepEqual(readdirSync(state).sort(), ["import-worker", "runs.sqlite3", "runs.sqlite3.lock"]);
   const [scope] = readdirSync(join(state, "import-worker"));
   assert.deepEqual(readdirSync(join(state, "import-worker", scope)), []);
