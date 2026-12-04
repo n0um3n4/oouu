@@ -2,7 +2,7 @@
 
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use http_body_util::{BodyExt, Limited};
 use hyper::body::{Body, Bytes};
@@ -11,10 +11,14 @@ use hyper::header::{
 };
 use hyper::{Method, Request, StatusCode};
 use oouu_core::artifact::ArtifactId;
+use oouu_core::journal::JournalError;
+use oouu_core::journal::imports::{
+    ActiveImport, ImportCompletion, ImportIdentity, ImportJournal, ImportReceipt, ImportStatus,
+};
 use oouu_core::journal::queue::RequestKey;
 use oouu_core::sales_summary::{MAX_SUMMARY_BYTES, SalesFormat as Format, SalesSummary};
 use serde_json::json as object;
-use tokio::sync::Semaphore;
+use tokio::sync::{Mutex, OwnedSemaphorePermit, Semaphore, oneshot};
 
 use crate::{Reply, json, not_found, single_header, single_header_is};
 
@@ -41,28 +45,79 @@ impl<'a> ImportRequest<'a> {
     }
 }
 
-enum Outcome {
-    Running,
-    Complete(SalesSummary),
-    Rejected,
-    Unavailable,
-}
-
-struct Receipt {
-    key: RequestKey,
-    format: Format,
-    digest: ArtifactId,
-    outcome: Outcome,
-}
-
 pub(crate) struct SalesImports {
     socket: PathBuf,
     capacity: Arc<Semaphore>,
-    latest: Mutex<Option<Receipt>>,
+    receipts: Mutex<Receipts>,
+}
+
+#[derive(Default)]
+struct Receipts {
+    latest: Option<ImportReceipt>,
+    journal: Option<ImportJournal>,
+    blocked: bool,
+}
+
+enum Admission {
+    Start(Option<ActiveImport>),
+    Retry,
+    Conflict,
+    Unavailable,
+}
+
+impl Receipts {
+    fn begin(&mut self, identity: ImportIdentity) -> Admission {
+        if self.blocked {
+            return Admission::Unavailable;
+        }
+        if let Some(last) = &self.latest {
+            if last.status == ImportStatus::Running {
+                return Admission::Conflict;
+            }
+            if last.identity.key == identity.key {
+                return if last.identity == identity {
+                    Admission::Retry
+                } else {
+                    Admission::Conflict
+                };
+            }
+        }
+        let ticket = self
+            .journal
+            .as_mut()
+            .map(|journal| journal.begin(&identity))
+            .transpose();
+        let Ok(ticket) = ticket else {
+            return Admission::Unavailable;
+        };
+        self.latest = Some(ImportReceipt {
+            identity,
+            status: ImportStatus::Running,
+        });
+        Admission::Start(ticket)
+    }
+
+    fn finish(&mut self, ticket: Option<ActiveImport>, mut result: ImportCompletion) {
+        if let Some(ticket) = ticket
+            && self
+                .journal
+                .as_mut()
+                .expect("a durable ticket owns its journal")
+                .finish(ticket, &result)
+                .is_err()
+        {
+            result = ImportCompletion::Unavailable;
+        }
+        self.blocked = matches!(result, ImportCompletion::Unavailable);
+        self.latest
+            .as_mut()
+            .expect("an active import owns its receipt")
+            .status = ImportStatus::Finished(result);
+    }
 }
 
 impl SalesImports {
-    pub(crate) fn open(path: &Path) -> io::Result<Arc<Self>> {
+    pub(crate) fn open(path: &Path) -> io::Result<Self> {
         #[cfg(unix)]
         {
             use std::fs::symlink_metadata;
@@ -75,11 +130,11 @@ impl SalesImports {
                 && parent.permissions().mode() & 0o077 == 0
                 && socket.permissions().mode() & 0o077 == 0
             {
-                return Ok(Arc::new(Self {
+                return Ok(Self {
                     socket: path.to_path_buf(),
                     capacity: Arc::new(Semaphore::new(1)),
-                    latest: Mutex::new(None),
-                }));
+                    receipts: Mutex::default(),
+                });
             }
         }
         let _ = path;
@@ -89,16 +144,44 @@ impl SalesImports {
         ))
     }
 
-    pub(crate) fn receipt(&self, id: &str) -> Reply {
-        let latest = self.latest.lock().expect("sales import state");
-        let Some(receipt) = latest.as_ref().filter(|receipt| receipt.key.as_str() == id) else {
+    pub(crate) fn retain(&mut self, journal: ImportJournal) -> Result<(), JournalError> {
+        let receipts = self.receipts.get_mut();
+        receipts.latest = journal.latest()?;
+        receipts.journal = Some(journal);
+        Ok(())
+    }
+
+    pub(crate) async fn availability(&self) -> Reply {
+        let receipts = self.receipts.lock().await;
+        let body = match &receipts.latest {
+            Some(last) => object!({ "enabled": true, "latest": last.identity.key.as_str() }),
+            None => object!({ "enabled": true }),
+        };
+        json(StatusCode::OK, body.to_string())
+    }
+
+    pub(crate) async fn receipt(&self, id: &str) -> Reply {
+        let receipts = self.receipts.lock().await;
+        let Some(receipt) = receipts
+            .latest
+            .as_ref()
+            .filter(|receipt| receipt.identity.key.as_str() == id)
+        else {
             return not_found();
         };
-        let body = match &receipt.outcome {
-            Outcome::Running => object!({ "status": "running" }),
-            Outcome::Complete(report) => object!({ "status": "complete", "summary": report }),
-            Outcome::Rejected => object!({ "status": "rejected" }),
-            Outcome::Unavailable => object!({ "status": "unavailable" }),
+        let body = match &receipt.status {
+            ImportStatus::Running => object!({ "status": "running" }),
+            ImportStatus::Interrupted => object!({ "status": "interrupted" }),
+            ImportStatus::Finished(ImportCompletion::Complete(report)) => {
+                object!({ "status": "complete", "summary": report })
+            }
+            ImportStatus::Finished(ImportCompletion::Rejected) => object!({ "status": "rejected" }),
+            ImportStatus::Finished(ImportCompletion::Unavailable) if !receipts.blocked => {
+                object!({ "status": "unavailable", "retry_allowed": true })
+            }
+            ImportStatus::Finished(ImportCompletion::Unavailable) => {
+                object!({ "status": "unavailable" })
+            }
         };
         json(StatusCode::OK, body.to_string())
     }
@@ -142,47 +225,63 @@ impl SalesImports {
         if raw.len() != length {
             return bad_body();
         }
-        let digest = ArtifactId::of(&raw);
+        let identity = ImportIdentity {
+            key,
+            format,
+            source: ArtifactId::of(&raw),
+        };
+        let (respond, response) = oneshot::channel();
+        // An accepted upload keeps ownership even if the HTTP response is lost.
+        tokio::spawn(Arc::clone(self).summarize(identity, raw, respond, permit));
+        response.await.unwrap_or_else(|_| unavailable())
+    }
+
+    async fn summarize(
+        self: Arc<Self>,
+        identity: ImportIdentity,
+        snapshot: Bytes,
+        respond: oneshot::Sender<Reply>,
+        permit: OwnedSemaphorePermit,
+    ) {
+        let (format, digest) = (identity.format, identity.source);
         let accepted = json(
             StatusCode::ACCEPTED,
-            object!({ "id": key.as_str() }).to_string(),
+            object!({ "id": identity.key.as_str() }).to_string(),
         );
-        let mut latest = self.latest.lock().expect("sales import state");
-        if let Some(last) = latest.as_ref() {
-            if matches!(last.outcome, Outcome::Unavailable) {
-                return error(StatusCode::SERVICE_UNAVAILABLE, "import worker unavailable");
+        let imports = Arc::clone(&self);
+        let admission =
+            tokio::task::spawn_blocking(move || imports.receipts.blocking_lock().begin(identity))
+                .await
+                .unwrap_or(Admission::Unavailable);
+        let reply = match admission {
+            Admission::Start(ticket) => {
+                let _ = respond.send(accepted);
+                let result = transfer(&self.socket, format, snapshot, digest).await;
+                let _ = tokio::task::spawn_blocking(move || {
+                    let mut receipts = self.receipts.blocking_lock();
+                    receipts.finish(ticket, result);
+                    drop(permit);
+                })
+                .await;
+                return;
             }
-            if last.key.as_str() == key.as_str() {
-                return if last.digest == digest && last.format == format {
-                    accepted
-                } else {
-                    error(
-                        StatusCode::CONFLICT,
-                        "import key belongs to a different snapshot",
-                    )
-                };
-            }
-        }
-        *latest = Some(Receipt {
-            key,
-            digest,
-            format,
-            outcome: Outcome::Running,
-        });
-        let imports = self.clone();
-        tokio::spawn(async move {
-            let _permit = permit;
-            let result = transfer(&imports.socket, format, raw, digest).await;
-            imports
-                .latest
-                .lock()
-                .expect("sales import state")
-                .as_mut()
-                .expect("an active import owns its receipt")
-                .outcome = result;
-        });
-        accepted
+            Admission::Retry => accepted,
+            Admission::Conflict => error(
+                StatusCode::CONFLICT,
+                "import key or active receipt conflicts with this upload",
+            ),
+            Admission::Unavailable => unavailable(),
+        };
+        drop(permit);
+        let _ = respond.send(reply);
     }
+}
+
+fn unavailable() -> Reply {
+    error(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "import worker or receipt unavailable",
+    )
 }
 
 fn bad_body() -> Reply {
@@ -194,7 +293,12 @@ fn error(status: StatusCode, message: &'static str) -> Reply {
 }
 
 #[cfg(unix)]
-async fn transfer(path: &Path, format: Format, data: Bytes, digest: ArtifactId) -> Outcome {
+async fn transfer(
+    path: &Path,
+    format: Format,
+    data: Bytes,
+    digest: ArtifactId,
+) -> ImportCompletion {
     use std::time::Duration;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::UnixStream;
@@ -215,22 +319,22 @@ async fn transfer(path: &Path, format: Format, data: Bytes, digest: ArtifactId) 
         Ok::<_, io::Error>(reply)
     };
     let Ok(Ok(reply)) = timeout(Duration::from_secs(420), exchange).await else {
-        return Outcome::Unavailable;
+        return ImportCompletion::Unavailable;
     };
     if reply == b"rejected\n" {
-        return Outcome::Rejected;
+        return ImportCompletion::Rejected;
     }
     if let Some(body) = reply.strip_prefix(b"ok\n")
         && let Ok(summary) = SalesSummary::parse(format, digest, body)
     {
-        return Outcome::Complete(summary);
+        return ImportCompletion::Complete(summary);
     }
-    Outcome::Unavailable
+    ImportCompletion::Unavailable
 }
 
 #[cfg(not(unix))]
-async fn transfer(_: &Path, _: Format, _: Bytes, _: ArtifactId) -> Outcome {
-    Outcome::Unavailable
+async fn transfer(_: &Path, _: Format, _: Bytes, _: ArtifactId) -> ImportCompletion {
+    ImportCompletion::Unavailable
 }
 
 #[cfg(all(test, unix))]
@@ -290,7 +394,7 @@ mod tests {
         let path = temp.path().join("broker.sock");
         let listener = UnixListener::bind(&path).unwrap();
         set_permissions(&path, Permissions::from_mode(0o600)).unwrap();
-        let imports = SalesImports::open(&path).unwrap();
+        let imports = Arc::new(SalesImports::open(&path).unwrap());
         for header in [CONTENT_ENCODING, TRANSFER_ENCODING] {
             let mut upload = request(KEY, 1, b"x");
             upload
@@ -307,7 +411,7 @@ mod tests {
                 .await;
             assert_eq!(received.status(), StatusCode::BAD_REQUEST);
         }
-        assert_eq!(imports.receipt(KEY).status(), StatusCode::NOT_FOUND);
+        assert_eq!(imports.receipt(KEY).await.status(), StatusCode::NOT_FOUND);
         assert!(
             timeout(Duration::from_millis(20), listener.accept())
                 .await
@@ -321,7 +425,7 @@ mod tests {
         let path = temp.path().join("broker.sock");
         let listener = UnixListener::bind(&path).unwrap();
         set_permissions(&path, Permissions::from_mode(0o600)).unwrap();
-        let imports = SalesImports::open(&path).unwrap();
+        let imports = Arc::new(SalesImports::open(&path).unwrap());
         let finish = |key, final_status| {
             let imports = imports.clone();
             async move {
@@ -329,6 +433,7 @@ mod tests {
                     loop {
                         let reply = imports
                             .receipt(key)
+                            .await
                             .into_body()
                             .collect()
                             .await
@@ -383,7 +488,7 @@ mod tests {
             StatusCode::ACCEPTED
         );
         finish(next, "unavailable").await;
-        assert_eq!(imports.receipt(KEY).status(), StatusCode::NOT_FOUND);
+        assert_eq!(imports.receipt(KEY).await.status(), StatusCode::NOT_FOUND);
         assert_eq!(
             imports
                 .upload(Format::Csv, request(KEY, 1, b"x"))
@@ -421,7 +526,7 @@ mod tests {
             })
             .await
             .unwrap();
-            assert!(matches!(outcome, Outcome::Unavailable));
+            assert!(matches!(outcome, ImportCompletion::Unavailable));
         }
     }
 }

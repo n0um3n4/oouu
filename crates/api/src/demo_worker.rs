@@ -15,9 +15,8 @@ pub(crate) struct DemoWorker {
 }
 
 impl DemoWorker {
-    pub(crate) fn start(root: &Path) -> Result<Self, Box<dyn Error>> {
+    pub(crate) fn start(root: &Path, mut journal: RunJournal) -> Result<Self, Box<dyn Error>> {
         let artifacts = ArtifactStore::open(root)?;
-        let mut journal = RunJournal::open(&root.join("runs.sqlite3"))?;
         journal.recover_interrupted()?;
         let (wake, mut inbox) = mpsc::channel(1);
         let stopping = Arc::new(AtomicBool::new(false));

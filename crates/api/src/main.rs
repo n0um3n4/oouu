@@ -28,6 +28,7 @@ use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper::{HeaderMap, Method, Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
+use oouu_core::journal::RunJournal;
 use sales_import::{ImportRequest, SalesImports};
 use session::Session;
 use tokio::net::TcpListener;
@@ -56,12 +57,15 @@ async fn main() -> Result<(), Box<dyn Error>> {
         None => 8787,
     };
     let directory = arguments.next();
-    const USAGE: &str = "usage: oouu-api [port] [artifact-directory] [ui-directory] [--run-demos] [--import-socket PATH] [--watch-launcher]";
+    const USAGE: &str = "usage: oouu-api [port] [artifact-directory] [ui-directory] [--run-demos] [--import-socket PATH] [--watch-launcher] [--retain-imports]";
     let ui = arguments.next_if(|arg| {
-        arg != "--run-demos" && arg != "--import-socket" && arg != "--watch-launcher"
+        arg != "--run-demos"
+            && arg != "--import-socket"
+            && arg != "--watch-launcher"
+            && arg != "--retain-imports"
     });
     let demos = arguments.next_if(|arg| arg == "--run-demos").is_some();
-    let imports = if arguments.next_if(|arg| arg == "--import-socket").is_some() {
+    let mut imports = if arguments.next_if(|arg| arg == "--import-socket").is_some() {
         Some(SalesImports::open(Path::new(
             &arguments.next().ok_or(USAGE)?,
         ))?)
@@ -69,6 +73,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         None
     };
     let watch_launcher = arguments.next_if(|arg| arg == "--watch-launcher").is_some();
+    let retain_imports = arguments.next_if(|arg| arg == "--retain-imports").is_some();
     if arguments.next().is_some() {
         return Err(USAGE.into());
     }
@@ -81,8 +86,23 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let authority = listener.local_addr()?.to_string();
     let origin = format!("http://{authority}");
     let (session, pairing_code) = Session::new(Instant::now())?;
-    let worker = demos
-        .then(|| DemoWorker::start(root.ok_or(USAGE)?))
+    let owner = if demos || retain_imports {
+        let root = root.ok_or(USAGE)?;
+        let journal = if retain_imports {
+            let imports = imports.as_mut().ok_or(USAGE)?;
+            let (journal, receipts) = RunJournal::open_with_imports(&retained_journal_path(root)?)?;
+            imports.retain(receipts)?;
+            journal
+        } else {
+            RunJournal::open(&root.join("runs.sqlite3"))?
+        };
+        Some((root, journal))
+    } else {
+        None
+    };
+    let worker = owner
+        .filter(|_| demos)
+        .map(|(root, journal)| DemoWorker::start(root, journal))
         .transpose()?;
     let history = root
         .map(|path| History::open(path, worker.as_ref().map(DemoWorker::sender)))
@@ -96,7 +116,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         session,
         history,
         assets,
-        imports,
+        imports: imports.map(Arc::new),
     });
     let result = tokio::select! {
         result = serve(listener, service) => result,
@@ -108,6 +128,23 @@ async fn main() -> Result<(), Box<dyn Error>> {
     }
     result?;
     Ok(())
+}
+
+fn retained_journal_path(root: &Path) -> io::Result<std::path::PathBuf> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+
+        let directory = std::fs::symlink_metadata(root)?;
+        if directory.is_dir() && directory.permissions().mode() & 0o077 == 0 {
+            return Ok(root.canonicalize()?.join("runs.sqlite3"));
+        }
+    }
+    let _ = root;
+    Err(io::Error::new(
+        io::ErrorKind::PermissionDenied,
+        "retained imports require a private state directory",
+    ))
 }
 
 async fn launcher_closed(watch: bool) -> io::Result<()> {
@@ -171,11 +208,9 @@ impl LocalService {
                 return unauthorized();
             }
             return match (action, &self.imports) {
-                (ImportRequest::Availability, imports) => json(
-                    StatusCode::OK,
-                    serde_json::json!({ "enabled": imports.is_some() }).to_string(),
-                ),
-                (ImportRequest::Receipt(id), Some(imports)) => imports.receipt(id),
+                (ImportRequest::Availability, Some(imports)) => imports.availability().await,
+                (ImportRequest::Availability, None) => json(StatusCode::OK, r#"{"enabled":false}"#),
+                (ImportRequest::Receipt(id), Some(imports)) => imports.receipt(id).await,
                 (ImportRequest::Upload(format), Some(imports)) => {
                     imports.upload(format, request).await
                 }

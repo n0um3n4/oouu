@@ -9,8 +9,10 @@ use std::time::{Duration, Instant};
 use oouu_core::artifact::ArtifactStore;
 use oouu_core::demos::Demo;
 use oouu_core::fixture::REVIEWED_SALES_PREVIEW;
+use oouu_core::journal::imports::{ImportCompletion, ImportIdentity, ImportStatus};
 use oouu_core::journal::queue::{RequestKey, enqueue};
 use oouu_core::journal::{RunJournal, RunOutcome, request_cancellation};
+use oouu_core::sales_summary::SalesFormat;
 use serde_json::Value;
 
 struct Preview {
@@ -246,6 +248,87 @@ fn paired_requests_dispatch_bundled_work_with_idempotent_retry() {
         serde_json::from_str(body(&preview.request("GET", "/api/runs", &auth))).unwrap();
     assert_eq!(runs["runs"].as_array().unwrap().len(), 1);
     preview.stop();
+}
+
+#[tokio::test]
+async fn records_a_new_import_and_its_outcome_after_reopening_the_journal() {
+    use std::os::unix::fs::PermissionsExt;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let directory = tempfile::Builder::new()
+        .permissions(std::fs::Permissions::from_mode(0o700))
+        .tempdir()
+        .unwrap();
+    let socket = directory.path().join("broker.sock");
+    let broker = tokio::net::UnixListener::bind(&socket).unwrap();
+    std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let database = directory.path().join("runs.sqlite3");
+    let (_, mut journal) = RunJournal::open_with_imports(&database).unwrap();
+    let old_key = "a".repeat(32);
+    let active = journal
+        .begin(&ImportIdentity {
+            key: RequestKey::parse(&old_key).unwrap(),
+            format: SalesFormat::Csv,
+            source: oouu_core::artifact::ArtifactId::of(b"old"),
+        })
+        .unwrap();
+    journal
+        .finish(active, &ImportCompletion::Unavailable)
+        .unwrap();
+    drop(journal);
+
+    let mut command = Command::new(env!("CARGO_BIN_EXE_oouu-api"));
+    command
+        .arg("0")
+        .arg(directory.path())
+        .args(["--import-socket"])
+        .arg(socket)
+        .arg("--retain-imports");
+    let preview = Preview::spawn(command);
+    let auth = preview.pair();
+    let read = |path: &str| {
+        serde_json::from_str::<Value>(body(&preview.request("GET", path, &auth))).unwrap()
+    };
+    assert_eq!(read("/api/sales-import")["latest"], old_key);
+    assert_eq!(
+        read(&format!("/api/sales-import/{old_key}")),
+        serde_json::json!({"status":"unavailable", "retry_allowed":true})
+    );
+
+    let key = "b".repeat(32);
+    let headers = format!(
+        "{auth}Origin: {}\r\nContent-Type: application/octet-stream\r\nContent-Length: 3\r\nIdempotency-Key: {key}\r\n",
+        preview.origin
+    );
+    assert!(
+        preview
+            .request_body("POST", "/api/sales-import/csv", &headers, b"csv")
+            .starts_with("HTTP/1.1 202 ")
+    );
+    let (mut peer, _) = tokio::time::timeout(Duration::from_secs(3), broker.accept())
+        .await
+        .unwrap()
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(3), peer.read_to_end(&mut Vec::new()))
+        .await
+        .unwrap()
+        .unwrap();
+    peer.write_all(b"rejected\n").await.unwrap();
+    drop(peer);
+    let route = format!("/api/sales-import/{key}");
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while read(&route)["status"] == "running" {
+        assert!(Instant::now() < deadline);
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    preview.stop();
+    let (_, journal) = RunJournal::open_with_imports(&database).unwrap();
+    let receipt = journal.latest().unwrap().unwrap();
+    assert_eq!(receipt.identity.key.as_str(), key);
+    assert_eq!(
+        receipt.status,
+        ImportStatus::Finished(ImportCompletion::Rejected)
+    );
 }
 
 #[test]
