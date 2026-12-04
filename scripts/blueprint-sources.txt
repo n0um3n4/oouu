@@ -32,6 +32,7 @@ crates/core/tests/sales_fixture.rs
 crates/core/tests/tool_run.rs
 crates/core/tests/workflow.rs
 deploy/compose.reference.yaml
+deploy/preview-core.Dockerfile
 deploy/worker.Dockerfile
 docs/ACCEPTANCE_MATRIX.md
 docs/ARCHITECTURE.md
@@ -105,6 +106,7 @@ schemas/residency-plan.schema.json
 schemas/workflow.schema.json
 scripts/assist_sales_mapping.py
 scripts/blueprint-sources.txt
+scripts/build_preview_core.py
 scripts/check_coverage.py
 scripts/check_fixture_container.py
 scripts/demo.py

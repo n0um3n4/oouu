@@ -12,8 +12,8 @@ from uuid import uuid4
 
 
 ROOT = Path(__file__).resolve().parents[1]
+WORKER_DOCKERFILE = "deploy/worker.Dockerfile"
 WORKER_FILES = (
-    "deploy/worker.Dockerfile",
     "scripts/demo.py",
     "tools/__init__.py",
     "tools/spec_harness.py",
@@ -26,10 +26,15 @@ RESPONSE = b'{"schema_version":1,"result":"sales.preview"}\n'
 SUMMARY_REQUEST = b'{"schema_version":1,"operation":"sales.summarize"}\n'
 SUMMARY_RESPONSE = b'{"schema_version":1,"result":"sales.summarize"}\n'
 SUMMARY_INPUT = b"order_id,currency,amount\nfirst,MXN,0.10\nsecond,MXN,-0.01\n"
+PROXY_VARIABLES = ("ALL_PROXY", "FTP_PROXY", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY")
+NO_PROXY_ARGS = tuple(
+    argument for name in PROXY_VARIABLES for spelling in (name, name.lower())
+    for argument in ("--env", f"{spelling}=")
+)
 RUN_LIMITS = (
     "--network", "none", "--read-only", "--cap-drop", "ALL",
     "--security-opt", "no-new-privileges", "--memory", "128m",
-    "--memory-swap", "128m", "--cpus", "1", "--pids-limit", "32",
+    "--memory-swap", "128m", "--cpus", "1", "--pids-limit", "32", *NO_PROXY_ARGS,
 )
 PROBE = """
 import errno
@@ -54,18 +59,21 @@ print("fixture worker isolation verified")
 """
 
 
-def build_image(root: Path) -> str:
-    with TemporaryDirectory(prefix="oouu-worker-build-") as directory:
+def build_image(
+    root: Path, *, dockerfile: str = WORKER_DOCKERFILE, files: tuple[str, ...] = WORKER_FILES,
+    network: str = "none", timeout: int = 240,
+) -> str:
+    with TemporaryDirectory(prefix="oouu-image-build-") as directory:
         context = Path(directory) / "context"
-        for name in WORKER_FILES:
+        for name in (dockerfile, *files):
             target = context / name
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(root / name, target)
         iid = Path(directory) / "image-id"
         subprocess.run(
-            ["docker", "build", "--network", "none", "--iidfile", str(iid),
-             "--file", str(context / "deploy/worker.Dockerfile"), str(context)],
-            stdout=subprocess.DEVNULL, timeout=240, check=True,
+            ["docker", "build", "--network", network, "--iidfile", str(iid),
+             "--file", str(context / dockerfile), str(context)],
+            stdout=subprocess.DEVNULL, timeout=timeout, check=True,
         )
         return iid.read_text(encoding="utf-8").strip()
 

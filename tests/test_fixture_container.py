@@ -1,12 +1,16 @@
 """Test the qualification harness with a synthetic Docker command boundary."""
 
+from contextlib import redirect_stdout
 from hashlib import sha256
+from io import StringIO
 import json
 from pathlib import Path
+import runpy
 from subprocess import CompletedProcess, TimeoutExpired
 import unittest
 from unittest.mock import patch
 
+from scripts import build_preview_core as core
 from scripts import check_fixture_container as check
 
 
@@ -15,12 +19,33 @@ class FixtureContainerTests(unittest.TestCase):
         def fake_build(command, **kwargs):
             root = Path(command[-1])
             files = {path.relative_to(root).as_posix() for path in root.rglob("*") if path.is_file()}
-            self.assertEqual(files, set(check.WORKER_FILES))
+            self.assertEqual(files, {check.WORKER_DOCKERFILE, *check.WORKER_FILES})
             Path(command[command.index("--iidfile") + 1]).write_text("sha256:fixture\n")
             self.assertEqual(command[command.index("--network") + 1], "none")
 
         with patch.object(check.subprocess, "run", side_effect=fake_build):
             self.assertEqual(check.build_image(check.ROOT), "sha256:fixture")
+
+    def test_core_build_context_excludes_worker_tools_tests_and_runtime_data(self) -> None:
+        def fake_build(command, **kwargs):
+            context = Path(command[-1])
+            files = {path.relative_to(context).as_posix()
+                     for path in context.rglob("*") if path.is_file()}
+            self.assertIn(core.DOCKERFILE, files)
+            self.assertIn("crates/core/src/bin/sales_fixture/unix_slot.rs", files)
+            self.assertEqual(
+                {name for name in files if not name.startswith("crates/core/src/")},
+                {core.DOCKERFILE, *core.INPUTS},
+            )
+            self.assertEqual(command[command.index("--network") + 1], "default")
+            Path(command[command.index("--iidfile") + 1]).write_text("sha256:core\n")
+
+        with patch.object(check.subprocess, "run", side_effect=fake_build):
+            self.assertEqual(core.build_core(), "sha256:core")
+            stdout = StringIO()
+            with redirect_stdout(stdout):
+                runpy.run_path(str(check.ROOT / "scripts/build_preview_core.py"), run_name="__main__")
+            self.assertEqual(stdout.getvalue(), "sha256:core\n")
 
     def test_docker_invocation_disables_network_and_cleans_up_on_timeout(self) -> None:
         with patch.object(check.subprocess, "run") as run:
@@ -29,6 +54,9 @@ class FixtureContainerTests(unittest.TestCase):
             self.assertIn("--read-only", command)
             self.assertEqual(command[command.index("--network") + 1], "none")
             self.assertNotIn("--mount", command)
+            for name in check.PROXY_VARIABLES:
+                self.assertIn(f"{name}=", command)
+                self.assertIn(f"{name.lower()}=", command)
 
             run.side_effect = [TimeoutExpired("docker", 30), CompletedProcess([], 0)]
             with self.assertRaises(TimeoutExpired):
