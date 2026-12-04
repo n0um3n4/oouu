@@ -16,6 +16,9 @@ sys.path.insert(0, str(ROOT))
 from tools.sales_csv import CONTRACT_ID, CURRENCY, MAX_SOURCE_BYTES, SalesSummary, summarize_sales  # noqa: E402
 from tools.sales_preview import VerifiedSalesReport, draft_sales_email  # noqa: E402
 from tools.sales_source import SOURCE_NAME, read_sales_fixture  # noqa: E402
+from tools.sales_xlsx import CONTRACT_ID as XLSX_CONTRACT_ID, summarize_sales_xlsx  # noqa: E402
+from tools.spec_harness import SpecError  # noqa: E402
+from tools.xlsx_sheet import SHEET_NAME  # noqa: E402
 
 
 def summary_fields(summary: SalesSummary) -> dict[str, object]:
@@ -45,9 +48,23 @@ def build_summary(data: bytes) -> dict[str, object]:
     return summary_fields(summarize_sales(data))
 
 
+def build_xlsx_summary(data: bytes) -> dict[str, object]:
+    summary = summarize_sales_xlsx(data)
+    return {
+        "source_sha256": summary.source_sha256,
+        "worksheet": SHEET_NAME,
+        "source_rows": summary.source_lines,
+        "xlsx_contract": XLSX_CONTRACT_ID,
+        "rows": len(summary.source_lines),
+        "currency": CURRENCY,
+        "total": summary.total,
+    }
+
+
 OPERATIONS = {
     b'{"schema_version":1,"operation":"sales.preview"}\n': ("sales.preview", build_preview),
     b'{"schema_version":1,"operation":"sales.summarize"}\n': ("sales.summarize", build_summary),
+    b'{"schema_version":1,"operation":"sales.summarize_xlsx"}\n': ("sales.summarize_xlsx", build_xlsx_summary),
 }
 MAX_HEADER_BYTES = max(map(len, OPERATIONS))
 MAX_REQUEST_BYTES = MAX_HEADER_BYTES + MAX_SOURCE_BYTES
@@ -60,7 +77,10 @@ def worker_response(source: BinaryIO) -> str:
     name, handler = selected
     data = source.read(MAX_SOURCE_BYTES + 1)
     response = json.dumps({"schema_version": 1, "result": name}, separators=(",", ":"))
-    payload = json.dumps(handler(data), indent=2)
+    try:
+        payload = json.dumps(handler(data), indent=2)
+    except SpecError as error:
+        raise SystemExit(str(error)) from None
     return f"{response}\n{payload}"
 
 

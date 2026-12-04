@@ -6,7 +6,8 @@ from io import StringIO
 import json
 from pathlib import Path
 import runpy
-from subprocess import CompletedProcess, TimeoutExpired
+from subprocess import CompletedProcess, TimeoutExpired, run
+import sys
 import unittest
 from unittest.mock import patch
 
@@ -73,25 +74,38 @@ class FixtureContainerTests(unittest.TestCase):
             "source_sha256": sha256(check.SUMMARY_INPUT).hexdigest(), "source_lines": [2, 3],
             "csv_contract": "synthetic-sales-csv-v1", "rows": 2, "currency": "MXN", "total": "0.09",
         }).encode(), b"")
+        workbook = check.archive_parts(check.fixture_parts().items())
+        xlsx_summary = CompletedProcess([], 0, check.XLSX_RESPONSE + json.dumps({
+            "source_sha256": sha256(workbook).hexdigest(), "worksheet": "Sales", "source_rows": [2, 3],
+            "xlsx_contract": "synthetic-sales-xlsx-v1", "rows": 2, "currency": "MXN", "total": "0.09",
+        }).encode(), b"")
+        formula = CompletedProcess([], 1, b"", b"sales XLSX formula cells are unsupported")
         rejected = CompletedProcess([], 1, b"", b"invalid sales worker request header")
         isolated = CompletedProcess([], 0, b"fixture worker isolation verified\n", b"")
         mismatch = CompletedProcess([], 0, b"unexpected", b"")
         with patch.object(check, "build_image", return_value="sha256:fixture"), \
              patch.object(check, "run_worker") as run, \
              patch.object(check, "run_socket_workflow") as slot:
-            run.side_effect = [success, summary, rejected, isolated]
+            run.side_effect = [success, summary, xlsx_summary, formula, rejected, isolated]
             self.assertEqual(check.qualify(driver)["status"], "passed")
             slot.assert_called_once_with("sha256:fixture", driver, success.stdout[len(check.RESPONSE):])
             for results, reason in (
                 ([mismatch], "diverged"),
                 ([success, mismatch], "invalid summary frame"),
                 ([success, CompletedProcess([], 0, check.SUMMARY_RESPONSE + b'{}', b"")], "wrong summary"),
-                ([success, summary, mismatch], "did not reject"),
-                ([success, summary, rejected, mismatch], "did not complete"),
+                ([success, summary, mismatch], "invalid summary frame"),
+                ([success, summary, xlsx_summary, mismatch], "did not reject an XLSX formula cache"),
+                ([success, summary, xlsx_summary, formula, mismatch], "did not reject an unframed request"),
+                ([success, summary, xlsx_summary, formula, rejected, mismatch], "did not complete"),
             ):
                 with self.subTest(reason=reason), self.assertRaisesRegex(AssertionError, reason):
                     run.side_effect = results
                     check.qualify(driver)
+
+    def test_direct_qualification_command_resolves_its_fixture_imports(self) -> None:
+        command = [sys.executable, str(check.ROOT / "scripts/check_fixture_container.py"), "--help"]
+        result = run(command, check=True, capture_output=True)
+        self.assertIn(b"path to the built Rust sales fixture driver", result.stdout)
 
     def test_socket_workflow_verifies_read_only_mount_preview_journal_and_replay(self) -> None:
         driver = Path("/synthetic/sales_fixture")

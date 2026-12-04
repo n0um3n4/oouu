@@ -41,6 +41,8 @@ Initial data-worker transport is a versioned internal request/response protocol,
 
 For the synthetic sales worker preview, the launcher creates a fresh mode 0700 directory. The trusted caller owns the mode 0600 socket and the worker sees the directory through a read-only mount. After the worker connects, the caller writes a version 1 frame and half-closes its write side. The worker sends one response frame and closes the connection. The caller removes the socket and may publish only a validated result. A timed-out or killed worker must be reaped and its slot discarded by the launcher.
 
+The version 1 `sales.summarize_xlsx` fixture operation accepts a workbook snapshot up to 1 MiB after the header. The response records the snapshot SHA-256, the `Sales` worksheet, source row numbers, and the exact MXN total under `synthetic-sales-xlsx-v1`. Formula cells with cached values fail the operation.
+
 ## 5. Capability records
 
 A capability binds a principal, workflow/run scope, allowed tool IDs, input artifact IDs or root grants, output directory, network destinations, expiration, and resource ceilings. Capabilities cannot be expanded by untrusted strings. At execution, intersect run permissions, tool permissions, user policy, and connector policy; denial in any layer denies the operation.

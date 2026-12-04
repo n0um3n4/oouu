@@ -7,11 +7,17 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 
 
 ROOT = Path(__file__).resolve().parents[1]
+if not __package__:
+    sys.path.insert(0, str(ROOT))
+from scripts.sales_xlsx_fixture import archive_parts, fixture_parts  # noqa: E402
+from tools.xlsx_package import WORKSHEET  # noqa: E402
+
 WORKER_DOCKERFILE = "deploy/worker.Dockerfile"
 WORKER_FILES = (
     "scripts/demo.py",
@@ -21,12 +27,17 @@ WORKER_FILES = (
     "tools/sales_preview.py",
     "tools/sales_source.py",
     "tools/sales_table.py",
+    "tools/sales_xlsx.py",
+    "tools/xlsx_package.py",
+    "tools/xlsx_sheet.py",
 )
 REQUEST = b'{"schema_version":1,"operation":"sales.preview"}\n'
 RESPONSE = b'{"schema_version":1,"result":"sales.preview"}\n'
 SUMMARY_REQUEST = b'{"schema_version":1,"operation":"sales.summarize"}\n'
 SUMMARY_RESPONSE = b'{"schema_version":1,"result":"sales.summarize"}\n'
 SUMMARY_INPUT = b"order_id,currency,amount\nfirst,MXN,0.10\nsecond,MXN,-0.01\n"
+XLSX_REQUEST = b'{"schema_version":1,"operation":"sales.summarize_xlsx"}\n'
+XLSX_RESPONSE = b'{"schema_version":1,"result":"sales.summarize_xlsx"}\n'
 PROXY_VARIABLES = ("ALL_PROXY", "FTP_PROXY", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY")
 NO_PROXY_ARGS = tuple(
     argument for name in PROXY_VARIABLES for spelling in (name, name.lower())
@@ -140,6 +151,14 @@ def run_socket_workflow(image: str, driver: Path, reviewed: bytes) -> None:
                            timeout=10, check=started)
 
 
+def check_summary(result: subprocess.CompletedProcess, response: bytes, expected: dict) -> None:
+    result.check_returncode()
+    if not result.stdout.startswith(response):
+        raise AssertionError("container worker returned an invalid summary frame")
+    if json.loads(result.stdout[len(response):]) != expected:
+        raise AssertionError("container worker returned the wrong summary")
+
+
 def qualify(driver: Path, root: Path = ROOT) -> dict[str, str]:
     image = build_image(root)
     source = (root / "examples" / "sales.fixture.csv").read_bytes()
@@ -149,16 +168,21 @@ def qualify(driver: Path, root: Path = ROOT) -> dict[str, str]:
     if result.stdout != RESPONSE + reviewed:
         raise AssertionError("container worker output diverged from the reviewed frame")
 
-    summary = run_worker(image, SUMMARY_REQUEST + SUMMARY_INPUT)
-    summary.check_returncode()
-    if not summary.stdout.startswith(SUMMARY_RESPONSE):
-        raise AssertionError("container worker returned an invalid summary frame")
-    payload = json.loads(summary.stdout[len(SUMMARY_RESPONSE):])
-    if payload != {
+    check_summary(run_worker(image, SUMMARY_REQUEST + SUMMARY_INPUT), SUMMARY_RESPONSE, {
         "source_sha256": sha256(SUMMARY_INPUT).hexdigest(), "source_lines": [2, 3],
         "csv_contract": "synthetic-sales-csv-v1", "rows": 2, "currency": "MXN", "total": "0.09",
-    }:
-        raise AssertionError("container worker returned the wrong summary")
+    })
+
+    parts = fixture_parts()
+    workbook = archive_parts(parts.items())
+    check_summary(run_worker(image, XLSX_REQUEST + workbook), XLSX_RESPONSE, {
+        "source_sha256": sha256(workbook).hexdigest(), "worksheet": "Sales", "source_rows": [2, 3],
+        "xlsx_contract": "synthetic-sales-xlsx-v1", "rows": 2, "currency": "MXN", "total": "0.09",
+    })
+    parts[WORKSHEET] = parts[WORKSHEET].replace(b"<v>0.10</v>", b"<f>1/10</f><v>0.10</v>")
+    formula = run_worker(image, XLSX_REQUEST + archive_parts(parts.items()))
+    if formula.returncode != 1 or formula.stdout or b"formula cells are unsupported" not in formula.stderr:
+        raise AssertionError("container worker did not reject an XLSX formula cache")
 
     invalid = run_worker(image, source)
     if invalid.returncode != 1 or invalid.stdout or b"invalid sales worker request header" not in invalid.stderr:
@@ -171,6 +195,8 @@ def qualify(driver: Path, root: Path = ROOT) -> dict[str, str]:
     run_socket_workflow(image, driver, reviewed)
     return {"status": "passed", "worker": "synthetic sales fixture",
             "preview": "matched reviewed frame", "summary": "matched independent exact total",
+            "xlsx_summary": "matched exact total and worksheet rows",
+            "xlsx_formula": "rejected cached formula value",
             "unframed_input": "rejected",
             "isolation": "non-root, loopback only, read-only root, zero capabilities",
             "rust_workflow": "published and replayed through a read-only socket mount"}

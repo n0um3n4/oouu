@@ -98,6 +98,7 @@ class SalesCsvTests(unittest.TestCase):
             for name in ("examples/sales.fixture.csv", "scripts/demo.py",
                          "tools/sales_csv.py", "tools/sales_preview.py", "tools/sales_table.py",
                          "tools/sales_source.py", "examples/sales-previous.fixture.csv",
+                         "tools/sales_xlsx.py", "tools/xlsx_package.py", "tools/xlsx_sheet.py",
                          "tools/spec_harness.py", "tools/__init__.py"):
                 target = root / name
                 target.parent.mkdir(parents=True, exist_ok=True)

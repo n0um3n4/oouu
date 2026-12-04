@@ -1,12 +1,19 @@
 """Check exact totals and reject unsupported workbook value semantics."""
 
 from hashlib import sha256
+import json
+from pathlib import Path
+import subprocess
+import sys
 from unittest import TestCase
 
 from scripts.sales_xlsx_fixture import add_shared_strings, add_styles, archive_parts, fixture_parts
 from tools.sales_xlsx import MAX_DATA_ROWS, summarize_sales_xlsx
 from tools.spec_harness import SpecError
 from tools.xlsx_package import SHARED_STRINGS, STYLES, WORKBOOK_RELATIONSHIPS, WORKSHEET
+
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 class SalesXlsxTests(TestCase):
@@ -87,3 +94,24 @@ class SalesXlsxTests(TestCase):
         parts[WORKSHEET] = parts[WORKSHEET].replace(b"</sheetData>", b"<row/>" * MAX_DATA_ROWS + b"</sheetData>")
         with self.assertRaisesRegex(SpecError, "at most 1,000 data rows"):
             summarize_sales_xlsx(archive_parts(parts.items()))
+
+    def test_worker_exposes_verified_rows_and_fails_closed_on_formula_caches(self) -> None:
+        command = [sys.executable, str(ROOT / "scripts/demo.py"), "--worker"]
+        request = b'{"schema_version":1,"operation":"sales.summarize_xlsx"}\n'
+        parts = fixture_parts()
+        source = archive_parts(parts.items())
+        result = subprocess.run(command, input=request + source, capture_output=True, check=True)
+        response, payload = result.stdout.split(b"\n", 1)
+        self.assertEqual(json.loads(response), {"schema_version": 1, "result": "sales.summarize_xlsx"})
+        self.assertEqual(json.loads(payload), {
+            "source_sha256": sha256(source).hexdigest(), "worksheet": "Sales", "source_rows": [2, 3],
+            "xlsx_contract": "synthetic-sales-xlsx-v1", "rows": 2, "currency": "MXN", "total": "0.09",
+        })
+        parts[WORKSHEET] = parts[WORKSHEET].replace(b"<v>0.10</v>", b"<f>1/10</f><v>0.10</v>")
+        rejected = subprocess.run(
+            command, input=request + archive_parts(parts.items()), capture_output=True, check=False,
+        )
+        self.assertEqual(rejected.returncode, 1)
+        self.assertEqual(rejected.stdout, b"")
+        self.assertIn(b"formula cells are unsupported", rejected.stderr)
+        self.assertNotIn(b"Traceback", rejected.stderr)
