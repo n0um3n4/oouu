@@ -25,6 +25,26 @@
       </form>
       <p id="notice" role="status"></p>
       <div id="workspace" hidden>
+        <form id="sales-import" aria-labelledby="import-title" hidden>
+          <h2 id="import-title">Summarize a sales file</h2>
+          <fieldset id="import-controls" aria-labelledby="import-title">
+            <label for="import-file">Sales spreadsheet</label>
+            <p id="import-hint">Choose a CSV or value-only XLSX up to 1 MiB. Use order_id, currency and amount columns with MXN amounts.</p>
+            <div class="import-fields">
+              <input id="import-file" type="file" accept=".csv,.xlsx" required aria-describedby="import-hint">
+              <button id="submit-import" type="submit">Summarize file</button>
+              <button id="check-import" type="button" hidden>Check import</button>
+            </div>
+          </fieldset>
+          <p id="import-status" role="status"></p>
+          <div id="import-summary" hidden>
+            <p id="import-total" class="total"></p>
+            <dl>
+              <dt>Rows</dt><dd id="import-rows"></dd>
+              <dt>Source SHA-256</dt><dd id="import-digest" class="digest"></dd>
+            </dl>
+          </div>
+        </form>
         <section aria-labelledby="history-title" class="history">
           <h2 id="history-title" tabindex="-1">Run history</h2>
           <fieldset id="run-controls" aria-labelledby="history-title">

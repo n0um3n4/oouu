@@ -40,6 +40,10 @@ export interface Preview {
   readonly body: string;
 }
 
+export type ImportReceipt =
+  | { readonly status: "running" | "rejected" | "unavailable" }
+  | { readonly status: "complete"; readonly total: string; readonly rows: number; readonly digest: string };
+
 class InvalidReply extends Error {
   constructor() {
     super("OOUU returned an invalid response.");
@@ -96,6 +100,37 @@ function runId(value: unknown): string {
 
 export function parseStart(value: unknown): string {
   return runId(object(value).id);
+}
+
+export function parseImportAvailability(value: unknown): boolean {
+  const { enabled } = object(value);
+  if (typeof enabled !== "boolean") {
+    throw new InvalidReply();
+  }
+  return enabled;
+}
+
+export function checkImportId(value: unknown, expected: string): void {
+  if (object(value).id !== expected) {
+    throw new InvalidReply();
+  }
+}
+
+export function parseImportReceipt(value: unknown): ImportReceipt {
+  const { status, summary } = object(value);
+  if (status === "running" || status === "rejected" || status === "unavailable") {
+    return { status };
+  }
+  if (status !== "complete") {
+    throw new InvalidReply();
+  }
+  const { currency, rows, total, source_sha256: digest } = object(summary);
+  if (currency !== "MXN" || typeof rows !== "number" || !Number.isInteger(rows) || rows < 1 || rows > 1000
+      || typeof total !== "string" || !/^-?(0|[1-9][0-9]{0,16})\.[0-9]{2}$/.test(total) || total === "-0.00"
+      || typeof digest !== "string" || !/^[a-f0-9]{64}$/.test(digest)) {
+    throw new InvalidReply();
+  }
+  return { status, total, rows, digest };
 }
 
 export function parseDemoCatalogue(value: unknown): DemoTemplate[] {

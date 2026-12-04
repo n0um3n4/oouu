@@ -27,6 +27,7 @@ body {
 
 .history,
 .review,
+#sales-import,
 #pairing {
   background: white;
   border: 1px solid #c7d4d5;
@@ -53,10 +54,20 @@ fieldset {
   min-inline-size: 0;
 }
 
-.pair-fields {
+#sales-import {
+  grid-column: 1 / -1;
+}
+
+.pair-fields,
+.import-fields {
   display: flex;
   flex-wrap: wrap;
   gap: .75rem;
+}
+
+#import-file {
+  box-sizing: border-box;
+  max-inline-size: 100%;
 }
 
 button,

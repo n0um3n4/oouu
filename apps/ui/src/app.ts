@@ -1,5 +1,6 @@
 import {
-  parseDemoCatalogue, parseDemoReport, parsePreview, parseRuns, parseSession, parseStart, statusLabels,
+  checkImportId, parseDemoCatalogue, parseDemoReport, parseImportAvailability, parseImportReceipt,
+  parsePreview, parseRuns, parseSession, parseStart, statusLabels,
 } from "./contract.js";
 import type { Run } from "./contract.js";
 
@@ -34,8 +35,27 @@ const demoControls = element("demo-controls", HTMLElement);
 const demoChoice = element("demo-choice", HTMLSelectElement);
 const requests = new Map<string, string>();
 const hint = element("preview-hint", HTMLElement);
+const importForm = element("sales-import", HTMLFormElement);
+const importControls = element("import-controls", HTMLFieldSetElement);
+const importFile = element("import-file", HTMLInputElement);
+const importSubmit = element("submit-import", HTMLButtonElement);
+const importCheck = element("check-import", HTMLButtonElement);
+const importStatus = element("import-status", HTMLElement);
+const importSummary = element("import-summary", HTMLElement);
+const importFields = {
+  total: element("import-total", HTMLElement),
+  rows: element("import-rows", HTMLElement),
+  digest: element("import-digest", HTMLElement),
+};
+const importMessages = {
+  running: "Import is running. Check again in a moment.",
+  complete: "Sales summary verified.",
+  rejected: "Could not verify a summary. Check the spreadsheet format and values.",
+  unavailable: "The isolated worker is unavailable. Restart the import preview to try again.",
+};
 
 let session: Session = readSession();
+let importKey: string | undefined;
 
 function readSession(): Session {
   try {
@@ -57,6 +77,13 @@ function displaySession() {
 function changeSession(next: Session) {
   session = next;
   displaySession();
+  if (next.kind === "unpaired") {
+    importForm.hidden = true;
+    importFile.value = "";
+    importStatus.textContent = "";
+    clearImportSummary();
+    setImportKey();
+  }
   try {
     if (next.kind === "paired") {
       sessionStorage.setItem(SESSION_KEY, next.token);
@@ -73,9 +100,11 @@ async function request(
   token: string,
   method: "GET" | "POST" = "GET",
   headers: Readonly<Record<string, string>> = {},
+  body: File | null = null,
 ): Promise<Response> {
   const response = await fetch(path, {
     method,
+    body,
     headers: { ...headers, Authorization: `Bearer ${token}` },
     mode: "same-origin",
     referrerPolicy: "same-origin",
@@ -97,6 +126,7 @@ async function perform(action: () => Promise<void>, failure: string) {
   const startedPaired = session.kind === "paired";
   pairControls.disabled = true;
   runControls.disabled = true;
+  importControls.disabled = true;
   notice.textContent = "";
   try {
     await action();
@@ -112,10 +142,50 @@ async function perform(action: () => Promise<void>, failure: string) {
   } finally {
     pairControls.disabled = false;
     runControls.disabled = false;
+    importControls.disabled = false;
     if (pairing.hidden !== startedPaired) {
       const target = pairing.hidden ? element("history-title", HTMLElement) : code;
       target.focus();
     }
+  }
+}
+
+function clearImportSummary() {
+  importSummary.hidden = true;
+  for (const field of Object.values(importFields)) {
+    field.textContent = "";
+  }
+}
+
+function setImportKey(key?: string) {
+  importKey = key;
+  importSubmit.disabled = key !== undefined;
+  importCheck.hidden = key === undefined;
+}
+
+async function checkImport(token: string, key: string) {
+  try {
+    const response = await request(`/api/sales-import/${key}`, token);
+    const receipt = parseImportReceipt(await response.json());
+    importStatus.textContent = importMessages[receipt.status];
+    if (receipt.status === "running") {
+      return;
+    }
+    setImportKey();
+    importFile.value = "";
+    if (receipt.status === "complete") {
+      importFields.total.textContent = `MXN ${receipt.total}`;
+      importFields.rows.textContent = String(receipt.rows);
+      importFields.digest.textContent = receipt.digest;
+      importSummary.hidden = false;
+    }
+    importSubmit.disabled = receipt.status === "unavailable";
+  } catch (error: unknown) {
+    if (!(error instanceof RequestFailed && error.status === 404)) {
+      throw error;
+    }
+    setImportKey();
+    importStatus.textContent = "No receipt is available for this upload. You can summarize the file again.";
   }
 }
 
@@ -239,7 +309,46 @@ async function loadWorkspace(token: string) {
   const catalogue = parseDemoCatalogue(await response.json());
   demoChoice.replaceChildren(...catalogue.map(({ id, title }) => new Option(title, id)));
   demoControls.hidden = catalogue.length === 0;
+  const imports = await request("/api/sales-import", token);
+  importForm.hidden = !parseImportAvailability(await imports.json());
 }
+
+importForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  if (session.kind !== "paired" || importKey !== undefined) {
+    return;
+  }
+  const file = importFile.files?.[0];
+  if (!file || file.size < 1 || file.size > 1024 * 1024) {
+    importStatus.textContent = "Choose a nonempty spreadsheet up to 1 MiB.";
+    return;
+  }
+  const format = file.name.toLowerCase().match(/\.(csv|xlsx)$/)?.[1];
+  if (format === undefined) {
+    importStatus.textContent = "Choose a CSV or XLSX file.";
+    return;
+  }
+  const { token } = session;
+  void perform(async () => {
+    const key = crypto.randomUUID().replaceAll("-", "");
+    setImportKey(key);
+    clearImportSummary();
+    importStatus.textContent = "Check import to look for an upload receipt.";
+    const response = await request(`/api/sales-import/${format}`, token, "POST", {
+      "Content-Type": "application/octet-stream", "Idempotency-Key": key,
+    }, file);
+    checkImportId(await response.json(), key);
+    importStatus.textContent = "Upload accepted. Check import to see the result.";
+  }, "Could not confirm the upload. Check import for a receipt.");
+});
+
+importCheck.addEventListener("click", () => {
+  if (session.kind === "paired" && importKey !== undefined) {
+    const { token } = session;
+    const key = importKey;
+    void perform(() => checkImport(token, key), "Could not confirm import status. Check import again.");
+  }
+});
 
 element("start-demo", HTMLButtonElement).addEventListener("click", () => {
   if (session.kind === "paired") {

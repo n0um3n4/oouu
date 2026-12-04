@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { createConnection } from "node:net";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createConnection, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -89,6 +90,116 @@ async function collectApplicationCoverage(page, origin, report) {
   report.merge(converter.toIstanbul());
 }
 
+async function importFrame(server) {
+  const options = { signal: AbortSignal.timeout(5000) };
+  const [peer] = await once(server, "connection", options);
+  const chunks = [];
+  peer.on("data", (chunk) => chunks.push(chunk));
+  await once(peer, "end", options);
+  return { peer, frame: Buffer.concat(chunks) };
+}
+
+async function exerciseImports(t, context, directory, report) {
+  const socket = join(directory, "imports.sock");
+  const peers = new Set();
+  const broker = createServer({ allowHalfOpen: true }, (peer) => {
+    peers.add(peer);
+    peer.once("close", () => peers.delete(peer));
+  });
+  t.after(() => {
+    for (const peer of peers) peer.destroy();
+    broker.close();
+  });
+  broker.listen(socket);
+  await once(broker, "listening");
+  chmodSync(socket, 0o600);
+  const { origin, code } = await previewServer(t, directory, ["--import-socket", socket]);
+  const page = await context.newPage();
+  page.setDefaultTimeout(5000);
+  await page.coverage.startJSCoverage();
+  await page.goto(origin);
+  const file = page.getByLabel("Sales spreadsheet");
+  const submit = page.getByRole("button", { name: "Summarize file" });
+  const check = page.getByRole("button", { name: "Check import" });
+  const message = (text) => page.getByText(text, { exact: true });
+  assert.equal(await file.isVisible(), false);
+  const pairingCode = page.getByLabel("Pairing code");
+  await pairingCode.fill(code);
+  await pairingCode.press("Enter");
+  const choose = (name, buffer) => file.setInputFiles({ name, mimeType: "application/octet-stream", buffer });
+  for (const [name, buffer, warning] of [
+    ["wrong.xls", Buffer.from("fixture"), "Choose a CSV or XLSX file."],
+    ["empty.csv", Buffer.alloc(0), "Choose a nonempty spreadsheet up to 1 MiB."],
+    ["large.csv", Buffer.alloc(1024 * 1024 + 1), "Choose a nonempty spreadsheet up to 1 MiB."],
+  ]) {
+    await choose(name, buffer);
+    await submit.click();
+    await message(warning).waitFor();
+  }
+
+  const snapshot = readFileSync(join(root, "examples", "sales-previous.fixture.csv"));
+  const digest = createHash("sha256").update(snapshot).digest("hex");
+  const routePath = `${origin}/api/sales-import/csv`;
+  await choose("Selected fixture.CSV", snapshot);
+  await page.route(routePath, async (route) => {
+    const accepted = await route.fetch();
+    assert.equal(accepted.status(), 202);
+    await route.abort();
+  });
+  const uploaded = importFrame(broker);
+  await submit.click();
+  await message("Could not confirm the upload. Check import for a receipt.").waitFor();
+  await page.unroute(routePath);
+  const { peer, frame } = await uploaded;
+  assert.deepEqual(frame, Buffer.concat([Buffer.from("sales.csv.v1\n"), snapshot]));
+  await check.click();
+  await message("Import is running. Check again in a moment.").waitFor();
+  peer.end(`ok\n${JSON.stringify({ currency: "MXN", total: "3.50", rows: 2, source_sha256: digest })}`);
+
+  async function checkUntil(text) {
+    const deadline = performance.now() + 5000;
+    while (!(await message(text).isVisible())) {
+      assert.ok(performance.now() < deadline, `Expected import status ${text}`);
+      await check.click();
+      await page.locator("#import-controls:enabled").waitFor();
+    }
+  }
+
+  await checkUntil("Sales summary verified.");
+  assert.equal(await page.locator("#import-total").textContent(), "MXN 3.50");
+  assert.equal(await page.locator("#import-rows").textContent(), "2");
+  assert.equal(await page.locator("#import-digest").textContent(), digest);
+  await page.setViewportSize({ width: 375, height: 720 });
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  const { violations } = await new AxeBuilder({ page }).analyze();
+  assert.deepEqual(violations.map(({ id }) => id), []);
+
+  await page.route(routePath, (route) => route.abort());
+  await choose("retry.csv", snapshot);
+  await submit.click();
+  await check.click();
+  await message("No receipt is available for this upload. You can summarize the file again.").waitFor();
+  await page.unroute(routePath);
+
+  for (const [reply, status] of [
+    ["rejected\n", "Could not verify a summary. Check the spreadsheet format and values."],
+    ["unavailable\n", "The isolated worker is unavailable. Restart the import preview to try again."],
+  ]) {
+    const sheet = Buffer.from("invalid workbook fixture");
+    await choose("bad.xlsx", sheet);
+    const request = importFrame(broker);
+    await submit.click();
+    await message("Upload accepted. Check import to see the result.").waitFor();
+    const { peer: worker, frame: bytes } = await request;
+    assert.deepEqual(bytes, Buffer.concat([Buffer.from("sales.xlsx.v1\n"), sheet]));
+    worker.end(reply);
+    await checkUntil(status);
+  }
+  assert.ok(await submit.isDisabled());
+  assert.equal(await page.locator("#import-summary").isVisible(), false);
+  await collectApplicationCoverage(page, origin, report);
+}
+
 test("Chromium pairs, reviews, cancels and safely recovers from errors", { timeout: 45_000 }, async (t) => {
   const python = process.env.OOUU_TEST_PYTHON;
   assert.ok(python, "set OOUU_TEST_PYTHON to the fixture worker interpreter path");
@@ -133,6 +244,7 @@ test("Chromium pairs, reviews, cancels and safely recovers from errors", { timeo
   await input.press("Enter");
   await view.click();
   await message("MXN 10.00");
+  assert.equal(await page.getByLabel("Sales spreadsheet").isVisible(), false);
   await message("sales-preview@example.invalid");
   assert.equal(await input.inputValue(), "");
   assert.match(await page.locator("#draft-body").textContent(), /Total: MXN 10\.00/);
@@ -248,6 +360,8 @@ test("Chromium pairs, reviews, cancels and safely recovers from errors", { timeo
   await reopened.getByRole("heading", { name: "Compare repair quotes" }).waitFor();
   await reopened.getByText("Source files and SHA-256 digests", { exact: true }).click();
   await reopened.getByText(originalDigest, { exact: true }).waitFor();
+
+  await exerciseImports(t, context, directory, report);
 
   // The pure protocol parser has its own unit coverage gate.
   const { lines: lineSummary, branches } = report.getCoverageSummary().data;

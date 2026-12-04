@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
-  parseDemoCatalogue, parseDemoReport, parsePreview, parseRuns, parseSession, parseStart, statusLabels,
+  checkImportId, parseDemoCatalogue, parseDemoReport, parseImportAvailability, parseImportReceipt,
+  parsePreview, parseRuns, parseSession, parseStart, statusLabels,
 } from "../dist/contract.js";
 
 const fixture = JSON.parse(readFileSync(new URL("../../../quality/demo-result.json", import.meta.url), "utf8"));
@@ -79,5 +80,32 @@ test("reads exact amounts and an unsent draft", () => {
     { rows: -1 },
   ]) {
     assert.throws(() => parsePreview({ ...fixture, ...overrides }), /invalid response/);
+  }
+});
+
+test("binds uploads to their receipts and validates the summary before rendering", () => {
+  assert.equal(parseImportAvailability({ enabled: true }), true);
+  assert.equal(parseImportAvailability({ enabled: false }), false);
+  assert.throws(() => parseImportAvailability({ enabled: "true" }), /invalid response/);
+  const key = "a".repeat(32);
+  checkImportId({ id: key }, key);
+  assert.throws(() => checkImportId({ id: "other" }, key), /invalid response/);
+
+  for (const status of ["running", "rejected", "unavailable"]) {
+    assert.deepEqual(parseImportReceipt({ status }), { status });
+  }
+  const summary = { rows: 2, total: "-0.09", currency: "MXN", source_sha256: "b".repeat(64) };
+  assert.deepEqual(parseImportReceipt({ status: "complete", summary }), {
+    status: "complete", rows: 2, total: "-0.09", digest: summary.source_sha256,
+  });
+  assert.throws(() => parseImportReceipt({ status: "unknown" }), /invalid response/);
+  assert.throws(() => parseImportReceipt({ status: "complete" }), /invalid response/);
+  for (const change of [
+    { currency: "USD" }, { rows: "2" }, { rows: 1.1 }, { rows: 0 }, { rows: 1001 },
+    { total: 1 }, { total: "1e9" }, { total: "-0.00" }, { total: "0.09\n" },
+    { source_sha256: null }, { source_sha256: "?" },
+  ]) {
+    assert.throws(() => parseImportReceipt({ status: "complete", summary: { ...summary, ...change } }),
+      /invalid response/);
   }
 });
