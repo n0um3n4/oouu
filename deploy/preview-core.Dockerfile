@@ -2,6 +2,7 @@ FROM docker.io/library/rust:1.95.0-bookworm@sha256:6258907abe69656e41cd992e0b705
 
 WORKDIR /source
 COPY Cargo.toml Cargo.lock ./
+COPY crates/api/ crates/api/
 COPY crates/core/ crates/core/
 COPY examples/sales.fixture.csv examples/spreadsheet_report_deterministic.json examples/
 COPY models/catalog/qwen2.5-0.5b-q4-k-m.json models/catalog/

@@ -8,6 +8,9 @@ Makefile
 README.md
 SECURITY.md
 VALIDATION_REPORT.md
+crates/api/Cargo.toml
+crates/api/src/main.rs
+crates/api/tests/http.rs
 crates/core/Cargo.toml
 crates/core/src/artifact.rs
 crates/core/src/bin/hardware_probe.rs

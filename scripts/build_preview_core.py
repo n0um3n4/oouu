@@ -9,6 +9,8 @@ DOCKERFILE = "deploy/preview-core.Dockerfile"
 INPUTS = (
     "Cargo.toml",
     "Cargo.lock",
+    "crates/api/Cargo.toml",
+    "crates/api/src/main.rs",
     "crates/core/Cargo.toml",
     "examples/sales.fixture.csv",
     "examples/spreadsheet_report_deterministic.json",
