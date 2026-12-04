@@ -36,7 +36,7 @@ class LocalModelSmokeTests(unittest.TestCase):
 
         with patch.object(smoke.platform, "system", return_value="Linux"), \
              patch.object(smoke.platform, "machine", return_value="x86_64"), \
-             patch.object(smoke, "check_artifact"), \
+             patch.object(smoke, "check_artifact") as verify, \
              patch.object(smoke.tarfile, "open") as archive, \
              patch.object(smoke.subprocess, "run") as run:
             archive.return_value.__enter__.return_value.extractall.side_effect = extract
@@ -46,6 +46,14 @@ class LocalModelSmokeTests(unittest.TestCase):
             self.assertIn("--offline", run.call_args.args[0])
             self.assertEqual(run.call_args.kwargs["timeout"], 40)
             self.assertEqual(run.call_args.kwargs["env"]["HF_HUB_OFFLINE"], "1")
+
+            for candidate in smoke.CpuCandidate:
+                with smoke.local_cpu_backend(Path("backend.tar.gz"), Path("public.gguf"),
+                                             candidate=candidate) as selected:
+                    self.assertEqual(selected.manifest["qualification"], "candidate")
+                    self.assertTrue(selected.manifest["id"].startswith(candidate.value.split("-q4-")[0]))
+                    verify.assert_called_with(Path("public.gguf"), selected.manifest["size_bytes"],
+                                              selected.manifest["sha256"])
 
             run.return_value.stdout = smoke.PROMPT + " banana"
             with self.assertRaisesRegex(ValueError, "expected the first answer"):

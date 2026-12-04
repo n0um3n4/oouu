@@ -135,6 +135,7 @@ examples/spreadsheet_report_deterministic.json
 examples/spreadsheet_report_draft.json
 examples/spreadsheet_report_email.json
 models/catalog/qwen2.5-0.5b-q4-k-m.json
+models/catalog/qwen2.5-1.5b-q4-k-m.json
 quality/VALIDATION_REPORT.md
 quality/blueprint-checks.json
 quality/coverage-fixture-worker.ini
@@ -147,6 +148,7 @@ quality/linux-compose-preview-smoke.json
 quality/linux-cpu-smoke.json
 quality/linux-guided-sales-smoke.json
 quality/linux-model-candidate-benchmark.json
+quality/linux-model-reference-benchmark.json
 quality/linux-offline-smoke.json
 quality/linux-sales-mapping-eval.json
 quality/linux-worker-container-smoke.json

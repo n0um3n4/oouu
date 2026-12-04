@@ -2,8 +2,10 @@
 """Run one bounded CPU completion using previously downloaded public assets."""
 
 import argparse
+from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
+from enum import StrEnum
 from hashlib import file_digest
 import json
 from pathlib import Path
@@ -15,7 +17,7 @@ from tempfile import TemporaryDirectory
 
 
 ROOT = Path(__file__).resolve().parents[1]
-CATALOG_PATH = ROOT / "models" / "catalog" / "qwen2.5-0.5b-q4-k-m.json"
+CATALOG = ROOT / "models" / "catalog"
 BACKEND = "llama.cpp b12972"
 BACKEND_BYTES = 23_771_043
 BACKEND_SHA256 = "8d3429e98b01976314212e41a2b710ecddccf3323692f3e6bb6e7ce6d628f639"
@@ -28,6 +30,11 @@ PROMPT = (
     "finally cherry. Answer:"
 )
 EXPECTED = "cherry"
+
+
+class CpuCandidate(StrEnum):
+    SMALL = "qwen2.5-0.5b-q4-k-m"
+    REFERENCE = "qwen2.5-1.5b-q4-k-m"
 
 
 def check_artifact(path: Path, size: int, expected: str) -> None:
@@ -71,10 +78,12 @@ class LocalCpuBackend:
 
 
 @contextmanager
-def local_cpu_backend(archive: Path, model: Path):
+def local_cpu_backend(
+    archive: Path, model: Path, *, candidate: CpuCandidate = CpuCandidate.SMALL,
+) -> Iterator[LocalCpuBackend]:
     if (platform.system(), platform.machine()) != ("Linux", "x86_64"):
         raise ValueError("the pinned backend smoke requires Linux x86_64")
-    manifest = json.loads(CATALOG_PATH.read_text(encoding="utf-8"))
+    manifest = json.loads((CATALOG / f"{candidate.value}.json").read_text(encoding="utf-8"))
     check_artifact(archive, BACKEND_BYTES, BACKEND_SHA256)
     check_artifact(model, manifest["size_bytes"], manifest["sha256"])
 

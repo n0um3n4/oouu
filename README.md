@@ -1,10 +1,10 @@
 # Local Agent Workflows — engineering blueprint
 
-**Revision:** 0.1, 2026-12-03. **Status:** proposed architecture and implementation backlog, with executable specification checks. **Audience:** ordinary laptop users; implementers are experienced engineers.
+Revision 0.1 includes a runnable developer preview and the roadmap for a consumer release.
 
 Build a local-first application that downloads suitable public model weights, runs inference on the user's machine, and coordinates specialized agents and deterministic tools through reliable workflows. The first useful task is: find selected spreadsheets, calculate a verifiable report, prepare an email, and send only within the user's approved scope.
 
-This package contains the roadmap, product requirements, architecture, eight RFCs, fourteen ADRs, language guidelines, performance and security plans, a detailed backlog, example contracts, a Makefile, and a small tested Python specification harness. **It does not contain a finished agent runtime, user interface, model downloader, inference engine, or email sender.** No model weights or customer files are included. Coverage of the specification harness is distinct from coverage of the future framework.
+The preview includes CLI and loopback browser workflows, isolated spreadsheet summaries, verified run history, and local state recovery. Use the roadmap for planned product capabilities and the validation report for measured preview results. [Roadmap](docs/ROADMAP.md) · [Validation report](quality/VALIDATION_REPORT.md)
 
 ## Start here
 
@@ -93,6 +93,8 @@ OOUU_BACKEND_ARCHIVE=/path/to/backend.tar.gz OOUU_MODEL_GGUF=/path/to/model.gguf
 
 The [recorded benchmark](quality/linux-model-candidate-benchmark.json) reports timing, per-process peak memory and quality separately. The model remains an evaluation candidate.
 
+Set `OOUU_MODEL_CANDIDATE=qwen2.5-1.5b-q4-k-m` and supply the pinned larger model file to measure it on the same corpus and CPU settings. [1.5B candidate manifest](models/catalog/qwen2.5-1.5b-q4-k-m.json) · [Recorded reference benchmark](quality/linux-model-reference-benchmark.json)
+
 Build the Rust driver with `cargo build --locked -p oouu-core --bin sales_fixture`, then run `python3 -m scripts.assist_sales_mapping BACKEND_ARCHIVE MODEL_GGUF` for the guided local fixture. The candidate sees the synthetic header names. The operator must type the supported amount column before the Rust demo calculates a report and unsent draft.
 
 Run `make fixture-worker-check` as a non-root user on a Linux Docker host. It checks the reviewed preview, exact CSV and XLSX summaries, and rejection of cached formulas. It also checks journal replay and the Rust XLSX result through a read-only worker socket mount. The fixture driver uses `sales_fixture isolated <socket-path> [artifact-directory]` with a worker provisioned by a trusted launcher.
@@ -165,7 +167,7 @@ To review an existing fixture journal, build with `npm --prefix apps/ui run buil
 
 To keep demo history between sessions, supply a private local artifact directory and append `--run-demos` to that service command.
 
-Run `npm --prefix apps/ui exec --offline -- playwright install chromium` once to provision the test browser, then run `make ui-preview-check` for contract and Chromium tests. Consumer setup, browser-driven task launch and model selection remain release work.
+Run `npm --prefix apps/ui exec --offline -- playwright install chromium` once to provision the test browser, then run `make ui-preview-check` for contract and Chromium tests. Guided consumer setup, browser file imports, and qualified model selection remain release work.
 
 ## Delivery boundaries
 

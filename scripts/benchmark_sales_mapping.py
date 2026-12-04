@@ -14,10 +14,11 @@ from scripts.smoke_local_model import (
     CONTEXT_TOKENS,
     GENERATION_LIMIT,
     THREADS,
+    CpuCandidate,
 )
 
 
-def benchmark(archive: Path, model: Path) -> dict:
+def benchmark(archive: Path, model: Path, *, candidate: CpuCandidate = CpuCandidate.SMALL) -> dict:
     system = platform.uname()
     if (system.system, system.machine) != ("Linux", "x86_64"):
         raise ValueError("the CPU candidate benchmark requires Linux x86_64")
@@ -31,7 +32,7 @@ def benchmark(archive: Path, model: Path) -> dict:
         raise ValueError("run the benchmark in a fresh process without previous children")
 
     start = perf_counter_ns()
-    evaluation = evaluate(archive, model)
+    evaluation = evaluate(archive, model, candidate=candidate)
     elapsed = perf_counter_ns() - start
     peak_child_kib = getrusage(RUSAGE_CHILDREN).ru_maxrss
     if peak_child_kib <= 0:
@@ -41,6 +42,7 @@ def benchmark(archive: Path, model: Path) -> dict:
         "schema_version": 1,
         "scope": "synthetic Linux CPU column-mapping candidate",
         "qualification": "candidate",
+        "cpu_candidate": candidate.value,
         "host": {
             "os": system.system,
             "architecture": system.machine,
@@ -69,9 +71,13 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("backend_archive", type=Path)
     parser.add_argument("model_gguf", type=Path)
+    parser.add_argument(
+        "--candidate", type=CpuCandidate, choices=list(CpuCandidate),
+        default=os.environ.get("OOUU_MODEL_CANDIDATE", CpuCandidate.SMALL),
+    )
     args = parser.parse_args()
     try:
-        result = benchmark(args.backend_archive, args.model_gguf)
+        result = benchmark(args.backend_archive, args.model_gguf, candidate=args.candidate)
     except ValueError as error:
         parser.exit(2, f"{error}\n")
     print(json.dumps(result, indent=2))

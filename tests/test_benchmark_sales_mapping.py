@@ -30,12 +30,13 @@ class SalesMappingBenchmarkTests(unittest.TestCase):
     def test_records_elapsed_time_peak_child_memory_and_quality(self) -> None:
         with patch.object(candidate, "perf_counter_ns", side_effect=[1_000, 19_001_000]):
             report = candidate.benchmark(self.archive, self.model)
-        self.evaluate.assert_called_once_with(self.archive, self.model)
+        self.evaluate.assert_called_once_with(self.archive, self.model, candidate=candidate.CpuCandidate.SMALL)
         self.assertEqual(report["measurements"], {"elapsed_ms": 19, "max_waited_child_rss_kib": 1024})
         self.assertEqual(report["conditions"]["network_interfaces"], ["lo"])
         self.assertEqual(report["host"]["logical_cpus_available"], 2)
         self.assertEqual(report["evaluation"], self.evaluation)
         self.assertEqual(report["qualification"], "candidate")
+        self.assertEqual(report["cpu_candidate"], "qwen2.5-0.5b-q4-k-m")
 
     def test_refuses_a_networked_or_previously_used_process(self) -> None:
         self.interfaces.return_value = [(1, "lo"), (2, "eth0")]
@@ -56,12 +57,24 @@ class SalesMappingBenchmarkTests(unittest.TestCase):
 
     def test_cli_emits_json_and_returns_nonzero_for_a_failed_preflight(self) -> None:
         args = ["benchmark_sales_mapping.py", str(self.archive), str(self.model)]
-        with patch.object(sys, "argv", args), patch("builtins.print") as output:
+        with patch.object(sys, "argv", args), patch("builtins.print") as output, \
+             patch.dict(candidate.os.environ, {"OOUU_MODEL_CANDIDATE": "qwen2.5-1.5b-q4-k-m"}):
             candidate.main()
-        self.assertEqual(json.loads(output.call_args.args[0])["evaluation"], self.evaluation)
+        report = json.loads(output.call_args.args[0])
+        self.assertEqual(report["evaluation"], self.evaluation)
+        self.assertEqual(report["cpu_candidate"], "qwen2.5-1.5b-q4-k-m")
+        self.evaluate.assert_called_once_with(self.archive, self.model, candidate=candidate.CpuCandidate.REFERENCE)
         with patch.object(sys, "argv", args), patch.object(candidate.platform, "uname") as uname, \
                 patch("sys.stderr"):
             uname.return_value = SimpleNamespace(system="Darwin", machine="arm64")
             with self.assertRaises(SystemExit) as raised:
                 candidate.main()
         self.assertEqual(raised.exception.code, 2)
+
+    def test_cli_accepts_only_pinned_candidate_names(self) -> None:
+        args = ["benchmark_sales_mapping.py", str(self.archive), str(self.model),
+                "--candidate", "./custom.json"]
+        with patch.object(sys, "argv", args), patch("sys.stderr"), self.assertRaises(SystemExit) as raised:
+            candidate.main()
+        self.assertEqual(raised.exception.code, 2)
+        self.evaluate.assert_not_called()

@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 import re
 
-from scripts.smoke_local_model import BACKEND, BACKEND_SHA256, ROOT, local_cpu_backend
+from scripts.smoke_local_model import BACKEND, BACKEND_SHA256, ROOT, CpuCandidate, local_cpu_backend
 
 
 CORPUS = ROOT / "examples" / "evals" / "sales-column-mapping.v1.json"
@@ -70,11 +70,11 @@ def grade(stdout: str, prompt: str, case: dict) -> tuple[str, str | None]:
     return ("unnecessary_abstention" if observed == UNKNOWN else "wrong_mapping"), observed
 
 
-def evaluate(archive: Path, model: Path) -> dict:
+def evaluate(archive: Path, model: Path, *, candidate: CpuCandidate = CpuCandidate.SMALL) -> dict:
     data = CORPUS.read_bytes()
     cases = load_cases(data)
     trials = []
-    with local_cpu_backend(archive, model) as backend:
+    with local_cpu_backend(archive, model, candidate=candidate) as backend:
         for case in cases:
             prompt = prompt_for(case)
             response = backend.complete(prompt, grammar=grammar_for(case["columns"]))

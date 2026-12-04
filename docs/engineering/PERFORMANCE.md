@@ -82,6 +82,13 @@ Account for downloaded model, temporary download, verification and rollback need
 
 Run `make model-candidate-benchmark` on Linux x86-64 with `OOUU_BACKEND_ARCHIVE` and `OOUU_MODEL_GGUF` set to the previously downloaded pinned files. The command starts a fresh evaluator with only a loopback network interface. It records elapsed time for the entire synthetic column-mapping evaluation, the largest peak RSS of any waited-for llama.cpp child in KiB, and quality outcomes for both corpus splits. Each case starts a new backend process. The elapsed time includes asset verification, extraction, model loads and grading. Whole-machine and concurrent workflow memory still need separate measurements. [Linux resource accounting](https://man7.org/linux/man-pages/man2/getrusage.2.html)
 
+The 0.5B and 1.5B candidates ran the same frozen 20-case corpus on Linux x86-64 with the same pinned backend and inference settings. The larger candidate reproduced 17 correct outcomes, including 7 of 8 held-out cases, in two offline runs. The table reports one observation for each candidate. The held-out scores describe this corpus and both profiles remain candidates.
+
+| Candidate | All cases | Held-out cases | Elapsed seconds | Largest child RSS (KiB) |
+| --- | ---: | ---: | ---: | ---: |
+| [Qwen 0.5B](../../quality/linux-model-candidate-benchmark.json) | 13/20 | 5/8 | 34.9 | 614,348 |
+| [Qwen 1.5B](../../quality/linux-model-reference-benchmark.json) | 17/20 | 7/8 | 57.2 | 1,813,712 |
+
 Each benchmark result records:
 
 - OS version, architecture, CPU model/instruction set, physical RAM and available RAM at start.
