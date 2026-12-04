@@ -71,10 +71,10 @@ def main() -> None:
         )
     ordered += ["docs/SOURCES.md", "quality/VALIDATION_REPORT.md",
                 "AGENTS.md", "CONTRIBUTING.md", "SECURITY.md"]
-    sections = ["# Local Agent Workflows — complete engineering guide\n",
-                "Revision 0.1 · 2026-12-03. Proposed framework; tested specification scaffold only.\n",
-                "The companion ZIP contains editable source files, schemas, examples, tests, and Makefile. "
-                "This guide consolidates the full planning documents. No production runtime is implemented.\n",
+    sections = ["# Local Agent Workflows — engineering guide\n",
+                "Revision 0.1. Developer preview and consumer release plan.\n",
+                "The companion ZIP contains source files, schemas, runnable examples, tests, and the Makefile. "
+                "The validation report describes the preview and the roadmap tracks the remaining release gates.\n",
                 "## Documents\n"]
     for name in ordered:
         sections.append(f"- [{name}](#{anchor(name)})")

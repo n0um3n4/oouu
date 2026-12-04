@@ -1,6 +1,6 @@
 # Delivery roadmap: local agent workflows
 
-Status: proposed engineering plan, 2026-12-03. This package is a blueprint and reference-validation scaffold. No milestone below is claimed complete, and no proposed coverage, safety, latency, memory, or adoption target is claimed achieved.
+The repository includes a runnable developer preview and the engineering plan for the consumer release. The milestone conditions below remain open. The validation report records measured results and their scope. [Preview validation](../quality/VALIDATION_REPORT.md)
 
 ## 1. Product outcome
 
@@ -78,11 +78,15 @@ Evaluation, security, and testing begin at M0. Their later milestones mean compl
 
 The deterministic Rust sales demo runs the synthetic CSV-to-draft workflow and records results, tool attempts, and recovery outcomes. The [Linux CPU smoke result](../quality/linux-cpu-smoke.json) establishes that the pinned evaluation candidate can generate a synthetic completion. The [guided offline fixture](../quality/linux-guided-sales-smoke.json) exercises a real model proposal followed by operator confirmation. The M1 exit still requires task and platform qualification for production model use. Separate [offline smoke checks](../quality/linux-offline-smoke.json) passed in a Linux network namespace with only loopback. The production worker, UI, and Compose stack remain open release gates.
 
-The [first constrained sales-mapping evaluation](../quality/linux-sales-mapping-eval.json) scored 13 of 20, including 5 of 8 held-out cases. The candidate remains unqualified. The deterministic fixture workflow is still the verified calculation path.
+The first constrained sales-mapping evaluation scored 13 of 20, including 5 of 8 held-out cases. The offline candidate benchmark reproduced those counts in 34.9 seconds on the tested host, with a per-child peak of 614,348 KiB. The candidate remains unqualified. The deterministic fixture workflow is the verified calculation path. [Candidate benchmark](../quality/linux-model-candidate-benchmark.json)
 
 The [Linux fixture worker container check](../quality/linux-worker-container-smoke.json) verified the reviewed preview and exact summary of a second synthetic CSV. The container ran with a read-only root, loopback-only networking, a non-root UID, and zero effective capabilities. Rust published and replayed a journaled preview with the worker limited to a single read-only socket directory. Production worker scheduling and full deployment qualification remain open.
 
 The same container check verifies an exact MXN summary from a bounded, value-only XLSX workbook and rejects an equivalent workbook with a cached formula. Rust checks the exact snapshot digest, worksheet, rows and total format through the isolated socket. The broader XLSX import and edit contracts remain open.
+
+Seven everyday examples use typed read, verify and present stages to produce reports with input provenance. They run from the command line and from the paired browser preview. The browser journals bounded requests, accepts a retry under the original request ID, and verifies saved output before replay. Chromium exercised all examples and reopened their history after a restart. A separate process-termination test verified recovery of an unfinished tool attempt and completion of the next accepted job. These checks cover bundled synthetic data. [Everyday workflow demos](../README.md#everyday-workflow-demos)
+
+Before an invited Linux x86-64 CPU pilot, qualify a model on a reviewed task corpus and test scoped uploads and worker leases with cancellation, recovery and low-memory cases. The pilot also needs guided setup, accessibility and local-state recovery on a clean supported host. Signed distribution, upgrade and rollback evidence, additional platform qualification and observed pilot use remain release work.
 
 The [Linux Compose fixture check](../quality/linux-compose-preview-smoke.json) ran that workflow in two offline containers and verified replay from a fresh Rust container. The paired developer browser shows saved totals, evidence, and draft emails. It requests durable cancellation for active runs. On Linux, the [preview command](../README.md#local-browser-preview) serves the verified Compose result from a temporary journal. Guided setup, task launch, and the inference supervisor remain consumer release gates.
 

@@ -126,7 +126,7 @@ The spreadsheet-to-draft example has its own `make rust-demo` command.
 
 ## Local browser preview
 
-After installing the locked UI dependencies, run `make browser-demos` to open a local session with the seven bundled examples. Open the printed loopback URL, pair, then choose an example and select **Run example**. Run history preserves the report until the launcher stops and removes its temporary state.
+With Node 22.22.2, run `npm --prefix apps/ui ci --ignore-scripts` to install the locked UI dependencies, then run `make browser-demos`. Open the printed loopback URL, pair, then choose an example and select **Run example**. Run history preserves the report until the launcher stops and removes its temporary state.
 
 To keep completed demo reports across browser sessions, choose a private state directory on the local filesystem. Pair again after each restart and reopen the saved runs from history.
 
