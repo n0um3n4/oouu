@@ -171,6 +171,7 @@ scripts/evaluate_sales_mapping.py
 scripts/launch_preview.py
 scripts/package_blueprint.py
 scripts/run_tests.py
+scripts/sales_import_broker.py
 scripts/sales_xlsx_fixture.py
 scripts/smoke_local_model.py
 scripts/summarize_local_sales.py
@@ -185,6 +186,7 @@ tests/test_package_blueprint.py
 tests/test_preview_compose.py
 tests/test_run_tests.py
 tests/test_sales_csv.py
+tests/test_sales_import_broker.py
 tests/test_sales_source.py
 tests/test_sales_xlsx.py
 tests/test_smoke_local_model.py

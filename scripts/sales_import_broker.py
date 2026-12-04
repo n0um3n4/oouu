@@ -1,0 +1,79 @@
+"""Serve one bounded spreadsheet import at a time from the trusted launcher."""
+
+from pathlib import Path
+import signal
+import socket
+import subprocess
+from tempfile import TemporaryDirectory
+from time import monotonic
+
+from scripts.check_preview_compose import require_local_docker
+from scripts.demo import read_request
+from scripts.summarize_local_sales import Format, SalesWorker, SnapshotRejected, prepare_worker, sales_driver
+from tools.sales_table import MAX_SOURCE_BYTES
+
+
+FORMATS = {b"sales.csv.v1\n": Format.CSV, b"sales.xlsx.v1\n": Format.XLSX}
+
+
+def process_import(connection: socket.socket, worker: SalesWorker) -> bool:
+    """Return whether the broker can safely accept another worker request."""
+    try:
+        request = read_request(connection, monotonic() + 5)
+        format = FORMATS.get(request.readline(32))
+        snapshot = request.read()
+        if format is None or not 0 < len(snapshot) <= MAX_SOURCE_BYTES:
+            raise SnapshotRejected("invalid import request")
+    except (OSError, SystemExit, SnapshotRejected):
+        send_reply(connection, b"rejected\n")
+        return True
+    try:
+        summary = worker.summarize(format, snapshot)
+    except SnapshotRejected:
+        send_reply(connection, b"rejected\n")
+    except (OSError, subprocess.SubprocessError, AssertionError):
+        send_reply(connection, b"unavailable\n")
+        return False
+    else:
+        send_reply(connection, b"ok\n" + summary)
+    return True
+
+
+def send_reply(connection: socket.socket, reply: bytes) -> None:
+    connection.settimeout(5)
+    try:
+        connection.sendall(reply)
+    except OSError:
+        # The browser service may have shut down while the worker was running.
+        pass
+
+
+def launch_imports(root: Path, command: list[str | Path]) -> int:
+    worker = prepare_worker(root, sales_driver(root), require_local_docker())
+    with TemporaryDirectory(prefix="oouu-import-broker-") as directory, \
+         socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
+        endpoint = Path(directory) / "job.sock"
+        listener.bind(str(endpoint))
+        endpoint.chmod(0o600)
+        listener.listen(1)
+        listener.settimeout(0.2)
+        app = subprocess.Popen([*command, "--import-socket", endpoint], cwd=root)
+        try:
+            while app.poll() is None:
+                try:
+                    connection, _ = listener.accept()
+                except TimeoutError:
+                    continue
+                with connection:
+                    if not process_import(connection, worker):
+                        listener.close()
+                        break
+            return app.wait()
+        finally:
+            if app.poll() is None:
+                app.send_signal(signal.SIGINT)
+                try:
+                    app.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    app.kill()
+                    app.wait()

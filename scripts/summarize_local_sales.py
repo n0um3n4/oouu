@@ -1,6 +1,7 @@
 """Summarize one explicitly selected local spreadsheet with an isolated worker."""
 
 import argparse
+from dataclasses import dataclass
 from enum import StrEnum
 import os
 from pathlib import Path
@@ -10,7 +11,7 @@ import sys
 from tempfile import TemporaryDirectory
 
 from scripts.check_fixture_container import ROOT, build_image, isolated_worker_slot
-from scripts.check_preview_compose import require_local_docker, require_worker_host
+from scripts.check_preview_compose import LocalDocker, require_local_docker, require_worker_host
 from tools.sales_table import MAX_SOURCE_BYTES
 
 
@@ -46,28 +47,46 @@ def read_snapshot(path: Path) -> bytes:
         raise SnapshotRejected("Could not read the selected file. Choose a readable regular file.") from error
 
 
-def summarize(format: Format, source: Path, root: Path = ROOT) -> bytes:
+@dataclass(frozen=True, slots=True)
+class SalesWorker:
+    driver: Path
+    image: str
+    environment: dict[str, str]
+
+    def summarize(self, format: Format, snapshot: bytes) -> bytes:
+        with TemporaryDirectory(prefix="oouu-sales-import-") as directory:
+            with isolated_worker_slot(self.image, Path(directory), env=self.environment) as endpoint:
+                try:
+                    summary = subprocess.check_output(
+                        [self.driver, f"summarize-{format}", "isolated", endpoint],
+                        input=snapshot, stderr=subprocess.DEVNULL, timeout=20, env={},
+                    )
+                except subprocess.CalledProcessError as error:
+                    raise SnapshotRejected(
+                        f"Could not verify the {format.upper()} sales summary. Check the file format, "
+                        "order_id,currency,amount header, MXN amounts and 1,000-row limit."
+                    ) from error
+        return summary
+
+
+def sales_driver(root: Path) -> Path:
     driver = root / "target/debug/sales_fixture"
     if not driver.is_file():
-        raise SystemExit("Build the sales driver with make sales-import.")
-    engine = require_local_docker()
-    snapshot = read_snapshot(source)
+        raise SystemExit("Build the sales driver with make sales-import or make browser-imports.")
+    return driver
+
+
+def prepare_worker(root: Path, driver: Path, engine: LocalDocker) -> SalesWorker:
     env = engine.environment()
     require_worker_host(env, compose=False)
-    image = build_image(root, env=env)
-    with TemporaryDirectory(prefix="oouu-sales-import-") as directory:
-        with isolated_worker_slot(image, Path(directory), env=env) as endpoint:
-            try:
-                summary = subprocess.check_output(
-                    [driver, f"summarize-{format}", "isolated", endpoint],
-                    input=snapshot, stderr=subprocess.DEVNULL, timeout=20, env={},
-                )
-            except subprocess.CalledProcessError as error:
-                raise SnapshotRejected(
-                    f"Could not verify the {format.upper()} sales summary. Check the file format, "
-                    "order_id,currency,amount header, MXN amounts and 1,000-row limit."
-                ) from error
-    return summary
+    return SalesWorker(driver, build_image(root, env=env), env)
+
+
+def summarize(format: Format, source: Path, root: Path = ROOT) -> bytes:
+    driver = sales_driver(root)
+    engine = require_local_docker()
+    snapshot = read_snapshot(source)
+    return prepare_worker(root, driver, engine).summarize(format, snapshot)
 
 
 def main() -> None:

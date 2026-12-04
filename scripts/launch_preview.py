@@ -10,6 +10,7 @@ import sys
 from tempfile import TemporaryDirectory
 
 from scripts.check_preview_compose import ROOT, completed_artifacts
+from scripts.sales_import_broker import launch_imports
 
 
 def private_state_directory(directory: Path) -> Path:
@@ -26,7 +27,9 @@ def private_state_directory(directory: Path) -> Path:
     return directory
 
 
-def launch(root: Path = ROOT, *, demos_only: bool = False, state_dir: Path | None = None) -> int:
+def launch(
+    root: Path = ROOT, *, demos_only: bool = False, state_dir: Path | None = None, imports: bool = False,
+) -> int:
     if state_dir is not None and not demos_only:
         raise SystemExit("Select --demos-only to use a persistent demo state directory.")
     binary = root / "target/debug/oouu-api"
@@ -42,9 +45,10 @@ def launch(root: Path = ROOT, *, demos_only: bool = False, state_dir: Path | Non
     try:
         with prepared as artifacts:
             print("Open the loopback URL and enter the pairing code. Press Ctrl-C to stop.", flush=True)
-            return subprocess.run(
-                [binary, "0", Path(artifacts), ui, "--run-demos"], cwd=root, check=False,
-            ).returncode
+            command = [binary, "0", Path(artifacts), ui, "--run-demos"]
+            if imports:
+                return launch_imports(root, command)
+            return subprocess.run(command, cwd=root, check=False).returncode
     except KeyboardInterrupt:
         return 130
 
@@ -53,5 +57,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--demos-only", action="store_true", help="serve the bundled examples")
     parser.add_argument("--state-dir", type=Path, help="keep bundled demo runs in the chosen directory")
+    parser.add_argument("--imports", action="store_true", help="enable one isolated sales import at a time")
     options = parser.parse_args()
-    sys.exit(launch(demos_only=options.demos_only, state_dir=options.state_dir))
+    sys.exit(launch(demos_only=options.demos_only, state_dir=options.state_dir, imports=options.imports))

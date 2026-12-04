@@ -41,6 +41,8 @@ Initial data-worker transport is a versioned internal request/response protocol,
 
 For the synthetic sales worker preview, the launcher creates a fresh mode 0700 directory. The trusted caller owns the mode 0600 socket and the worker sees the directory through a read-only mount. After the worker connects, the caller writes a version 1 frame and half-closes its write side. The worker sends one response frame and closes the connection. The caller removes the socket and may publish only a validated result. A timed-out or killed worker must be reaped and its slot discarded by the launcher.
 
+For a browser import, Rust sends `sales.csv.v1\n` or `sales.xlsx.v1\n` followed by up to 1 MiB of selected bytes over a separate private launcher socket, then half-closes the connection. The launcher replies with `ok\n` and a verified JSON summary, `rejected\n`, or `unavailable\n`, then closes the connection. The last outcome disables new imports for the session. The upload protocol carries no filename, host path, command or network destination.
+
 The version 1 `sales.summarize_xlsx` fixture operation accepts a workbook snapshot up to 1 MiB after the header. The response records the snapshot SHA-256, the `Sales` worksheet, source row numbers, and the exact MXN total under `synthetic-sales-xlsx-v1`. Formula cells with cached values fail the operation.
 
 ## 5. Capability records
