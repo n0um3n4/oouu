@@ -3,6 +3,7 @@
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use http_body_util::{BodyExt, Limited};
 use hyper::body::{Body, Bytes};
@@ -55,7 +56,21 @@ pub(crate) struct SalesImports {
 struct Receipts {
     latest: Option<ImportReceipt>,
     journal: Option<ImportJournal>,
-    blocked: bool,
+    write_state: ReceiptWriteState,
+}
+
+#[derive(Debug, Default, Eq, PartialEq)]
+enum ReceiptWriteState {
+    #[default]
+    Ready,
+    StorageExhausted,
+    RestartRequired,
+}
+
+struct ReceiptWrite {
+    ticket: Option<ActiveImport>,
+    result: Option<ImportCompletion>,
+    permit: OwnedSemaphorePermit,
 }
 
 enum Admission {
@@ -78,7 +93,7 @@ impl From<JournalError> for Admission {
 
 impl Receipts {
     fn begin(&mut self, identity: ImportIdentity) -> Admission {
-        if self.blocked {
+        if self.write_state == ReceiptWriteState::RestartRequired {
             return Admission::Unavailable;
         }
         if let Some(last) = &self.latest {
@@ -109,23 +124,46 @@ impl Receipts {
         Admission::Start(ticket)
     }
 
-    fn finish(&mut self, ticket: Option<ActiveImport>, reply: Option<ImportCompletion>) {
-        let result = match (ticket, reply) {
+    fn finish(
+        &mut self,
+        ticket: Option<ActiveImport>,
+        reply: Option<ImportCompletion>,
+    ) -> Option<(ActiveImport, ImportCompletion)> {
+        let stored = match (&ticket, &reply) {
             (Some(ticket), Some(result)) => self
                 .journal
                 .as_mut()
                 .expect("a durable ticket owns its journal")
-                .finish(ticket, &result)
-                .map_or(ImportCompletion::Unavailable, |()| result),
-            (None, Some(result)) => result,
-            // A lost reply closes admission and leaves the durable receipt for restart recovery.
-            (_, None) => ImportCompletion::Unavailable,
+                .finish(ticket, result),
+            _ => Ok(()),
         };
-        self.blocked = matches!(result, ImportCompletion::Unavailable);
+        // A lost reply closes admission and leaves the durable receipt for restart recovery.
+        self.record_completion(reply.unwrap_or(ImportCompletion::Unavailable), stored)
+            .map(|result| (ticket.expect("a deferred commit owns its ticket"), result))
+    }
+
+    fn record_completion(
+        &mut self,
+        result: ImportCompletion,
+        stored: Result<(), JournalError>,
+    ) -> Option<ImportCompletion> {
+        let result = match stored {
+            Ok(()) => result,
+            Err(error) if error.is_storage_exhausted() => {
+                self.write_state = ReceiptWriteState::StorageExhausted;
+                return Some(result);
+            }
+            Err(_) => ImportCompletion::Unavailable,
+        };
+        self.write_state = match result {
+            ImportCompletion::Unavailable => ReceiptWriteState::RestartRequired,
+            _ => ReceiptWriteState::Ready,
+        };
         self.latest
             .as_mut()
             .expect("an active import owns its receipt")
             .status = ImportStatus::Finished(result);
+        None
     }
 }
 
@@ -183,6 +221,11 @@ impl SalesImports {
             return not_found();
         };
         let body = match &receipt.status {
+            ImportStatus::Running
+                if receipts.write_state == ReceiptWriteState::StorageExhausted =>
+            {
+                object!({ "status": "running", "storage_exhausted": true })
+            }
             ImportStatus::Running => object!({ "status": "running" }),
             ImportStatus::Interrupted => object!({ "status": "interrupted" }),
             ImportStatus::Finished(ImportCompletion::Complete(report)) => {
@@ -192,7 +235,9 @@ impl SalesImports {
             ImportStatus::Finished(ImportCompletion::LowMemory) => {
                 object!({ "status": "low_memory" })
             }
-            ImportStatus::Finished(ImportCompletion::Unavailable) if !receipts.blocked => {
+            ImportStatus::Finished(ImportCompletion::Unavailable)
+                if receipts.write_state == ReceiptWriteState::Ready =>
+            {
                 object!({ "status": "unavailable", "retry_allowed": true })
             }
             ImportStatus::Finished(ImportCompletion::Unavailable) => {
@@ -273,12 +318,12 @@ impl SalesImports {
             Admission::Start(ticket) => {
                 let _ = respond.send(accepted);
                 let result = transfer(&self.socket, format, snapshot, digest).await;
-                let _ = tokio::task::spawn_blocking(move || {
-                    let mut receipts = self.receipts.blocking_lock();
-                    receipts.finish(ticket, result);
-                    drop(permit);
-                })
-                .await;
+                let write = ReceiptWrite {
+                    ticket,
+                    result,
+                    permit,
+                };
+                save_until_settled(write, |write| Arc::clone(&self).save_receipt(write)).await;
                 return;
             }
             Admission::Retry => accepted,
@@ -294,6 +339,41 @@ impl SalesImports {
         };
         drop(permit);
         let _ = respond.send(reply);
+    }
+
+    async fn save_receipt(self: Arc<Self>, write: ReceiptWrite) -> Option<ReceiptWrite> {
+        tokio::task::spawn_blocking(move || {
+            let ReceiptWrite {
+                ticket,
+                result,
+                permit,
+            } = write;
+            let mut receipts = self.receipts.blocking_lock();
+            match receipts.finish(ticket, result) {
+                Some((ticket, result)) => Some(ReceiptWrite {
+                    ticket: Some(ticket),
+                    result: Some(result),
+                    permit,
+                }),
+                None => {
+                    drop(permit);
+                    None
+                }
+            }
+        })
+        .await
+        .ok()
+        .flatten()
+    }
+}
+
+async fn save_until_settled<F>(mut write: ReceiptWrite, mut save: impl FnMut(ReceiptWrite) -> F)
+where
+    F: Future<Output = Option<ReceiptWrite>>,
+{
+    while let Some(deferred) = save(write).await {
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        write = deferred;
     }
 }
 
@@ -319,7 +399,6 @@ async fn transfer(
     data: Bytes,
     digest: ArtifactId,
 ) -> Option<ImportCompletion> {
-    use std::time::Duration;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::UnixStream;
     use tokio::time::timeout;
@@ -405,6 +484,81 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn storage_delay_keeps_the_receipt_running_until_the_write_succeeds() {
+        let temp = directory();
+        let path = temp.path().join("broker.sock");
+        let _broker = UnixListener::bind(&path).unwrap();
+        set_permissions(&path, Permissions::from_mode(0o600)).unwrap();
+        let mut imports = SalesImports::open(&path).unwrap();
+        let (_, journal) =
+            oouu_core::journal::RunJournal::open_with_imports(&temp.path().join("runs.sqlite3"))
+                .unwrap();
+        imports.retain(journal).unwrap();
+        let receipts = imports.receipts.get_mut();
+        let Admission::Start(Some(ticket)) = receipts.begin(identity(KEY)) else {
+            panic!("expected a retained receipt");
+        };
+        let write = ReceiptWrite {
+            ticket: Some(ticket),
+            result: Some(ImportCompletion::Rejected),
+            permit: imports.capacity.clone().try_acquire_owned().unwrap(),
+        };
+        let imports = Arc::new(imports);
+        let mut attempts = 0;
+        save_until_settled(write, |mut deferred| {
+            attempts += 1;
+            let attempt = attempts;
+            let imports = Arc::clone(&imports);
+            async move {
+                assert_eq!(
+                    imports
+                        .upload(Format::Csv, request(&"b".repeat(32), 1, b"x"))
+                        .await
+                        .status(),
+                    StatusCode::CONFLICT
+                );
+                if attempt > 1 {
+                    return imports.save_receipt(deferred).await;
+                }
+                let failed = Err(JournalError::Io(io::ErrorKind::StorageFull.into()));
+                let mut receipts = imports.receipts.lock().await;
+                deferred.result =
+                    receipts.record_completion(deferred.result.take().unwrap(), failed);
+                assert_eq!(
+                    receipts.latest.as_ref().unwrap().status,
+                    ImportStatus::Running
+                );
+                drop(receipts);
+
+                let body = imports
+                    .receipt(KEY)
+                    .await
+                    .into_body()
+                    .collect()
+                    .await
+                    .unwrap()
+                    .to_bytes();
+                assert_eq!(
+                    serde_json::from_slice::<Value>(&body).unwrap(),
+                    object!({
+                        "status": "running", "storage_exhausted": true,
+                    })
+                );
+                Some(deferred)
+            }
+        })
+        .await;
+        assert_eq!(attempts, 2);
+        assert!(imports.capacity.try_acquire().is_ok());
+        let receipts = imports.receipts.lock().await;
+        assert_eq!(receipts.write_state, ReceiptWriteState::Ready);
+        assert_eq!(
+            receipts.latest.as_ref().unwrap().status,
+            ImportStatus::Finished(ImportCompletion::Rejected)
+        );
+    }
+
+    #[tokio::test]
     async fn a_journal_that_refuses_admission_never_receives_a_worker_request() {
         let temp = directory();
         let path = temp.path().join("broker.sock");
@@ -441,7 +595,7 @@ mod tests {
         let mut receipts = Receipts {
             latest: journal.latest().unwrap(),
             journal: Some(journal),
-            blocked: false,
+            write_state: ReceiptWriteState::Ready,
         };
         assert!(matches!(
             receipts.begin(identity(&"a".repeat(32))),
@@ -451,8 +605,12 @@ mod tests {
             receipts.begin(identity(&"b".repeat(32))),
             Admission::Conflict
         ));
-        receipts.finish(Some(abandoned), Some(ImportCompletion::Rejected));
-        assert!(receipts.blocked);
+        assert!(
+            receipts
+                .finish(Some(abandoned), Some(ImportCompletion::Rejected))
+                .is_none()
+        );
+        assert_eq!(receipts.write_state, ReceiptWriteState::RestartRequired);
         assert_eq!(
             receipts.latest.as_ref().unwrap().status,
             ImportStatus::Finished(ImportCompletion::Unavailable)
@@ -482,8 +640,8 @@ mod tests {
         let Admission::Start(ticket) = receipts.begin(identity(KEY)) else {
             panic!("import was not saved")
         };
-        receipts.finish(ticket, None);
-        assert!(receipts.blocked);
+        assert!(receipts.finish(ticket, None).is_none());
+        assert_eq!(receipts.write_state, ReceiptWriteState::RestartRequired);
         assert_eq!(
             receipts
                 .journal

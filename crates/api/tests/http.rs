@@ -365,7 +365,7 @@ async fn records_a_new_import_and_its_outcome_after_reopening_the_journal() {
         })
         .unwrap();
     journal
-        .finish(active, &ImportCompletion::Unavailable)
+        .finish(&active, &ImportCompletion::Unavailable)
         .unwrap();
     drop(journal);
 

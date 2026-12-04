@@ -43,7 +43,8 @@ export interface Preview {
 }
 
 export type ImportReceipt =
-  | { readonly status: "running" | "rejected" | "interrupted" | "low_memory" }
+  | { readonly status: "running"; readonly storageExhausted: boolean }
+  | { readonly status: "rejected" | "interrupted" | "low_memory" }
   | { readonly status: "unavailable"; readonly retryAllowed: boolean }
   | { readonly status: "complete"; readonly total: string; readonly rows: number; readonly digest: string };
 
@@ -135,8 +136,14 @@ export function checkImportId(value: unknown, expected: string): void {
 }
 
 export function parseImportReceipt(value: unknown): ImportReceipt {
-  const { status, summary, retry_allowed: retryAllowed } = object(value);
-  if (status === "running" || status === "rejected" || status === "interrupted" || status === "low_memory") {
+  const { status, summary, retry_allowed: retryAllowed, storage_exhausted: storageExhausted = false } = object(value);
+  if (status === "running") {
+    if (typeof storageExhausted !== "boolean") {
+      throw new InvalidReply();
+    }
+    return { status, storageExhausted };
+  }
+  if (status === "rejected" || status === "interrupted" || status === "low_memory") {
     return { status };
   }
   if (status === "unavailable") {

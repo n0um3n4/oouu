@@ -171,12 +171,15 @@ async function checkImport(token: string, key: string) {
   try {
     const response = await request(`/api/sales-import/${key}`, token);
     const receipt = parseImportReceipt(await response.json());
+    if (receipt.status === "running") {
+      importStatus.textContent = receipt.storageExhausted
+        ? "Free space where OOUU saves imports, then check import again."
+        : importMessages.running;
+      return;
+    }
     importStatus.textContent = receipt.status === "unavailable" && receipt.retryAllowed
       ? "The previous import could not finish. Select the spreadsheet again to start a new import."
       : importMessages[receipt.status];
-    if (receipt.status === "running") {
-      return;
-    }
     setImportKey();
     importFile.value = "";
     if (receipt.status === "complete") {

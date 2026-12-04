@@ -127,7 +127,11 @@ test("binds uploads to their receipts and validates the summary before rendering
   checkImportId({ id: key }, key);
   assert.throws(() => checkImportId({ id: "other" }, key), /invalid response/);
 
-  for (const status of ["running", "rejected", "interrupted", "low_memory"]) {
+  assert.deepEqual(parseImportReceipt({ status: "running" }), { status: "running", storageExhausted: false });
+  assert.deepEqual(parseImportReceipt({ status: "running", storage_exhausted: true }),
+    { status: "running", storageExhausted: true });
+  assert.throws(() => parseImportReceipt({ status: "running", storage_exhausted: "yes" }), /invalid response/);
+  for (const status of ["rejected", "interrupted", "low_memory"]) {
     assert.deepEqual(parseImportReceipt({ status }), { status });
   }
   assert.deepEqual(parseImportReceipt({ status: "unavailable" }), { status: "unavailable", retryAllowed: false });

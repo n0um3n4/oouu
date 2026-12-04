@@ -113,9 +113,10 @@ impl ImportJournal {
         })
     }
 
+    /// Commit an outcome for the active generation. A failed write leaves the ticket available for retry.
     pub fn finish(
         &mut self,
-        job: ActiveImport,
+        job: &ActiveImport,
         result: &ImportCompletion,
     ) -> Result<(), JournalError> {
         let (status, summary, failure_reason) = match result {
@@ -273,7 +274,7 @@ mod tests {
         {
             let (_owner, mut imports) = RunJournal::open_with_imports(&path).unwrap();
             let job = imports.begin(&first).unwrap();
-            imports.finish(job, &complete).unwrap();
+            imports.finish(&job, &complete).unwrap();
         }
         Connection::open(&path)
             .unwrap()
@@ -291,7 +292,7 @@ mod tests {
                 ImportStatus::Finished(complete),
             );
             let job = imports.begin(&second).unwrap();
-            imports.finish(job, &ImportCompletion::LowMemory).unwrap();
+            imports.finish(&job, &ImportCompletion::LowMemory).unwrap();
         }
 
         let current_copy = copy_state(&old_copy, backups.path()).unwrap();
@@ -310,7 +311,7 @@ mod tests {
             ImportStatus::Running
         );
         imports
-            .finish(job, &ImportCompletion::Complete(report(&first)))
+            .finish(&job, &ImportCompletion::Complete(report(&first)))
             .unwrap();
         assert_eq!(
             imports.latest().unwrap().unwrap().status,
@@ -349,11 +350,11 @@ mod tests {
         assert!(imports.begin(&first).is_err());
         let active = imports.begin(&second).unwrap();
         assert!(matches!(
-            imports.finish(stale, &ImportCompletion::Rejected),
+            imports.finish(&stale, &ImportCompletion::Rejected),
             Err(JournalError::InvalidTransition)
         ));
         imports
-            .finish(active, &ImportCompletion::Complete(report(&second)))
+            .finish(&active, &ImportCompletion::Complete(report(&second)))
             .unwrap();
         drop((writer, imports));
 
@@ -363,6 +364,61 @@ mod tests {
             Some(ImportReceipt {
                 status: ImportStatus::Finished(ImportCompletion::Complete(report(&second))),
                 identity: second,
+            })
+        );
+    }
+
+    #[test]
+    fn a_full_journal_can_commit_the_same_import_after_storage_recovers() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("runs.sqlite3");
+        let (_, mut imports) = RunJournal::open_with_imports(&path).unwrap();
+        let input = identity('a', SalesFormat::Csv);
+        let outcome = ImportCompletion::Complete(report(&input));
+        let job = imports.begin(&input).unwrap();
+        imports.connection.execute_batch(
+            "CREATE TABLE padding (bytes BLOB);
+             CREATE TRIGGER grow_on_summary BEFORE UPDATE ON import_receipt WHEN NEW.status = 'complete'
+             BEGIN INSERT INTO padding VALUES (zeroblob(131072)); END;",
+        ).unwrap();
+        let pages: i64 = imports
+            .connection
+            .pragma_query_value(None, "page_count", |row| row.get(0))
+            .unwrap();
+        imports
+            .connection
+            .pragma_update(None, "max_page_count", pages)
+            .unwrap();
+        let error = imports.finish(&job, &outcome).unwrap_err();
+        assert!(error.is_storage_exhausted(), "{error}");
+        assert_eq!(
+            imports.latest().unwrap(),
+            Some(ImportReceipt {
+                identity: input.clone(),
+                status: ImportStatus::Running
+            })
+        );
+        assert!(matches!(
+            imports.begin(&identity('b', SalesFormat::Csv)),
+            Err(JournalError::InvalidTransition)
+        ));
+
+        imports
+            .connection
+            .execute_batch("DROP TRIGGER grow_on_summary")
+            .unwrap();
+        imports.finish(&job, &outcome).unwrap();
+        assert!(matches!(
+            imports.finish(&job, &outcome),
+            Err(JournalError::InvalidTransition)
+        ));
+        drop(imports);
+        let (_, restored) = RunJournal::open_with_imports(&path).unwrap();
+        assert_eq!(
+            restored.latest().unwrap(),
+            Some(ImportReceipt {
+                identity: input,
+                status: ImportStatus::Finished(outcome)
             })
         );
     }
@@ -392,7 +448,7 @@ mod tests {
             ('d', ImportCompletion::Unavailable),
         ] {
             let job = imports.begin(&identity(key, SalesFormat::Csv)).unwrap();
-            imports.finish(job, &outcome).unwrap();
+            imports.finish(&job, &outcome).unwrap();
             assert_eq!(
                 imports.latest().unwrap().unwrap().status,
                 ImportStatus::Finished(outcome)
@@ -410,7 +466,7 @@ mod tests {
         other.source = ArtifactId::of(b"other file");
         let job = imports.begin(&csv).unwrap();
         assert!(matches!(
-            imports.finish(job, &ImportCompletion::Complete(report(&other))),
+            imports.finish(&job, &ImportCompletion::Complete(report(&other))),
             Err(JournalError::InvalidRecord)
         ));
         drop(imports);
@@ -418,7 +474,7 @@ mod tests {
         let newer = identity('d', SalesFormat::Csv);
         let job = imports.begin(&newer).unwrap();
         imports
-            .finish(job, &ImportCompletion::Complete(report(&newer)))
+            .finish(&job, &ImportCompletion::Complete(report(&newer)))
             .unwrap();
         assert_eq!(imports.latest().unwrap().unwrap().identity, newer);
     }
@@ -434,7 +490,7 @@ mod tests {
         let identity = identity('a', SalesFormat::Csv);
         let active = imports.begin(&identity).unwrap();
         imports
-            .finish(active, &ImportCompletion::Complete(report(&identity)))
+            .finish(&active, &ImportCompletion::Complete(report(&identity)))
             .unwrap();
         let expected = imports.latest().unwrap();
         assert!(matches!(

@@ -139,6 +139,8 @@ def qualify_imports(state: Path, origin: str, session_headers: dict[str, str], b
     report = {"currency": "MXN", "total": "3.50", "rows": 2, "source_sha256": sha256(sheet).hexdigest(),
               "source_lines": [2, 3], "csv_contract": "synthetic-sales-csv-v1"}
     expected = {"status": "complete", "summary": report}
+    running = (200, {"status": "running"})
+    waiting_for_space = (200, {"status": "running", "storage_exhausted": True})
 
     def upload(key: str) -> tuple[int, dict]:
         headers = {**session_headers, "Idempotency-Key": key, "Content-Type": "application/octet-stream"}
@@ -158,7 +160,7 @@ def qualify_imports(state: Path, origin: str, session_headers: dict[str, str], b
     def wait_for_summary(key: str) -> None:
         deadline = monotonic() + 5
         while (received := receipt(key)) != (200, expected):
-            assert received == (200, {"status": "running"}) and monotonic() < deadline, received
+            assert received in (running, waiting_for_space) and monotonic() < deadline, received
             sleep(0.02)
 
     first = "d" * 32
@@ -182,6 +184,24 @@ def qualify_imports(state: Path, origin: str, session_headers: dict[str, str], b
     wait_for_summary(retry)
     assert receipt(first)[0] == 404
 
+    accepted = "f" * 32
+    assert upload(accepted) == (202, {"id": accepted})
+    checkpoint_wal(state)
+    fill_filesystem(padding)
+    send_summary()
+    deadline = monotonic() + 5
+    while (received := receipt(accepted)) != waiting_for_space:
+        assert received == running and monotonic() < deadline, received
+        sleep(0.02)
+    with closing(sqlite3.connect(state / "runs.sqlite3")) as database:
+        assert database.execute("SELECT status, summary FROM import_receipt").fetchone() == ("running", None)
+    assert upload(first)[0] == 409
+
+    padding.unlink()
+    wait_for_summary(accepted)
+    assert upload(accepted) == (202, {"id": accepted})
+    assert not select([broker], [], [], 0)[0], "Saving the receipt called the broker again."
+
 
 def qualify() -> None:
     with TemporaryDirectory(prefix="oouu-preview-full-") as directory:
@@ -201,6 +221,7 @@ def qualify() -> None:
     print("Full storage refused admission and paused a demo's terminal write.")
     print("The preview kept the earlier report readable and accepted one explicit retry after recovery.")
     print("A refused retained import preserved the previous receipt and admitted the same key after space was freed.")
+    print("The verified import summary committed after storage recovery without a second broker connection.")
 
 
 def run_preview(state: Path, path: Path, broker: socket) -> None:

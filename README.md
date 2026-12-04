@@ -199,6 +199,8 @@ The private journal retains the receipt and verified summary. Selected file byte
 
 If storage fills before the preview can accept a retained import, free space on the state directory's drive and select **Summarize file** again. The previous verified summary stays available.
 
+If saving an accepted import stalls for lack of storage, free space and select **Check import**. The preview retries saving the verified result during the same session. After a restart, reselect the file if the receipt is interrupted.
+
 Run `make browser-imports-check` on the same Linux Docker host with the test Chromium installed. It verifies that a competing session can retry after recovery releases an abandoned worker's reservation. It also verifies saved results after restart, both spreadsheet formats, and cached-formula rejection.
 
 ## Delivery boundaries
