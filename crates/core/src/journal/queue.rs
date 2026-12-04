@@ -4,8 +4,9 @@ use std::path::Path;
 
 use rusqlite::{OptionalExtension, TransactionBehavior, params};
 
+use super::leases::RunLease;
 use crate::artifact::ArtifactStore;
-use crate::demos::Demo;
+use crate::demos::{Demo, compile_demo_plan};
 use crate::journal::{
     JournalError, RunCompletion, RunJournal, RunOutcome, RunningRun, SCHEMA_VERSION, append_event,
     insert_run, open_control,
@@ -118,10 +119,18 @@ impl RunJournal {
         if changed != 1 {
             return Err(JournalError::InvalidTransition);
         }
+        let lease = RunLease::claim(
+            &transaction,
+            id,
+            compile_demo_plan()?.plan().timeout_seconds(),
+        )?;
         append_event(&transaction, id, "running", None, None)?;
         transaction.commit()?;
         Ok(Some(ClaimedDemo {
-            run: RunningRun { journal: self, id },
+            run: RunningRun {
+                journal: self,
+                lease,
+            },
             template,
             fingerprint,
         }))
@@ -130,8 +139,12 @@ impl RunJournal {
 
 impl ClaimedDemo<'_> {
     fn execute(mut self, artifacts: &ArtifactStore) -> Result<RunCompletion, JournalError> {
-        if self.run.cancellation_requested()? {
-            return self.run.finish(RunOutcome::Failed);
+        match self.run.cancellation_requested() {
+            Ok(false) => {}
+            Ok(true) | Err(JournalError::LeaseExpired) => {
+                return self.run.finish(RunOutcome::Failed);
+            }
+            Err(error) => return Err(error),
         }
         let Some(demo) = Demo::find(&self.template)
             .filter(|demo| demo.fingerprint() == self.fingerprint.as_slice())
@@ -152,6 +165,8 @@ impl ClaimedDemo<'_> {
 
 #[cfg(test)]
 mod tests {
+    use rusqlite::Connection;
+
     use super::*;
     use crate::journal::history::{RunHistory, RunStatus};
 
@@ -167,7 +182,7 @@ mod tests {
         }
         {
             let claim = owner.claim_demo().unwrap().unwrap();
-            assert_eq!(claim.run.id, 1);
+            assert_eq!(claim.run.lease.run_id, 1);
             assert!(matches!(
                 RunJournal::open(&path),
                 Err(JournalError::WriterActive)
@@ -182,5 +197,49 @@ mod tests {
             RunStatus::Interrupted
         );
         assert_eq!(history.get(2).unwrap().unwrap().status, RunStatus::Queued);
+    }
+
+    #[test]
+    fn a_failed_claim_leaves_the_job_queued_and_an_expired_claim_is_settled() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("runs.sqlite3");
+        let mut owner = RunJournal::open(&path).unwrap();
+        let artifacts = ArtifactStore::open(root.path()).unwrap();
+        let demo = Demo::find("family-week").unwrap();
+        let key = RequestKey::parse("00000000000000000000000000000001").unwrap();
+        assert_eq!(enqueue(&path, demo, &key).unwrap(), Enqueue::Accepted(1));
+        let db = Connection::open(&path).unwrap();
+        db.execute_batch(
+            "CREATE TRIGGER block_claim BEFORE INSERT ON run_events
+             BEGIN SELECT RAISE(ABORT, 'injected claim failure'); END;",
+        )
+        .unwrap();
+        assert!(owner.dispatch_next_demo(&artifacts).is_err());
+        let history = RunHistory::open(&path).unwrap();
+        assert_eq!(history.get(1).unwrap().unwrap().status, RunStatus::Queued);
+        let leases: i64 = db
+            .query_row("SELECT count(*) FROM run_leases", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(leases, 0);
+
+        db.execute_batch(
+            "DROP TRIGGER block_claim;
+             CREATE TRIGGER expire_claim AFTER INSERT ON run_leases
+             BEGIN UPDATE run_leases SET expires_at_ms = 0 WHERE generation = NEW.generation; END;",
+        )
+        .unwrap();
+        assert_eq!(
+            owner.dispatch_next_demo(&artifacts).unwrap(),
+            Some(RunCompletion::Interrupted(1))
+        );
+        assert_eq!(
+            history.get(1).unwrap().unwrap().status,
+            RunStatus::Interrupted
+        );
+        assert_eq!(owner.dispatch_next_demo(&artifacts).unwrap(), None);
+        let steps: i64 = db
+            .query_row("SELECT count(*) FROM step_attempts", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(steps, 0);
     }
 }

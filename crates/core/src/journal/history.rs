@@ -109,7 +109,9 @@ impl RunRecord {
             ("running", None, None, true, _) => RunStatus::Cancelling,
             ("failed", None, Some("cancelled"), true, false) => RunStatus::Cancelled,
             ("failed", None, None, false, false) => RunStatus::Failed,
-            ("failed", None, Some("interrupted"), false, false) => RunStatus::Interrupted,
+            ("failed", None, Some("interrupted" | "lease_expired"), false, false) => {
+                RunStatus::Interrupted
+            }
             ("failed", None, Some("demo_revision_changed"), false, false) => {
                 RunStatus::DemoRevisionChanged
             }

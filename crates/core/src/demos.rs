@@ -20,7 +20,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use crate::artifact::ArtifactId;
-use crate::fixture::{MAX_FIXTURE_BYTES, compile_json};
+use crate::fixture::{CompiledFixture, MAX_FIXTURE_BYTES, compile_json};
 use crate::journal::{RunningRun, StepOutcome};
 use crate::tool_run::{RunState, ToolPlan};
 
@@ -217,6 +217,10 @@ trait Task {
     fn present(input: Self::Verified<'_>) -> Value;
 }
 
+pub(crate) fn compile_demo_plan() -> io::Result<CompiledFixture> {
+    compile_json(PLAN).map_err(|error| io::Error::other(format!("{error:?}")))
+}
+
 fn run<T: Task>(inputs: &[Source<'_>], mut run: Option<&mut RunningRun<'_>>) -> io::Result<Value> {
     if inputs
         .iter()
@@ -224,11 +228,13 @@ fn run<T: Task>(inputs: &[Source<'_>], mut run: Option<&mut RunningRun<'_>>) -> 
     {
         return Err(invalid("demo input exceeds 64 KiB"));
     }
-    let compiled = compile_json(PLAN).map_err(|error| io::Error::other(format!("{error:?}")))?;
+    let compiled = compile_demo_plan()?;
     let plan = ToolPlan::admit(&compiled, &TOOLS)
         .map_err(|error| io::Error::other(format!("{error:?}")))?;
-    let deadline =
-        Instant::now() + Duration::from_secs(u64::from(compiled.plan().timeout_seconds().get()));
+    let deadline = run.as_ref().map_or_else(
+        || Instant::now() + Duration::from_secs(u64::from(compiled.plan().timeout_seconds().get())),
+        |recorded| recorded.deadline(),
+    );
     let (state, parsed) = stage(plan.start(), TOOLS[0], deadline, &mut run, || {
         T::read(inputs)
     })?;

@@ -68,7 +68,7 @@ Set `preview_sha256` to the reported hash without the `.blob` suffix to reopen a
 cargo run --quiet --locked -p oouu-core --bin sales_fixture -- replay /path/to/artifacts "$preview_sha256"
 ```
 
-Use `sales_fixture recover /path/to/artifacts` to mark abandoned runs as interrupted. Recovery requires exclusive journal access. Stop older demo binaries before recovering a journal created before this command was added.
+Use `sales_fixture recover /path/to/artifacts` to retire abandoned worker leases and mark their runs as interrupted. Recovery requires exclusive journal access. Stop older demo binaries before recovering a journal created before this command was added. A recorded run whose lease expires also appears as interrupted.
 
 Use `sales_fixture history /path/to/artifacts` to list the 50 most recent runs. Use `sales_fixture replay-run /path/to/artifacts 1` to replay the verified preview for a successful run by ID.
 
@@ -165,9 +165,9 @@ Open the loopback address printed in the terminal and enter the one-use pairing 
 
 To review an existing fixture journal, build with `npm --prefix apps/ui run build` and run `cargo run --locked -p oouu-api -- 8787 /path/to/artifacts apps/ui/dist`. Run history shows live cancellation requests for active fixture runs and verified previews for completed runs.
 
-To keep demo history between sessions, supply a private local artifact directory and append `--run-demos` to that service command.
+To keep demo history between sessions, supply a private local artifact directory and append `--run-demos` to that service command. On startup the dispatcher marks abandoned runs as interrupted and processes demos still queued. Start a fresh demo from the catalogue to run an interrupted workflow again.
 
-Run `npm --prefix apps/ui exec --offline -- playwright install chromium` once to provision the test browser, then run `make ui-preview-check` for contract and Chromium tests. Guided consumer setup, general workflow recovery, and qualified model selection remain release work.
+Run `npm --prefix apps/ui exec --offline -- playwright install chromium` once to provision the test browser, then run `make ui-preview-check` for contract and Chromium tests. Guided consumer setup, recovery of production model workers, and qualified model selection remain release work.
 
 ### Import a sales file
 

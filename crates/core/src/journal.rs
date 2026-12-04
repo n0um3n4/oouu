@@ -3,21 +3,24 @@
 use std::fmt;
 use std::fs::{File, OpenOptions, TryLockError};
 use std::io;
+use std::num::NonZeroU32;
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use rusqlite::{Connection, OpenFlags, TransactionBehavior, params};
 use sha2::{Digest, Sha256};
 
 use crate::artifact::ArtifactId;
-use crate::workflow::StepId;
+use crate::workflow::{MAX_WORKFLOW_TIMEOUT, StepId};
+use leases::RunLease;
 pub mod backup;
 pub mod history;
 pub mod imports;
+mod leases;
 pub mod queue;
 
-const SCHEMA_VERSION: i64 = imports::VERSION;
+const SCHEMA_VERSION: i64 = leases::VERSION;
 const BUSY_TIMEOUT: Duration = Duration::from_millis(250);
 
 #[derive(Debug)]
@@ -28,6 +31,7 @@ pub enum JournalError {
     UnsupportedSchema(i64),
     WalUnavailable,
     InvalidTransition,
+    LeaseExpired,
     InvalidRecord,
 }
 
@@ -43,6 +47,7 @@ impl fmt::Display for JournalError {
             Self::WalUnavailable => formatter.write_str("SQLite WAL mode is unavailable"),
             Self::InvalidRecord => formatter.write_str("journal contains an invalid run record"),
             Self::InvalidTransition => formatter.write_str("journal run is no longer running"),
+            Self::LeaseExpired => formatter.write_str("workflow worker lease expired"),
         }
     }
 }
@@ -69,7 +74,7 @@ pub struct RunJournal {
 #[must_use]
 pub struct RunningRun<'journal> {
     journal: &'journal mut RunJournal,
-    id: i64,
+    lease: RunLease,
 }
 
 pub enum RunOutcome {
@@ -82,6 +87,7 @@ pub enum RunOutcome {
 pub enum RunCompletion {
     Recorded(i64),
     Cancelled(i64),
+    Interrupted(i64),
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -207,6 +213,10 @@ impl RunJournal {
             transaction.execute_batch(imports::MIGRATION)?;
             transaction.pragma_update(None, "user_version", imports::VERSION)?;
         }
+        if version < leases::VERSION {
+            transaction.execute_batch(leases::MIGRATION)?;
+            transaction.pragma_update(None, "user_version", leases::VERSION)?;
+        }
         transaction.commit()?;
         Ok(Self {
             connection,
@@ -244,6 +254,7 @@ impl RunJournal {
                AND id NOT IN (SELECT run_id FROM demo_jobs WHERE claimed = 0)",
             [],
         )?;
+        transaction.execute("UPDATE run_leases SET active = 0 WHERE active = 1", [])?;
         transaction.commit()?;
         Ok(count)
     }
@@ -253,11 +264,25 @@ impl RunJournal {
         workflow_id: &str,
         workflow: &[u8],
     ) -> Result<RunningRun<'_>, JournalError> {
+        self.begin_with_timeout(workflow_id, workflow, MAX_WORKFLOW_TIMEOUT)
+    }
+
+    /// Start a recorded run with a lease bounded by the validated workflow timeout.
+    pub fn begin_with_timeout(
+        &mut self,
+        workflow_id: &str,
+        workflow: &[u8],
+        timeout: NonZeroU32,
+    ) -> Result<RunningRun<'_>, JournalError> {
         let digest = Sha256::digest(workflow);
         let transaction = self.connection.transaction()?;
         let id = insert_run(&transaction, workflow_id, &digest[..], "running")?;
+        let lease = RunLease::claim(&transaction, id, timeout)?;
         transaction.commit()?;
-        Ok(RunningRun { journal: self, id })
+        Ok(RunningRun {
+            journal: self,
+            lease,
+        })
     }
 }
 
@@ -270,12 +295,17 @@ pub enum StepOutcome {
 pub struct StepAttempt<'run> {
     connection: &'run mut Connection,
     id: i64,
-    run_id: i64,
+    lease: RunLease,
 }
 
 impl RunningRun<'_> {
+    /// Use this deadline for worker operations under this run's lease.
+    pub fn deadline(&self) -> Instant {
+        self.lease.deadline
+    }
+
     pub fn cancellation_requested(&self) -> Result<bool, JournalError> {
-        cancellation_requested(&self.journal.connection, self.id)
+        self.lease.observe(&self.journal.connection)?.live()
     }
 
     pub fn begin_step(
@@ -284,20 +314,23 @@ impl RunningRun<'_> {
         tool: &str,
     ) -> Result<StepAttempt<'_>, JournalError> {
         let connection = &mut self.journal.connection;
-        let changed = connection.execute(
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        self.lease.observe(&transaction)?.live()?;
+        let changed = transaction.execute(
             "INSERT INTO step_attempts(run_id, step_id, tool, state)
              SELECT id, ?2, ?3, 'running' FROM runs
              WHERE id = ?1 AND state = 'running' AND cancel_requested = 0",
-            params![self.id, step.as_str(), tool],
+            params![self.lease.run_id, step.as_str(), tool],
         )?;
         if changed != 1 {
             return Err(JournalError::InvalidTransition);
         }
-        let id = connection.last_insert_rowid();
+        let id = transaction.last_insert_rowid();
+        transaction.commit()?;
         Ok(StepAttempt {
             connection,
             id,
-            run_id: self.id,
+            lease: self.lease,
         })
     }
 
@@ -306,15 +339,44 @@ impl RunningRun<'_> {
             .journal
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let cancelled = cancellation_requested(&transaction, self.id)?;
-        let (state, artifact, reason) = match (cancelled, outcome) {
-            (true, _) => ("failed", None, Some("cancelled")),
-            (false, RunOutcome::Succeeded(id)) => ("succeeded", Some(id.to_string()), None),
-            (false, RunOutcome::DemoRevisionChanged) => {
-                ("failed", None, Some("demo_revision_changed"))
-            }
-            (false, RunOutcome::Failed) => ("failed", None, None),
-        };
+        let id = self.lease.run_id;
+        let control = self.lease.observe(&transaction)?;
+        if control.expired {
+            transaction.execute(
+                "UPDATE step_attempts SET state = 'interrupted' WHERE run_id = ?1 AND state = 'running'",
+                [id],
+            )?;
+        }
+        let (state, artifact, reason, completion) =
+            match (control.cancelled, control.expired, outcome) {
+                (true, _, _) => (
+                    "failed",
+                    None,
+                    Some("cancelled"),
+                    RunCompletion::Cancelled(id),
+                ),
+                (false, true, _) => (
+                    "failed",
+                    None,
+                    Some("lease_expired"),
+                    RunCompletion::Interrupted(id),
+                ),
+                (false, false, RunOutcome::Succeeded(artifact)) => (
+                    "succeeded",
+                    Some(artifact.to_string()),
+                    None,
+                    RunCompletion::Recorded(id),
+                ),
+                (false, false, RunOutcome::DemoRevisionChanged) => (
+                    "failed",
+                    None,
+                    Some("demo_revision_changed"),
+                    RunCompletion::Recorded(id),
+                ),
+                (false, false, RunOutcome::Failed) => {
+                    ("failed", None, None, RunCompletion::Recorded(id))
+                }
+            };
         let changed = transaction.execute(
             "UPDATE runs SET state = ?2, artifact_id = ?3, failure_reason = ?4
              WHERE id = ?1 AND state = 'running'
@@ -322,52 +384,42 @@ impl RunningRun<'_> {
                    SELECT 1 FROM step_attempts WHERE run_id = ?1
                      AND (state = 'running' OR (?2 = 'succeeded' AND state != 'succeeded'))
                )",
-            params![self.id, state, artifact, reason],
+            params![id, state, artifact, reason],
         )?;
         if changed != 1 {
             return Err(JournalError::InvalidTransition);
         }
-        append_event(&transaction, self.id, state, artifact.as_deref(), reason)?;
+        append_event(&transaction, id, state, artifact.as_deref(), reason)?;
+        self.lease.retire(&transaction)?;
         transaction.commit()?;
-        Ok(if cancelled {
-            RunCompletion::Cancelled(self.id)
-        } else {
-            RunCompletion::Recorded(self.id)
-        })
+        Ok(completion)
     }
 }
 
 impl StepAttempt<'_> {
     pub fn cancellation_requested(&self) -> Result<bool, JournalError> {
-        cancellation_requested(self.connection, self.run_id)
+        self.lease.observe(self.connection)?.live()
     }
 
     pub fn finish(self, outcome: StepOutcome) -> Result<(), JournalError> {
-        let state = match outcome {
-            StepOutcome::Succeeded => "succeeded",
-            StepOutcome::Failed => "failed",
+        let transaction = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let state = match (self.lease.observe(&transaction)?.live()?, outcome) {
+            (true, _) => "interrupted",
+            (false, StepOutcome::Succeeded) => "succeeded",
+            (false, StepOutcome::Failed) => "failed",
         };
-        let changed = self.connection.execute(
-            "UPDATE step_attempts SET state = CASE
-                 WHEN (SELECT cancel_requested FROM runs WHERE id = step_attempts.run_id) = 1
-                 THEN 'interrupted' ELSE ?2 END
-             WHERE id = ?1 AND state = 'running'
-               AND run_id IN (SELECT id FROM runs WHERE state = 'running')",
-            params![self.id, state],
+        let changed = transaction.execute(
+            "UPDATE step_attempts SET state = ?2 WHERE id = ?1 AND state = 'running' AND run_id = ?3",
+            params![self.id, state, self.lease.run_id],
         )?;
         if changed != 1 {
             return Err(JournalError::InvalidTransition);
         }
+        transaction.commit()?;
         Ok(())
     }
-}
-
-fn cancellation_requested(connection: &Connection, id: i64) -> Result<bool, JournalError> {
-    Ok(connection.query_row(
-        "SELECT cancel_requested FROM runs WHERE id = ?1",
-        [id],
-        |row| row.get(0),
-    )?)
 }
 
 fn open_control(path: &Path) -> Result<Connection, JournalError> {

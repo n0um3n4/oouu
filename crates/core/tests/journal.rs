@@ -197,11 +197,11 @@ fn refuses_unsupported_schema_and_storage_without_wal() {
     let database = directory.path().join("runs.sqlite3");
     Connection::open(&database)
         .unwrap()
-        .pragma_update(None, "user_version", 7)
+        .pragma_update(None, "user_version", 8)
         .unwrap();
     assert!(matches!(
         RunJournal::open(&database),
-        Err(JournalError::UnsupportedSchema(7))
+        Err(JournalError::UnsupportedSchema(8))
     ));
 }
 
@@ -262,7 +262,8 @@ fn upgrades_version_one_rows_and_retains_existing_terminal_events() {
     drop(journal);
     let conn = Connection::open(&database).unwrap();
     conn.execute_batch(
-        "DROP TABLE import_receipt;
+        "DROP TABLE run_leases;
+         DROP TABLE import_receipt;
          DROP TABLE demo_jobs;
          DROP TABLE step_attempts;
          ALTER TABLE runs DROP COLUMN cancel_requested;
@@ -346,7 +347,8 @@ fn history_does_not_create_or_migrate_a_journal() {
     drop(journal);
     let conn = Connection::open(&database).unwrap();
     conn.execute_batch(
-        "DROP TABLE import_receipt;
+        "DROP TABLE run_leases;
+         DROP TABLE import_receipt;
          DROP TABLE demo_jobs;
          DROP TABLE step_attempts;
          ALTER TABLE runs DROP COLUMN cancel_requested;
@@ -368,10 +370,10 @@ fn history_does_not_create_or_migrate_a_journal() {
         request_cancellation(&database, 1),
         Err(JournalError::UnsupportedSchema(1))
     ));
-    conn.pragma_update(None, "user_version", 7).unwrap();
+    conn.pragma_update(None, "user_version", 8).unwrap();
     assert!(matches!(
         RunHistory::open(&database),
-        Err(JournalError::UnsupportedSchema(7))
+        Err(JournalError::UnsupportedSchema(8))
     ));
 }
 

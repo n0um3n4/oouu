@@ -296,7 +296,9 @@ mod tests {
             .unwrap();
         Connection::open(&path)
             .unwrap()
-            .execute_batch("DROP TABLE import_receipt; PRAGMA user_version = 5;")
+            .execute_batch(
+                "DROP TABLE run_leases; DROP TABLE import_receipt; PRAGMA user_version = 5;",
+            )
             .unwrap();
         assert_eq!(RunHistory::open(&path).unwrap().recent().unwrap().len(), 1);
         let (_, mut imports) = RunJournal::open_with_imports(&path).unwrap();

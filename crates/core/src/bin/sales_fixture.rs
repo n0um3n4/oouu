@@ -285,8 +285,10 @@ fn execute_fixture(
 ) -> Result<Vec<u8>, Box<dyn Error>> {
     let plan = ToolPlan::admit(fixture, TOOLS)
         .map_err(|error| format!("fixture admission failed: {error:?}"))?;
-    let deadline =
-        Instant::now() + Duration::from_secs(u64::from(fixture.plan().timeout_seconds().get()));
+    let deadline = recorded.as_ref().map_or_else(
+        || Instant::now() + Duration::from_secs(u64::from(fixture.plan().timeout_seconds().get())),
+        |run| run.deadline(),
+    );
     let mut state = plan.start();
     let mut progress = Progress::AwaitSource;
     while let RunState::Ready(ready) = state {
@@ -333,7 +335,8 @@ fn run_recorded(
 ) -> Result<Vec<u8>, Box<dyn Error>> {
     let store = ArtifactStore::open(directory)?;
     let mut journal = RunJournal::open(&directory.join("runs.sqlite3"))?;
-    let mut run = journal.begin(fixture.id(), WORKFLOW)?;
+    let mut run =
+        journal.begin_with_timeout(fixture.id(), WORKFLOW, fixture.plan().timeout_seconds())?;
     let result = execute_fixture(worker, fixture, Some(&mut run)).and_then(|preview| {
         if run.cancellation_requested()? {
             return Err("sales fixture cancelled before preview publication".into());
@@ -347,6 +350,9 @@ fn run_recorded(
     };
     match run.finish(outcome)? {
         RunCompletion::Cancelled(id) => Err(format!("run {id} cancelled").into()),
+        RunCompletion::Interrupted(id) => {
+            Err(format!("run {id} interrupted after its worker lease expired").into())
+        }
         RunCompletion::Recorded(id) => match result {
             Ok((preview, artifact)) => {
                 eprintln!("Run {id} stored preview {artifact}.blob");

@@ -1,6 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::num::{NonZeroU8, NonZeroU32};
 
+pub(crate) const MAX_WORKFLOW_TIMEOUT: NonZeroU32 = NonZeroU32::new(86_400).unwrap();
+
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct StepId(String);
 
@@ -97,7 +99,7 @@ impl WorkflowV1 {
         if !(1..=128).contains(&self.steps.len()) {
             return Err(CompileError::InvalidStepCount);
         }
-        if self.max_agent_turns.get() > 64 || self.timeout_seconds.get() > 86_400 {
+        if self.max_agent_turns.get() > 64 || self.timeout_seconds > MAX_WORKFLOW_TIMEOUT {
             return Err(CompileError::InvalidLimits);
         }
 

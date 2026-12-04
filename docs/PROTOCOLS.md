@@ -31,6 +31,8 @@ Suggested event families: `RunCreated`, `StepPrepared`, `StepLeased`, `ModelOutp
 
 A worker lease has an expiry and a monotonically increasing fencing token. The runtime rejects commits from stale tokens. Use a single-machine scheduler first, with persisted queue state and bounded concurrency. A lost lease does not imply that an external request was never sent; external effect reconciliation is a separate protocol.
 
+The recorded sales fixture and bundled-demo dispatcher acquire their run leases in the SQLite transaction that records execution start. The compiled workflow timeout bounds the lease and the worker wait. A step or terminal commit verifies the current generation and deadline. After a restart, the exclusive journal owner retires abandoned leases and leaves unclaimed demos queued. [Journal decision](adrs/ADR-004.md)
+
 ## 4. Tool invocation
 
 The runtime issues `call_id`, `run_id`, `step_id`, `attempt_id`, `tool_id`, `tool_version`, validated `arguments`, `input_artifact_refs`, `capability_ref`, `deadline`, `resource_budget`, and, for effects, a durable `operation_key`. The model supplies only the allowed tool name and arguments; identity, capability, budget, and operation keys are runtime-owned.

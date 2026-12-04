@@ -55,6 +55,7 @@ crates/core/src/journal.rs
 crates/core/src/journal/backup.rs
 crates/core/src/journal/history.rs
 crates/core/src/journal/imports.rs
+crates/core/src/journal/leases.rs
 crates/core/src/journal/queue.rs
 crates/core/src/lib.rs
 crates/core/src/model_candidate.rs
