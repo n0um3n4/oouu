@@ -7,7 +7,9 @@ use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
 use oouu_core::artifact::ArtifactStore;
+use oouu_core::demos::Demo;
 use oouu_core::fixture::REVIEWED_SALES_PREVIEW;
+use oouu_core::journal::queue::{RequestKey, enqueue};
 use oouu_core::journal::{RunJournal, RunOutcome, request_cancellation};
 use serde_json::Value;
 
@@ -92,6 +94,54 @@ impl Preview {
 
 fn body(response: &str) -> &str {
     response.split_once("\r\n\r\n").unwrap().1
+}
+
+#[test]
+fn paired_browser_can_replay_only_verified_reports_for_the_recorded_template() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("runs.sqlite3");
+    let store = ArtifactStore::open(directory.path()).unwrap();
+    let mut journal = RunJournal::open(&path).unwrap();
+    let demo = Demo::find("repair-quotes").unwrap();
+    let key = RequestKey::parse(&"a".repeat(32)).unwrap();
+    enqueue(&path, demo, &key).unwrap();
+    assert!(journal.dispatch_next_demo(&store).unwrap().is_some());
+    let wrong = store
+        .publish(br#"{"schema_version":1,"template":"family-week","result":{}}"#)
+        .unwrap();
+    journal
+        .begin("repair-quotes", b"fixture")
+        .unwrap()
+        .finish(RunOutcome::Succeeded(wrong.id))
+        .unwrap();
+    journal
+        .begin("legacy-sales", b"fixture")
+        .unwrap()
+        .finish(RunOutcome::Failed)
+        .unwrap();
+    let waiting = RequestKey::parse(&"b".repeat(32)).unwrap();
+    enqueue(&path, demo, &waiting).unwrap();
+    let preview = Preview::launch(Some(directory.path()), None);
+    let route = "/api/runs/1/result";
+    assert!(
+        preview
+            .request("GET", route, "")
+            .starts_with("HTTP/1.1 401 ")
+    );
+    let token = preview.pair();
+    let result = preview.request("GET", route, &token);
+    assert!(result.starts_with("HTTP/1.1 200 "));
+    let report: Value = serde_json::from_str(body(&result)).unwrap();
+    assert_eq!(report["template"], "repair-quotes");
+    assert_eq!(report["result"]["quotes"][0]["total_minor"], "696000");
+    for (id, status) in [(2, 500), (3, 404), (4, 409), (9, 404)] {
+        assert!(
+            preview
+                .request("GET", &format!("/api/runs/{id}/result"), &token)
+                .starts_with(&format!("HTTP/1.1 {status} "))
+        );
+    }
+    preview.stop();
 }
 
 #[test]

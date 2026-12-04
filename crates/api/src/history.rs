@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use hyper::{Method, StatusCode};
 use oouu_core::artifact::ArtifactStore;
+use oouu_core::demos::Demo;
 use oouu_core::fixture::REVIEWED_SALES_PREVIEW;
 use oouu_core::journal::history::{RunHistory, RunRecord, RunStatus};
 use oouu_core::journal::{CancellationRequest, request_cancellation};
@@ -18,6 +19,7 @@ pub(crate) struct RunId(i64);
 pub(crate) enum RunOperation {
     Recent,
     Preview(RunId),
+    DemoReport(RunId),
     Cancel(RunId),
 }
 
@@ -33,6 +35,7 @@ impl RunOperation {
         let id = RunId(id.parse().ok()?);
         match (method, suffix) {
             (&Method::GET, "preview") => Some(Self::Preview(id)),
+            (&Method::GET, "result") => Some(Self::DemoReport(id)),
             (&Method::POST, "cancel") => Some(Self::Cancel(id)),
             _ => None,
         }
@@ -80,8 +83,16 @@ impl History {
                 Err(_) => unavailable(),
             },
             RunOperation::Preview(RunId(id)) => match open().and_then(|history| history.get(id)) {
-                Ok(Some(run)) => self.preview(run.status),
+                Ok(Some(run)) => self.preview(run.status, |bytes| bytes == REVIEWED_SALES_PREVIEW),
                 Ok(None) => reply(StatusCode::NOT_FOUND, r#"{"error":"run not found"}"#),
+                Err(_) => unavailable(),
+            },
+            RunOperation::DemoReport(RunId(id)) => match open().and_then(|history| history.get(id))
+            {
+                Ok(Some(run)) if Demo::find(&run.workflow_id).is_some() => {
+                    self.preview(run.status, |bytes| is_demo_report(bytes, &run.workflow_id))
+                }
+                Ok(_) => reply(StatusCode::NOT_FOUND, r#"{"error":"demo run not found"}"#),
                 Err(_) => unavailable(),
             },
             RunOperation::Cancel(RunId(id)) => match request_cancellation(&self.journal, id) {
@@ -97,7 +108,7 @@ impl History {
         }
     }
 
-    fn preview(&self, status: RunStatus) -> Reply {
+    fn preview(&self, status: RunStatus, validate: impl FnOnce(&[u8]) -> bool) -> Reply {
         let RunStatus::Succeeded(artifact) = status else {
             return reply(
                 StatusCode::CONFLICT,
@@ -105,13 +116,21 @@ impl History {
             );
         };
         match self.artifacts.read(artifact) {
-            Ok(bytes) if bytes == REVIEWED_SALES_PREVIEW => reply(StatusCode::OK, bytes),
+            Ok(bytes) if validate(&bytes) => reply(StatusCode::OK, bytes),
             _ => reply(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 r#"{"error":"saved preview failed verification"}"#,
             ),
         }
     }
+}
+
+fn is_demo_report(bytes: &[u8], template: &str) -> bool {
+    serde_json::from_slice::<Value>(bytes).is_ok_and(|report| {
+        report["schema_version"] == 1
+            && report["template"] == template
+            && report["result"].is_object()
+    })
 }
 
 pub(crate) fn unavailable() -> Reply {
