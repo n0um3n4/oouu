@@ -4,12 +4,14 @@ use std::sync::Arc;
 
 use hyper::{Method, StatusCode};
 use oouu_core::artifact::ArtifactStore;
-use oouu_core::demos::Demo;
+use oouu_core::demos::{CATALOG, Demo};
 use oouu_core::fixture::REVIEWED_SALES_PREVIEW;
 use oouu_core::journal::history::{RunHistory, RunRecord, RunStatus};
+use oouu_core::journal::queue::{Enqueue, RequestKey, enqueue};
 use oouu_core::journal::{CancellationRequest, request_cancellation};
 use serde_json::{Value, json};
 use tokio::sync::Semaphore;
+use tokio::sync::mpsc::Sender;
 
 use crate::{Reply, json as reply};
 
@@ -17,6 +19,8 @@ use crate::{Reply, json as reply};
 pub(crate) struct RunId(i64);
 
 pub(crate) enum RunOperation {
+    Catalog,
+    StartDemo(Demo, Option<RequestKey>),
     Recent,
     Preview(RunId),
     DemoReport(RunId),
@@ -24,7 +28,20 @@ pub(crate) enum RunOperation {
 }
 
 impl RunOperation {
-    pub(crate) fn parse(method: &Method, path: &str) -> Option<Self> {
+    pub(crate) fn parse(method: &Method, path: &str, key: Option<&str>) -> Option<Self> {
+        if method == Method::GET && path == "/api/demos" {
+            return Some(Self::Catalog);
+        }
+        if method == Method::POST
+            && let Some(id) = path
+                .strip_prefix("/api/demos/")
+                .and_then(|path| path.strip_suffix("/run"))
+        {
+            return Some(Self::StartDemo(
+                Demo::find(id)?,
+                key.and_then(RequestKey::parse),
+            ));
+        }
         if method == Method::GET && path == "/api/runs" {
             return Some(Self::Recent);
         }
@@ -46,15 +63,17 @@ pub(crate) struct History {
     journal: PathBuf,
     artifacts: ArtifactStore,
     jobs: Arc<Semaphore>,
+    wake: Option<Sender<()>>,
 }
 
 impl History {
-    pub(crate) fn open(root: &Path) -> io::Result<Self> {
+    pub(crate) fn open(root: &Path, wake: Option<Sender<()>>) -> io::Result<Self> {
         let root = root.canonicalize()?;
         Ok(Self {
             journal: root.join("runs.sqlite3"),
             artifacts: ArtifactStore::open(&root)?,
             jobs: Arc::new(Semaphore::new(2)),
+            wake,
         })
     }
 
@@ -75,6 +94,8 @@ impl History {
     fn perform(&self, operation: RunOperation) -> Reply {
         let open = || RunHistory::open(&self.journal);
         match operation {
+            RunOperation::Catalog => self.catalog(),
+            RunOperation::StartDemo(demo, key) => self.start(demo, key),
             RunOperation::Recent => match open().and_then(|history| history.recent()) {
                 Ok(runs) => {
                     let rows: Vec<_> = runs.into_iter().map(run_json).collect();
@@ -105,6 +126,51 @@ impl History {
                 ),
                 Err(_) => unavailable(),
             },
+        }
+    }
+
+    fn catalog(&self) -> Reply {
+        let demos = match &self.wake {
+            None => Vec::new(),
+            Some(wake) if wake.is_closed() => return unavailable(),
+            Some(_) => CATALOG
+                .iter()
+                .map(|demo| json!({"id": demo.id, "title": demo.title}))
+                .collect(),
+        };
+        reply(StatusCode::OK, json!({"demos": demos}).to_string())
+    }
+
+    fn start(&self, demo: Demo, key: Option<RequestKey>) -> Reply {
+        let Some(wake) = self.wake.as_ref().filter(|wake| !wake.is_closed()) else {
+            return reply(
+                StatusCode::SERVICE_UNAVAILABLE,
+                r#"{"error":"demo dispatcher unavailable"}"#,
+            );
+        };
+        let Some(key) = key else {
+            return reply(
+                StatusCode::BAD_REQUEST,
+                r#"{"error":"invalid idempotency key"}"#,
+            );
+        };
+        match enqueue(&self.journal, demo, &key) {
+            Ok(Enqueue::Accepted(id)) => {
+                let _ = wake.try_send(());
+                reply(
+                    StatusCode::ACCEPTED,
+                    json!({"id": id.to_string()}).to_string(),
+                )
+            }
+            Ok(Enqueue::Conflict) => reply(
+                StatusCode::CONFLICT,
+                r#"{"error":"request key belongs to another demo"}"#,
+            ),
+            Ok(Enqueue::Full) => reply(
+                StatusCode::TOO_MANY_REQUESTS,
+                r#"{"error":"demo queue is full"}"#,
+            ),
+            Err(_) => unavailable(),
         }
     }
 
@@ -161,7 +227,7 @@ mod tests {
     #[tokio::test]
     async fn returns_unavailable_when_both_blocking_slots_are_reserved() {
         let root = tempfile::tempdir().unwrap();
-        let history = Arc::new(History::open(root.path()).unwrap());
+        let history = Arc::new(History::open(root.path(), None).unwrap());
         let _occupied = history.jobs.try_acquire_many(2).unwrap();
         let response = history.execute(RunOperation::Recent).await;
         assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);

@@ -20,6 +20,7 @@ apps/ui/tests/contract.test.mjs
 apps/ui/tsconfig.json
 crates/api/Cargo.toml
 crates/api/src/assets.rs
+crates/api/src/demo_worker.rs
 crates/api/src/history.rs
 crates/api/src/main.rs
 crates/api/src/session.rs

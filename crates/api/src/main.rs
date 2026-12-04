@@ -1,6 +1,7 @@
 //! Loopback HTTP entry point for the developer preview.
 
 mod assets;
+mod demo_worker;
 mod history;
 mod session;
 
@@ -13,6 +14,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use assets::Assets;
+use demo_worker::DemoWorker;
 use history::{History, RunOperation};
 use http_body_util::Full;
 use hyper::body::Bytes;
@@ -51,15 +53,19 @@ async fn main() -> Result<(), Box<dyn Error>> {
         None => 8787,
     };
     let directory = arguments.next();
-    let ui = arguments.next();
+    const USAGE: &str = "usage: oouu-api [port] [artifact-directory] [ui-directory] [--run-demos]";
+    let (ui, demos) = match arguments.next() {
+        Some(flag) if flag == "--run-demos" => (None, true),
+        ui => match arguments.next() {
+            None => (ui, false),
+            Some(flag) if flag == "--run-demos" => (ui, true),
+            _ => return Err(USAGE.into()),
+        },
+    };
     if arguments.next().is_some() {
-        return Err("usage: oouu-api [port] [artifact-directory] [ui-directory]".into());
+        return Err(USAGE.into());
     }
-    let history = directory
-        .as_ref()
-        .map(|path| History::open(Path::new(path)))
-        .transpose()?
-        .map(Arc::new);
+    let root = directory.as_deref().map(Path::new);
     let assets = ui
         .as_ref()
         .map(|path| Assets::open(Path::new(path)))
@@ -68,6 +74,13 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let authority = listener.local_addr()?.to_string();
     let origin = format!("http://{authority}");
     let (session, pairing_code) = Session::new(Instant::now())?;
+    let worker = demos
+        .then(|| DemoWorker::start(root.ok_or(USAGE)?))
+        .transpose()?;
+    let history = root
+        .map(|path| History::open(path, worker.as_ref().map(DemoWorker::sender)))
+        .transpose()?
+        .map(Arc::new);
     println!("{origin}");
     println!("Pairing code {pairing_code}");
     let service = Arc::new(LocalService {
@@ -77,10 +90,14 @@ async fn main() -> Result<(), Box<dyn Error>> {
         history,
         assets,
     });
-    tokio::select! {
-        result = serve(listener, service) => result?,
-        result = tokio::signal::ctrl_c() => result?,
+    let result = tokio::select! {
+        result = serve(listener, service) => result,
+        result = tokio::signal::ctrl_c() => result,
+    };
+    if let Some(worker) = worker {
+        worker.shutdown().await?;
     }
+    result?;
     Ok(())
 }
 
@@ -154,7 +171,9 @@ impl LocalService {
                 }
             }
             (method, Some(path)) => {
-                let Some(operation) = RunOperation::parse(method, path) else {
+                let key = single_header(headers, HeaderName::from_static("idempotency-key"))
+                    .and_then(|value| value.to_str().ok());
+                let Some(operation) = RunOperation::parse(method, path, key) else {
                     return not_found();
                 };
                 if !bearer(headers).is_some_and(|token| self.session.authorizes(token, now)) {

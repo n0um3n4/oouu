@@ -4,7 +4,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use oouu_core::artifact::ArtifactStore;
 use oouu_core::demos::Demo;
@@ -29,13 +29,20 @@ impl Drop for Preview {
 
 impl Preview {
     fn launch(directory: Option<&Path>, ui: Option<&Path>) -> Self {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_oouu-api"))
+        Self::start(directory, ui, false)
+    }
+
+    fn start(directory: Option<&Path>, ui: Option<&Path>, demos: bool) -> Self {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_oouu-api"));
+        command
             .arg("0")
             .args(directory)
             .args(ui)
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap();
+            .stdout(Stdio::piped());
+        if demos {
+            command.arg("--run-demos");
+        }
+        let mut child = command.spawn().unwrap();
         let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
         let origin = lines.next().unwrap().unwrap();
         let address: SocketAddr = origin.strip_prefix("http://").unwrap().parse().unwrap();
@@ -90,6 +97,57 @@ impl Preview {
             token["token"].as_str().unwrap()
         )
     }
+}
+
+#[test]
+fn paired_requests_dispatch_bundled_work_with_idempotent_retry() {
+    let directory = tempfile::tempdir().unwrap();
+    let preview = Preview::start(Some(directory.path()), None, true);
+    let route = "/api/demos/repair-quotes/run";
+    let auth = preview.pair();
+    let origin = format!("Origin: {}\r\n", preview.origin);
+    let key = format!("Idempotency-Key: {}\r\n", "a".repeat(32));
+    let status = |path: &str, headers: &str, expected: u16| {
+        let response = preview.request("POST", path, headers);
+        assert!(response.starts_with(&format!("HTTP/1.1 {expected} ")));
+        response
+    };
+    assert!(
+        preview
+            .request("GET", "/api/demos", "")
+            .starts_with("HTTP/1.1 401 ")
+    );
+    let catalogue: Value =
+        serde_json::from_str(body(&preview.request("GET", "/api/demos", &auth))).unwrap();
+    assert_eq!(catalogue["demos"].as_array().unwrap().len(), 7);
+    status(route, &format!("{origin}{key}"), 401);
+    status(route, &format!("{auth}{key}"), 403);
+    status(route, &format!("{origin}{auth}"), 400);
+    status(route, &format!("{origin}{auth}{key}{key}"), 400);
+    let authorized = format!("{origin}{auth}{key}");
+    let first = status(route, &authorized, 202);
+    let retry = status(route, &authorized, 202);
+    assert_eq!(body(&first), body(&retry));
+    assert_eq!(
+        serde_json::from_str::<Value>(body(&first)).unwrap()["id"],
+        "1"
+    );
+    status("/api/demos/monthly-spending/run", &authorized, 409);
+    status("/api/demos/unknown/run", &authorized, 404);
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let report = loop {
+        let response = preview.request("GET", "/api/runs/1/result", &auth);
+        if response.starts_with("HTTP/1.1 200 ") {
+            break serde_json::from_str::<Value>(body(&response)).unwrap();
+        }
+        assert!(response.starts_with("HTTP/1.1 409 ") && Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    assert_eq!(report["template"], "repair-quotes");
+    let runs: Value =
+        serde_json::from_str(body(&preview.request("GET", "/api/runs", &auth))).unwrap();
+    assert_eq!(runs["runs"].as_array().unwrap().len(), 1);
+    preview.stop();
 }
 
 fn body(response: &str) -> &str {
