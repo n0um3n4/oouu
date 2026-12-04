@@ -20,14 +20,18 @@ Contributors need Python 3.12+ and GNU Make for blueprint work. End users of the
 | `make check` | Run syntax checks, tests, and blueprint validation. |
 | `make demo` | Calculate the synthetic fixture's exact MXN total and record that no model/email ran. |
 | `make coverage` | Measure lines and branches for `tools/spec_harness.py`, with separate thresholds. |
+| `make fixture-worker-coverage` | Require 95% line and 90% branch coverage separately for the synthetic worker and its check harness. |
 | `make package` | Recheck, then write the consolidated guide and source ZIP. |
 | `make clean` | Delete reproducible `dist` output and selected Python caches; preserve examples, reports, user/model directories. |
 | `make rust-check` | Fail explicitly until Rust source and a lockfile exist; then run format, clippy, tests. |
+| `make rust-coverage` | Require 95% line coverage across Rust unit and integration tests using `cargo-llvm-cov` 0.8.5 and the pinned Rust toolchain. |
 | `make fixture-worker-check` | Build the Linux worker and check container isolation, the framed protocol, and journaled Rust preview/replay through its private socket. |
 | `make worker-check`, `make ui-check` | Fail explicitly until real components and their check commands are wired. |
 | `make benchmark`, `make docker-check` | Fail explicitly because there is no implemented runtime, measured model lane, or release Compose stack yet. |
 
 `requirements-dev.txt` pins the directly used Python tools. A future product release must additionally produce reviewed transitive dependency locks and integrity information for all build/runtime environments. The blueprint's direct pins are not represented as a completed supply-chain lock.
+
+Install the Rust measurement tool with `cargo install cargo-llvm-cov --version 0.8.5 --locked`. The preview's stable Rust toolchain measures lines and regions. Rust branch coverage and the browser qualification lane remain release work.
 
 ## Planned repository layout
 

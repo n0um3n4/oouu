@@ -3,10 +3,12 @@ SHELL := /bin/sh
 PYTHON ?= $(if $(wildcard .venv/bin/python),.venv/bin/python,python3)
 
 .PHONY: help bootstrap test test-spec validate docs-check lint check demo coverage package clean \
-        runtime-check rust-check rust-demo worker-check ui-check benchmark docker-check fixture-worker-check
+        runtime-check rust-check rust-coverage rust-demo worker-check ui-check benchmark docker-check \
+        fixture-worker-check fixture-worker-coverage
 
 help: ## Show implemented blueprint commands and future-runtime boundaries.
-	@printf '%s\n' 'Implemented: bootstrap test validate docs-check lint check demo rust-check rust-demo fixture-worker-check coverage package clean' \
+	@printf '%s\n' 'Implemented: bootstrap test validate docs-check lint check demo coverage package clean' \
+	  'Preview checks: rust-check rust-coverage rust-demo fixture-worker-check fixture-worker-coverage' \
 	  'Future implementation gates: runtime-check worker-check ui-check benchmark docker-check' \
 	  'The Rust fixture driver runs the bundled sales demo. Product runtime gates remain separate.'
 
@@ -52,6 +54,21 @@ rust-check:
 	cargo fmt --all --check
 	cargo clippy --workspace --all-targets -- -D warnings
 	cargo test --workspace --locked
+
+rust-coverage: ## Enforce Rust preview line coverage across unit and integration tests.
+	cargo llvm-cov --workspace --locked --summary-only --fail-under-lines 95
+
+fixture-worker-coverage: ## Enforce line and branch coverage for the Python worker and harness.
+	@set -e; \
+	oouu_coverage_dir=$$(mktemp -d); \
+	trap 'rm -rf -- "$$oouu_coverage_dir"' 0; \
+	export COVERAGE_FILE="$$oouu_coverage_dir/.coverage"; \
+	export COVERAGE_RCFILE="$(CURDIR)/quality/coverage-fixture-worker.ini"; \
+	"$(PYTHON)" -m coverage run -m unittest discover -s tests; \
+	"$(PYTHON)" -m coverage combine; \
+	"$(PYTHON)" -m coverage report; \
+	"$(PYTHON)" -m coverage json -o "$$oouu_coverage_dir/report.json"; \
+	"$(PYTHON)" scripts/check_coverage.py --fixture-worker "$$oouu_coverage_dir/report.json"
 
 fixture-worker-check: ## Verify the synthetic worker and Rust workflow using Docker.
 	cargo build --locked -p oouu-core --bin sales_fixture --target-dir target

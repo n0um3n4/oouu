@@ -1,33 +1,70 @@
 #!/usr/bin/env python3
-"""Enforce separate line and branch gates for the small spec harness only."""
+"""Enforce separate line and branch thresholds for declared Python components."""
 
+import argparse
 import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+WORKER_FILES = (
+    "scripts/demo.py", "tools/sales_csv.py", "tools/sales_preview.py", "tools/sales_source.py",
+)
+
+
+def coverage_summary(
+    report: dict, paths: tuple[str, ...], scope: str, minimum_lines: int, minimum_branches: int,
+) -> dict:
+    files = [(key.replace("\\", "/"), value["summary"]) for key, value in report["files"].items()]
+    summaries = []
+    for path in paths:
+        matches = [value for key, value in files if key == path or key.endswith("/" + path)]
+        if len(matches) != 1:
+            raise AssertionError(f"coverage report must include exactly one {path}")
+        summaries.append(matches[0])
+    counts = ("num_statements", "covered_lines", "num_branches", "covered_branches")
+    summary = {key: sum(item[key] for item in summaries) for key in counts}
+    if not report["meta"].get("branch_coverage") or not summary["num_branches"]:
+        raise AssertionError(f"branch measurement is required for {scope}")
+    if not summary["num_statements"]:
+        raise AssertionError(f"line measurement is required for {scope}")
+    lines = 100 * summary["covered_lines"] / summary["num_statements"]
+    branches = 100 * summary["covered_branches"] / summary["num_branches"]
+    if lines < minimum_lines or branches < minimum_branches:
+        raise AssertionError(
+            f"{scope} coverage gate failed. Lines {lines:.2f}% (minimum {minimum_lines}%), "
+            f"branches {branches:.2f}% (minimum {minimum_branches}%)."
+        )
+    return {"scope": scope, "statements": summary["num_statements"],
+            "covered_statements": summary["covered_lines"], "branches": summary["num_branches"],
+            "covered_branches": summary["covered_branches"],
+            "line_percent": round(lines, 2), "branch_percent": round(branches, 2)}
 
 
 def main() -> None:
-    report = json.loads((ROOT / "quality" / "coverage.json").read_text())
-    gates = json.loads((ROOT / "quality" / "gates.json").read_text())["spec_harness"]
-    files = report["files"]
-    selected = [value for key, value in files.items() if key.replace("\\", "/").endswith("tools/spec_harness.py")]
-    if len(selected) != 1:
-        raise AssertionError("coverage must include exactly the declared spec_harness.py")
-    summary = selected[0]["summary"]
-    lines = 100 * summary["covered_lines"] / summary["num_statements"]
-    if not report["meta"].get("branch_coverage") or summary["num_branches"] == 0:
-        raise AssertionError("branch measurement is required")
-    branches = 100 * summary["covered_branches"] / summary["num_branches"]
-    result = {"scope": gates["scope"], "statements": summary["num_statements"],
-              "covered_statements": summary["covered_lines"],
-              "branches": summary["num_branches"],
-              "covered_branches": summary["covered_branches"],
-              "line_percent": round(lines, 2), "branch_percent": round(branches, 2)}
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--fixture-worker", type=Path, metavar="REPORT")
+    args = parser.parse_args()
+    quality = ROOT / "quality"
+    gates = json.loads((quality / "gates.json").read_text(encoding="utf-8"))
+    if args.fixture_worker is not None:
+        report = json.loads(args.fixture_worker.read_text(encoding="utf-8"))
+        minimum = gates["runtime"]["python"]
+        results = [
+            coverage_summary(report, paths, scope, minimum["line_percent"], minimum["branch_percent"])
+            for paths, scope in (
+                (WORKER_FILES, "synthetic sales worker"),
+                (("scripts/check_fixture_container.py",), "Docker fixture qualification harness"),
+            )
+        ]
+        print(json.dumps(results, indent=2))
+        return
+
+    report = json.loads((quality / "coverage.json").read_text(encoding="utf-8"))
+    minimum = gates["spec_harness"]
+    result = coverage_summary(report, ("tools/spec_harness.py",), minimum["scope"],
+                              minimum["minimum_line_percent"], minimum["minimum_branch_percent"])
     print(json.dumps(result, indent=2))
-    if lines < gates["minimum_line_percent"] or branches < gates["minimum_branch_percent"]:
-        raise AssertionError("spec harness coverage gate failed")
-    (ROOT / "quality" / "coverage-summary.json").write_text(json.dumps(result, indent=2) + "\n")
+    (quality / "coverage-summary.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":

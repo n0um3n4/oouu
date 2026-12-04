@@ -86,6 +86,7 @@ examples/spreadsheet_report_email.json
 models/catalog/qwen2.5-0.5b-q4-k-m.json
 quality/VALIDATION_REPORT.md
 quality/blueprint-checks.json
+quality/coverage-fixture-worker.ini
 quality/coverage-summary.json
 quality/coverage.json
 quality/demo-result.json
@@ -113,6 +114,7 @@ scripts/run_tests.py
 scripts/smoke_local_model.py
 scripts/validate_blueprint.py
 tests/test_assist_sales_mapping.py
+tests/test_coverage_gate.py
 tests/test_evaluate_sales_mapping.py
 tests/test_fixture_container.py
 tests/test_model_fixture_contracts.py

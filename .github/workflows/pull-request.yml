@@ -55,5 +55,10 @@ jobs:
           git diff --exit-code -- quality/demo-result.json
       - name: Verify the Rust workflow compiler
         run: make rust-check
+      - name: Enforce Rust and Python preview coverage
+        run: |
+          cargo install cargo-llvm-cov --version 0.8.5 --locked --root "$RUNNER_TEMP/oouu-cargo-tools"
+          PATH="$RUNNER_TEMP/oouu-cargo-tools/bin:$PATH" make rust-coverage
+          make fixture-worker-coverage PYTHON="$RUNNER_TEMP/policy-venv/bin/python"
       - name: Verify the isolated worker and Rust fixture workflow
         run: make fixture-worker-check PYTHON="$RUNNER_TEMP/policy-venv/bin/python"
