@@ -20,6 +20,7 @@ WORKER_FILES = (
     "tools/sales_csv.py",
     "tools/sales_preview.py",
     "tools/sales_source.py",
+    "tools/sales_table.py",
 )
 REQUEST = b'{"schema_version":1,"operation":"sales.preview"}\n'
 RESPONSE = b'{"schema_version":1,"result":"sales.preview"}\n'

@@ -7,7 +7,7 @@ from xml.etree import ElementTree as ET
 from zipfile import BadZipFile, ZIP_DEFLATED, ZIP_STORED, ZipFile, ZipInfo
 from zlib import error as DeflateError
 
-from tools.sales_csv import MAX_SOURCE_BYTES
+from tools.sales_table import MAX_SOURCE_BYTES
 from tools.spec_harness import SpecError
 
 

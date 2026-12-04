@@ -139,5 +139,6 @@ tools/__init__.py
 tools/sales_csv.py
 tools/sales_preview.py
 tools/sales_source.py
+tools/sales_table.py
 tools/spec_harness.py
 tools/xlsx_package.py

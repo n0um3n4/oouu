@@ -96,7 +96,7 @@ class SalesCsvTests(unittest.TestCase):
         with TemporaryDirectory() as directory:
             root = Path(directory)
             for name in ("examples/sales.fixture.csv", "scripts/demo.py",
-                         "tools/sales_csv.py", "tools/sales_preview.py",
+                         "tools/sales_csv.py", "tools/sales_preview.py", "tools/sales_table.py",
                          "tools/sales_source.py", "examples/sales-previous.fixture.csv",
                          "tools/spec_harness.py", "tools/__init__.py"):
                 target = root / name
