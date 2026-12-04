@@ -2,10 +2,13 @@
 
 from contextlib import closing
 from errno import ENOSPC
+from functools import partial
 from hashlib import sha256
 from http.client import HTTPConnection
 import json
 from pathlib import Path
+from select import select
+from socket import AF_UNIX, SOCK_STREAM, socket
 import sqlite3
 import subprocess
 import sys
@@ -31,16 +34,26 @@ def fill_filesystem(path: Path) -> None:
     raise AssertionError("The bounded test filesystem did not report ENOSPC.")
 
 
-def qualify_api(state: Path, origin: str, code: str) -> None:
+def checkpoint_wal(state: Path) -> None:
+    with closing(sqlite3.connect(state / "runs.sqlite3")) as database:
+        checkpoint = database.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+        assert checkpoint == (0, 0, 0), checkpoint
+        assert (state / "runs.sqlite3-wal").stat().st_size == 0
+
+
+def preview_request(
+    origin: str, method: str, path: str, headers: dict[str, str], body: bytes | None = None,
+) -> tuple[int, dict]:
     endpoint = urlsplit(origin)
     assert endpoint.hostname == "127.0.0.1" and endpoint.port is not None
+    with closing(HTTPConnection("127.0.0.1", endpoint.port, timeout=5)) as client:
+        client.request(method, path, body=body, headers={"Origin": origin, **headers})
+        with client.getresponse() as response:
+            return response.status, json.loads(response.read())
 
-    def request(method: str, path: str, headers: dict[str, str]) -> tuple[int, dict]:
-        with closing(HTTPConnection("127.0.0.1", endpoint.port, timeout=5)) as client:
-            client.request(method, path, headers={"Origin": origin, **headers})
-            with client.getresponse() as response:
-                return response.status, json.loads(response.read())
 
+def qualify_api(state: Path, origin: str, code: str, broker: socket) -> None:
+    request = partial(preview_request, origin)
     status, session = request("POST", "/api/session", {"Authorization": f"Bearer {code}"})
     assert status == 200, status
     session_headers = {"Authorization": f"Bearer {session['token']}"}
@@ -56,11 +69,7 @@ def qualify_api(state: Path, origin: str, code: str) -> None:
             assert status == 409 and monotonic() < deadline, (status, report)
             sleep(0.02)
 
-    with closing(sqlite3.connect(state / "runs.sqlite3")) as database:
-        checkpoint = database.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
-        assert checkpoint == (0, 0, 0), checkpoint
-        assert (state / "runs.sqlite3-wal").stat().st_size == 0
-
+    checkpoint_wal(state)
     padding = state / "synthetic-padding"
     fill_filesystem(padding)
     status, refusal = request("POST", route, request_headers)
@@ -120,6 +129,58 @@ def qualify_api(state: Path, origin: str, code: str) -> None:
     assert status == 200 and not history["storage_exhausted"]
     rows = [(run["id"], run["status"], run["retry_of"]) for run in history["runs"]]
     assert rows == [("3", "succeeded", "2"), ("2", "interrupted", None), ("1", "succeeded", None)]
+    qualify_imports(state, origin, session_headers, broker)
+
+
+def qualify_imports(state: Path, origin: str, session_headers: dict[str, str], broker: socket) -> None:
+    request = partial(preview_request, origin)
+    route = "/api/sales-import"
+    sheet = (ROOT / "examples/sales-previous.fixture.csv").read_bytes()
+    report = {"currency": "MXN", "total": "3.50", "rows": 2, "source_sha256": sha256(sheet).hexdigest(),
+              "source_lines": [2, 3], "csv_contract": "synthetic-sales-csv-v1"}
+    expected = {"status": "complete", "summary": report}
+
+    def upload(key: str) -> tuple[int, dict]:
+        headers = {**session_headers, "Idempotency-Key": key, "Content-Type": "application/octet-stream"}
+        return request("POST", f"{route}/csv", headers, sheet)
+
+    def send_summary() -> None:
+        peer, _ = broker.accept()
+        with peer, peer.makefile("rb") as stream:
+            peer.settimeout(5)
+            frame = b"sales.csv.v1\n" + sheet
+            assert stream.read(len(frame) + 1) == frame
+            peer.sendall(b"ok\n" + json.dumps(report).encode())
+
+    def receipt(key: str) -> tuple[int, dict]:
+        return request("GET", f"{route}/{key}", session_headers)
+
+    def wait_for_summary(key: str) -> None:
+        deadline = monotonic() + 5
+        while (received := receipt(key)) != (200, expected):
+            assert received == (200, {"status": "running"}) and monotonic() < deadline, received
+            sleep(0.02)
+
+    first = "d" * 32
+    assert upload(first) == (202, {"id": first})
+    send_summary()
+    wait_for_summary(first)
+
+    checkpoint_wal(state)
+    padding = state / "synthetic-padding"
+    fill_filesystem(padding)
+    retry = "e" * 32
+    status, refusal = upload(retry)
+    assert status == 507, (status, refusal)
+    assert receipt(first) == (200, expected)
+    assert receipt(retry)[0] == 404
+    assert not select([broker], [], [], 0)[0], "A refused import contacted the broker."
+
+    padding.unlink()
+    assert upload(retry) == (202, {"id": retry})
+    send_summary()
+    wait_for_summary(retry)
+    assert receipt(first)[0] == 404
 
 
 def qualify() -> None:
@@ -128,29 +189,39 @@ def qualify() -> None:
         subprocess.run(["mount", "-t", "tmpfs", "-o", f"size={SIZE_BYTES},mode=0700,nodev,nosuid,noexec",
                         "tmpfs", state], check=True, timeout=5)
         try:
-            with subprocess.Popen(
-                [ROOT / "target/debug/oouu-api", "0", state, "--run-demos", "--watch-launcher"],
-                stdout=subprocess.PIPE, stdin=subprocess.PIPE, text=True,
-            ) as api:
-                try:
-                    assert api.stdout is not None
-                    origin = api.stdout.readline().strip()
-                    pairing = api.stdout.readline().strip()
-                    prefix = "Pairing code "
-                    assert pairing.startswith(prefix), "The preview did not print its pairing code."
-                    qualify_api(state, origin, pairing.removeprefix(prefix))
-                finally:
-                    try:
-                        api.communicate(timeout=5)
-                    except subprocess.TimeoutExpired:
-                        api.kill()
-                        api.communicate()
-                        raise
-                assert api.returncode == 0, api.returncode
+            with socket(AF_UNIX, SOCK_STREAM) as broker:
+                path = state / "broker.sock"
+                broker.bind(str(path))
+                path.chmod(0o600)
+                broker.listen(1)
+                broker.settimeout(5)
+                run_preview(state, path, broker)
         finally:
             subprocess.run(["umount", state], check=True, timeout=5)
     print("Full storage refused admission and paused a demo's terminal write.")
     print("The preview kept the earlier report readable and accepted one explicit retry after recovery.")
+    print("A refused retained import preserved the previous receipt and admitted the same key after space was freed.")
+
+
+def run_preview(state: Path, path: Path, broker: socket) -> None:
+    command = [ROOT / "target/debug/oouu-api", "0", state, "--run-demos", "--import-socket", path,
+               "--watch-launcher", "--retain-imports"]
+    with subprocess.Popen(command, stdout=subprocess.PIPE, stdin=subprocess.PIPE, text=True) as api:
+        try:
+            assert api.stdout is not None
+            origin = api.stdout.readline().strip()
+            pairing = api.stdout.readline().strip()
+            prefix = "Pairing code "
+            assert pairing.startswith(prefix), "The preview did not print its pairing code."
+            qualify_api(state, origin, pairing.removeprefix(prefix), broker)
+        finally:
+            try:
+                api.communicate(timeout=5)
+            except subprocess.TimeoutExpired:
+                api.kill()
+                api.communicate()
+                raise
+        assert api.returncode == 0, api.returncode
 
 
 if __name__ == "__main__":

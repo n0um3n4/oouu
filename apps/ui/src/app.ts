@@ -366,11 +366,22 @@ importForm.addEventListener("submit", (event) => {
   void perform(async () => {
     const key = crypto.randomUUID().replaceAll("-", "");
     setImportKey(key);
-    clearImportSummary();
     importStatus.textContent = "Check import to look for an upload receipt.";
-    const response = await request(`/api/sales-import/${format}`, token, "POST", {
-      "Content-Type": "application/octet-stream", "Idempotency-Key": key,
-    }, file);
+    let response: Response;
+    try {
+      response = await request(`/api/sales-import/${format}`, token, "POST", {
+        "Content-Type": "application/octet-stream", "Idempotency-Key": key,
+      }, file);
+    } catch (error: unknown) {
+      if (error instanceof RequestFailed && error.status === 507) {
+        setImportKey();
+        importStatus.textContent = "Free space where OOUU saves imports, then summarize the file again.";
+        return;
+      }
+      clearImportSummary();
+      throw error;
+    }
+    clearImportSummary();
     checkImportId(await response.json(), key);
     importStatus.textContent = "Upload accepted. Check import to see the result.";
   }, "Could not confirm the upload. Check import for a receipt.");

@@ -143,8 +143,16 @@ async function exerciseImports(t, context, directory, report) {
   const { violations } = await new AxeBuilder({ page }).analyze();
   assert.deepEqual(violations.map(({ id }) => id), []);
 
-  await page.route(routePath, (route) => route.abort());
+  await page.route(routePath, (route) => route.fulfill({ status: 507 }));
   await choose("retry.csv", snapshot);
+  await submit.click();
+  await message("Free space where OOUU saves imports, then summarize the file again.").waitFor();
+  assert.ok(await submit.isEnabled());
+  assert.equal(await check.isVisible(), false);
+  assert.equal(await page.locator("#import-total").textContent(), "MXN 3.50");
+  await page.unroute(routePath);
+
+  await page.route(routePath, (route) => route.abort());
   await submit.click();
   await check.click();
   await message("No receipt is available for this upload. You can summarize the file again.").waitFor();

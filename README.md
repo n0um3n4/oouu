@@ -197,6 +197,8 @@ Restart that command with the same state directory and Docker engine. The launch
 
 The private journal retains the receipt and verified summary. Selected file bytes stay in memory during processing. The state backup command includes the retained receipt and verifies its summary before publishing the copy.
 
+If storage fills before the preview can accept a retained import, free space on the state directory's drive and select **Summarize file** again. The previous verified summary stays available.
+
 Run `make browser-imports-check` on the same Linux Docker host with the test Chromium installed. It verifies that a competing session can retry after recovery releases an abandoned worker's reservation. It also verifies saved results after restart, both spreadsheet formats, and cached-formula rejection.
 
 ## Delivery boundaries

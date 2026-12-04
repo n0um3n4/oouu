@@ -62,7 +62,18 @@ enum Admission {
     Start(Option<ActiveImport>),
     Retry,
     Conflict,
+    StorageExhausted,
     Unavailable,
+}
+
+impl From<JournalError> for Admission {
+    fn from(error: JournalError) -> Self {
+        if error.is_storage_exhausted() {
+            Self::StorageExhausted
+        } else {
+            Self::Unavailable
+        }
+    }
 }
 
 impl Receipts {
@@ -87,8 +98,9 @@ impl Receipts {
             .as_mut()
             .map(|journal| journal.begin(&identity))
             .transpose();
-        let Ok(ticket) = ticket else {
-            return Admission::Unavailable;
+        let ticket = match ticket {
+            Ok(ticket) => ticket,
+            Err(error) => return error.into(),
         };
         self.latest = Some(ImportReceipt {
             identity,
@@ -274,6 +286,10 @@ impl SalesImports {
                 StatusCode::CONFLICT,
                 "import key or active receipt conflicts with this upload",
             ),
+            Admission::StorageExhausted => error(
+                StatusCode::INSUFFICIENT_STORAGE,
+                "Free space where OOUU saves imports, then summarize the file again.",
+            ),
             Admission::Unavailable => unavailable(),
         };
         drop(permit);
@@ -377,6 +393,15 @@ mod tests {
             format: Format::Csv,
             source: ArtifactId::of(b"x"),
         }
+    }
+
+    #[test]
+    fn a_capacity_error_is_a_storage_refusal() {
+        let error = JournalError::Io(io::ErrorKind::StorageFull.into());
+        assert!(matches!(
+            Admission::from(error),
+            Admission::StorageExhausted
+        ));
     }
 
     #[tokio::test]
