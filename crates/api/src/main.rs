@@ -105,7 +105,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         .map(|(root, journal)| DemoWorker::start(root, journal))
         .transpose()?;
     let history = root
-        .map(|path| History::open(path, worker.as_ref().map(DemoWorker::sender)))
+        .map(|path| History::open(path, worker.as_ref().map(DemoWorker::queue)))
         .transpose()?
         .map(Arc::new);
     println!("{origin}");

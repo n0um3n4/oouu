@@ -305,6 +305,14 @@ test("Chromium pairs, reviews, cancels and safely recovers from errors", { timeo
   await demoPage.unroute(startRoute);
   await startButton.click();
   await demoPage.getByText("Run 1 accepted. Refresh runs to see its status.").waitFor();
+  const historyRoute = `${demo.origin}/api/runs`;
+  await demoPage.route(historyRoute, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), storage_exhausted: true } });
+  });
+  await refreshDemos.click();
+  await demoPage.getByText("Demo runs are paused. Free space where OOUU saves runs, then refresh runs.").waitFor();
+  await demoPage.unroute(historyRoute);
   await viewDemo(1);
   await demoPage.getByRole("heading", { name: "Compare repair quotes" }).waitFor();
   await demoPage.getByText("Unspecified", { exact: true }).waitFor();

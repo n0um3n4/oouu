@@ -3,10 +3,17 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
   checkImportId, parseDemoCatalogue, parseDemoReport, parseImportAvailability, parseImportReceipt,
-  parsePreview, parseRuns, parseSession, parseStart, statusLabels,
+  parsePreview, parseRunHistory, parseSession, parseStart, statusLabels,
 } from "../dist/contract.js";
 
 const fixture = JSON.parse(readFileSync(new URL("../../../quality/demo-result.json", import.meta.url), "utf8"));
+const parseRuns = (value) => parseRunHistory(value).runs;
+
+test("keeps storage availability separate from committed run status", () => {
+  assert.deepEqual(parseRunHistory({ runs: [] }), { runs: [], storageExhausted: false });
+  assert.deepEqual(parseRunHistory({ runs: [], storage_exhausted: true }), { runs: [], storageExhausted: true });
+  assert.throws(() => parseRunHistory({ runs: [], storage_exhausted: "yes" }), /invalid response/);
+});
 
 test("validates pairing without accepting alternate encodings", () => {
   const token = "A".repeat(43);

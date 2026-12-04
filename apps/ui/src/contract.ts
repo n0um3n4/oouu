@@ -79,12 +79,12 @@ export function parseSession(value: unknown): string {
   return token;
 }
 
-export function parseRuns(value: unknown): Run[] {
-  const { runs } = object(value);
-  if (!Array.isArray(runs) || runs.length > 50) {
+export function parseRunHistory(value: unknown): { runs: Run[]; storageExhausted: boolean } {
+  const { runs, storage_exhausted: storageExhausted = false } = object(value);
+  if (!Array.isArray(runs) || runs.length > 50 || typeof storageExhausted !== "boolean") {
     throw new InvalidReply();
   }
-  return runs.map((item: unknown): Run => {
+  const rows = runs.map((item: unknown): Run => {
     const { id, status, workflow_id, report = "sales", retryable = false, retry_of = null } = object(item);
     if (!isRunStatus(status) || (report !== "demo" && report !== "sales") || typeof retryable !== "boolean") {
       throw new InvalidReply();
@@ -99,6 +99,7 @@ export function parseRuns(value: unknown): Run[] {
     }
     return { id: run, workflowId: text(workflow_id), status, report, retryable, retryOf };
   });
+  return { runs: rows, storageExhausted };
 }
 
 function runId(value: unknown): string {

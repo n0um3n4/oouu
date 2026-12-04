@@ -11,8 +11,8 @@ use oouu_core::journal::queue::{DemoRequest, Enqueue, RequestKey};
 use oouu_core::journal::{CancellationRequest, JournalError, request_cancellation};
 use serde_json::{Value, json};
 use tokio::sync::Semaphore;
-use tokio::sync::mpsc::Sender;
 
+use crate::demo_worker::DemoQueueHandle;
 use crate::{Reply, json as reply};
 
 #[derive(Clone, Copy)]
@@ -67,17 +67,17 @@ pub(crate) struct History {
     journal: PathBuf,
     artifacts: ArtifactStore,
     jobs: Arc<Semaphore>,
-    wake: Option<Sender<()>>,
+    queue: Option<DemoQueueHandle>,
 }
 
 impl History {
-    pub(crate) fn open(root: &Path, wake: Option<Sender<()>>) -> io::Result<Self> {
+    pub(crate) fn open(root: &Path, queue: Option<DemoQueueHandle>) -> io::Result<Self> {
         let root = root.canonicalize()?;
         Ok(Self {
             journal: root.join("runs.sqlite3"),
             artifacts: ArtifactStore::open(&root)?,
             jobs: Arc::new(Semaphore::new(2)),
-            wake,
+            queue,
         })
     }
 
@@ -102,12 +102,15 @@ impl History {
             RunOperation::EnqueueDemo(request, key) => self.enqueue_demo(request, key),
             RunOperation::Recent => match open().and_then(|history| history.recent()) {
                 Ok(runs) => {
-                    let retry_enabled = self.dispatcher().is_some();
+                    let dispatcher = self.dispatcher();
                     let rows: Vec<_> = runs
                         .into_iter()
-                        .map(|run| run_json(run, retry_enabled))
+                        .map(|run| run_json(run, dispatcher.is_some()))
                         .collect();
-                    reply(StatusCode::OK, json!({ "runs": rows }).to_string())
+                    reply(StatusCode::OK, json!({
+                        "runs": rows,
+                        "storage_exhausted": dispatcher.is_some_and(DemoQueueHandle::storage_exhausted),
+                    }).to_string())
                 }
                 Err(_) => unavailable(),
             },
@@ -138,9 +141,9 @@ impl History {
     }
 
     fn catalog(&self) -> Reply {
-        let demos = match &self.wake {
+        let demos = match &self.queue {
             None => Vec::new(),
-            Some(wake) if wake.is_closed() => return unavailable(),
+            Some(queue) if queue.is_closed() => return unavailable(),
             Some(_) => CATALOG
                 .iter()
                 .map(|demo| json!({"id": demo.id, "title": demo.title}))
@@ -149,12 +152,12 @@ impl History {
         reply(StatusCode::OK, json!({"demos": demos}).to_string())
     }
 
-    fn dispatcher(&self) -> Option<&Sender<()>> {
-        self.wake.as_ref().filter(|wake| !wake.is_closed())
+    fn dispatcher(&self) -> Option<&DemoQueueHandle> {
+        self.queue.as_ref().filter(|queue| !queue.is_closed())
     }
 
     fn enqueue_demo(&self, request: DemoRequest, key: Option<RequestKey>) -> Reply {
-        let Some(wake) = self.dispatcher() else {
+        let Some(queue) = self.dispatcher() else {
             return reply(
                 StatusCode::SERVICE_UNAVAILABLE,
                 r#"{"error":"demo dispatcher unavailable"}"#,
@@ -168,7 +171,7 @@ impl History {
         };
         match request.enqueue(&self.journal, &key) {
             Ok(Enqueue::Accepted(id)) => {
-                let _ = wake.try_send(());
+                queue.notify();
                 reply(
                     StatusCode::ACCEPTED,
                     json!({"id": id.to_string()}).to_string(),
@@ -277,8 +280,8 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let path = root.path().join("runs.sqlite3");
         drop(oouu_core::journal::RunJournal::open(&path).unwrap());
-        let (wake, inbox) = tokio::sync::mpsc::channel(1);
-        let history = History::open(root.path(), Some(wake)).unwrap();
+        let (queue, inbox) = DemoQueueHandle::channel();
+        let history = History::open(root.path(), Some(queue)).unwrap();
         let demo = Demo::find("repair-quotes").unwrap();
         for n in 1..=17 {
             let key = RequestKey::parse(&format!("{n:032x}")).unwrap();

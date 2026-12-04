@@ -1,4 +1,4 @@
-"""Exercise a journal write refusal against a bounded Linux filesystem."""
+"""Exercise preview journal recovery against a bounded Linux filesystem."""
 
 from contextlib import closing
 from errno import ENOSPC
@@ -47,6 +47,15 @@ def qualify_api(state: Path, origin: str, code: str) -> None:
     request_headers = {**session_headers, "Idempotency-Key": "a" * 32}
     route = "/api/demos/repair-quotes/run"
 
+    def saved_report(run: int) -> dict:
+        deadline = monotonic() + 5
+        while True:
+            status, report = request("GET", f"/api/runs/{run}/result", session_headers)
+            if status == 200:
+                return report
+            assert status == 409 and monotonic() < deadline, (status, report)
+            sleep(0.02)
+
     with closing(sqlite3.connect(state / "runs.sqlite3")) as database:
         checkpoint = database.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
         assert checkpoint == (0, 0, 0), checkpoint
@@ -57,25 +66,60 @@ def qualify_api(state: Path, origin: str, code: str) -> None:
     status, refusal = request("POST", route, request_headers)
     assert status == 507, (status, refusal)
     assert refusal == {"error": "Free space on the drive where OOUU saves runs, then try again."}
-    assert request("GET", "/api/runs", session_headers) == (200, {"runs": []})
+    assert request("GET", "/api/runs", session_headers) == (200, {"runs": [], "storage_exhausted": False})
     assert not list(state.glob("*.blob"))
 
     padding.unlink()
     for _ in range(2):
         assert request("POST", route, request_headers) == (202, {"id": "1"})
-    deadline = monotonic() + 5
-    while True:
-        status, report = request("GET", "/api/runs/1/result", session_headers)
-        if status == 200:
-            break
-        assert status == 409 and monotonic() < deadline, (status, report)
-        sleep(0.02)
+    report = saved_report(1)
     fixture = ROOT / "examples/demos/repair-quotes.txt"
     assert report["template"] == "repair-quotes"
     assert report["sources"] == [{"name": fixture.name, "sha256": sha256(fixture.read_bytes()).hexdigest()}]
     status, history = request("GET", "/api/runs", session_headers)
     assert status == 200
     assert [(run["id"], run["status"]) for run in history["runs"]] == [("1", "succeeded")]
+
+    padding.write_bytes(bytes(SIZE_BYTES // 2))
+    with closing(sqlite3.connect(state / "runs.sqlite3")) as database:
+        # Force the final write to grow beyond the real filesystem's capacity.
+        database.executescript(f"""
+            CREATE TABLE padding (bytes BLOB);
+            CREATE TRIGGER grow_on_finish BEFORE UPDATE OF state ON runs
+            WHEN NEW.id = 2 AND NEW.state IN ('succeeded', 'failed')
+            BEGIN INSERT INTO padding VALUES (zeroblob({2 * SIZE_BYTES})); END;
+        """)
+    assert request("POST", route, {**session_headers, "Idempotency-Key": "b" * 32}) == (202, {"id": "2"})
+    deadline = monotonic() + 5
+    observed_pause = False
+    while True:
+        status, history = request("GET", "/api/runs", session_headers)
+        assert status == 200
+        latest = history["runs"][0]
+        assert latest["id"] == "2" and latest["status"] != "succeeded"
+        if not observed_pause and history["storage_exhausted"]:
+            assert latest["status"] == "running"
+            assert request("GET", "/api/runs/2/result", session_headers)[0] == 409
+            assert request("GET", "/api/runs/1/result", session_headers) == (200, report)
+            padding.unlink()
+            with closing(sqlite3.connect(state / "runs.sqlite3")) as database:
+                database.execute("DROP TRIGGER grow_on_finish")
+            observed_pause = True
+        if observed_pause and latest["status"] == "interrupted" and not history["storage_exhausted"]:
+            assert latest["retryable"] is True
+            break
+        assert monotonic() < deadline, latest
+        sleep(0.02)
+    assert request("GET", "/api/runs/2/result", session_headers)[0] == 409
+    assert request("GET", "/api/runs/1/result", session_headers) == (200, report)
+    retry = {**session_headers, "Idempotency-Key": "c" * 32}
+    for _ in range(2):
+        assert request("POST", "/api/runs/2/retry", retry) == (202, {"id": "3"})
+    assert saved_report(3) == report
+    status, history = request("GET", "/api/runs", session_headers)
+    assert status == 200 and not history["storage_exhausted"]
+    rows = [(run["id"], run["status"], run["retry_of"]) for run in history["runs"]]
+    assert rows == [("3", "succeeded", "2"), ("2", "interrupted", None), ("1", "succeeded", None)]
 
 
 def qualify() -> None:
@@ -105,7 +149,8 @@ def qualify() -> None:
                 assert api.returncode == 0, api.returncode
         finally:
             subprocess.run(["umount", state], check=True, timeout=5)
-    print("The full journal refused the demo. The same key produced one verified report after space was freed.")
+    print("Full storage refused admission and paused a demo's terminal write.")
+    print("The preview kept the earlier report readable and accepted one explicit retry after recovery.")
 
 
 if __name__ == "__main__":

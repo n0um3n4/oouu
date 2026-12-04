@@ -1,6 +1,6 @@
 import {
   checkImportId, parseDemoCatalogue, parseDemoReport, parseImportAvailability, parseImportReceipt,
-  parsePreview, parseRuns, parseSession, parseStart, statusLabels,
+  parsePreview, parseRunHistory, parseSession, parseStart, statusLabels,
 } from "./contract.js";
 import type { Run } from "./contract.js";
 
@@ -323,9 +323,11 @@ async function refresh(token: string) {
   clearPreview();
   list.replaceChildren();
   const response = await request("/api/runs", token);
-  const rows = parseRuns(await response.json());
-  list.replaceChildren(...rows.map((run) => runItem(run, token)));
-  if (rows.length === 0) {
+  const { runs, storageExhausted } = parseRunHistory(await response.json());
+  list.replaceChildren(...runs.map((run) => runItem(run, token)));
+  if (storageExhausted) {
+    notice.textContent = "Demo runs are paused. Free space where OOUU saves runs, then refresh runs.";
+  } else if (runs.length === 0) {
     notice.textContent = "No runs have been recorded.";
   }
 }

@@ -156,6 +156,49 @@ struct ClaimedDemo<'journal> {
     fingerprint: Vec<u8>,
 }
 
+#[derive(Debug, Eq, PartialEq)]
+pub enum DemoDispatch {
+    Idle,
+    Settled(RunCompletion),
+    StorageExhausted,
+}
+
+/// Owns the journal while dispatching and recovering bundled workflows.
+pub struct DemoDispatcher {
+    journal: RunJournal,
+    needs_recovery: bool,
+}
+
+impl DemoDispatcher {
+    pub fn new(mut journal: RunJournal) -> Result<Self, JournalError> {
+        journal.recover_interrupted()?;
+        Ok(Self {
+            journal,
+            needs_recovery: false,
+        })
+    }
+
+    pub fn dispatch(&mut self, artifacts: &ArtifactStore) -> Result<DemoDispatch, JournalError> {
+        let result = (|| {
+            if self.needs_recovery {
+                self.journal.recover_interrupted()?;
+            }
+            self.journal.dispatch_next_demo(artifacts)
+        })();
+        match result {
+            Ok(completion) => {
+                self.needs_recovery = false;
+                Ok(completion.map_or(DemoDispatch::Idle, DemoDispatch::Settled))
+            }
+            Err(error) if error.is_storage_exhausted() => {
+                self.needs_recovery = true;
+                Ok(DemoDispatch::StorageExhausted)
+            }
+            Err(error) => Err(error),
+        }
+    }
+}
+
 impl RunJournal {
     /// Dispatch at most one job while this journal holds its exclusive writer lock.
     pub fn dispatch_next_demo(
@@ -227,7 +270,15 @@ impl ClaimedDemo<'_> {
         });
         let outcome = match result {
             Ok(reference) => RunOutcome::Succeeded(reference.id),
-            Err(_) => RunOutcome::Failed,
+            Err(error) => {
+                let error = error
+                    .downcast::<JournalError>()
+                    .unwrap_or_else(JournalError::Io);
+                if error.is_storage_exhausted() {
+                    return Err(error);
+                }
+                RunOutcome::Failed
+            }
         };
         self.run.finish(outcome)
     }
@@ -237,6 +288,106 @@ impl ClaimedDemo<'_> {
 mod tests {
     use super::*;
     use crate::journal::history::{RunHistory, RunStatus};
+
+    #[test]
+    fn a_full_journal_retires_uncommitted_work_and_preserves_the_queue() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("runs.sqlite3");
+        let store = ArtifactStore::open(root.path()).unwrap();
+        let mut dispatcher = DemoDispatcher::new(RunJournal::open(&path).unwrap()).unwrap();
+        let demo = Demo::find("repair-quotes").unwrap();
+        for id in 1..=2 {
+            let key = RequestKey::parse(&format!("{id:032x}")).unwrap();
+            assert_eq!(enqueue(&path, demo, &key).unwrap(), Enqueue::Accepted(id));
+        }
+        let connection = &dispatcher.journal.connection;
+        connection
+            .execute_batch(
+                "CREATE TABLE padding (bytes BLOB);
+             CREATE TRIGGER grow_on_finish BEFORE UPDATE OF state ON runs
+             WHEN NEW.id = 1 AND NEW.state IN ('succeeded', 'failed')
+             BEGIN INSERT INTO padding VALUES (zeroblob(131072)); END;",
+            )
+            .unwrap();
+        let pages: i64 = connection
+            .pragma_query_value(None, "page_count", |row| row.get(0))
+            .unwrap();
+        connection
+            .pragma_update(None, "max_page_count", pages)
+            .unwrap();
+
+        let history = RunHistory::open(&path).unwrap();
+        for _ in 0..2 {
+            assert_eq!(
+                dispatcher.dispatch(&store).unwrap(),
+                DemoDispatch::StorageExhausted
+            );
+            assert_eq!(history.get(1).unwrap().unwrap().status, RunStatus::Running);
+            assert_eq!(history.get(2).unwrap().unwrap().status, RunStatus::Queued);
+        }
+        let connection = &dispatcher.journal.connection;
+        let steps: i64 = connection
+            .query_row(
+                "SELECT count(*) FROM step_attempts WHERE run_id = 1 AND state = 'succeeded'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(steps, 3);
+        connection
+            .execute_batch("DROP TRIGGER grow_on_finish")
+            .unwrap();
+
+        assert_eq!(
+            dispatcher.dispatch(&store).unwrap(),
+            DemoDispatch::Settled(RunCompletion::Recorded(2))
+        );
+        let abandoned = history.get(1).unwrap().unwrap();
+        assert_eq!(abandoned.status, RunStatus::Interrupted);
+        assert!(abandoned.retryable);
+        assert!(matches!(
+            history.get(2).unwrap().unwrap().status,
+            RunStatus::Succeeded(_)
+        ));
+        assert_eq!(dispatcher.dispatch(&store).unwrap(), DemoDispatch::Idle);
+
+        dispatcher
+            .journal
+            .connection
+            .execute_batch(
+                "CREATE TRIGGER grow_on_step BEFORE UPDATE OF state ON step_attempts
+             WHEN NEW.state = 'succeeded'
+             BEGIN INSERT INTO padding VALUES (zeroblob(131072)); END;",
+            )
+            .unwrap();
+        let key = RequestKey::parse("00000000000000000000000000000003").unwrap();
+        assert_eq!(enqueue(&path, demo, &key).unwrap(), Enqueue::Accepted(3));
+        assert_eq!(
+            dispatcher.dispatch(&store).unwrap(),
+            DemoDispatch::StorageExhausted
+        );
+        assert_eq!(history.get(3).unwrap().unwrap().status, RunStatus::Running);
+        dispatcher
+            .journal
+            .connection
+            .execute_batch("DROP TRIGGER grow_on_step")
+            .unwrap();
+        assert_eq!(dispatcher.dispatch(&store).unwrap(), DemoDispatch::Idle);
+        assert_eq!(
+            history.get(3).unwrap().unwrap().status,
+            RunStatus::Interrupted
+        );
+        let step: String = dispatcher
+            .journal
+            .connection
+            .query_row(
+                "SELECT state FROM step_attempts WHERE run_id = 3",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(step, "interrupted");
+    }
 
     #[test]
     fn a_full_journal_rolls_back_admission_and_preserves_the_request_key() {
