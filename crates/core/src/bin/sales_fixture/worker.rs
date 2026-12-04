@@ -1,6 +1,7 @@
-//! Bounded I/O for the trusted single-process sales fixture tool.
+//! Bounded I/O for the sales fixture worker transports.
 
 use std::io::{self, Read, Write};
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -8,11 +9,36 @@ use std::time::{Duration, Instant};
 const MAX_PREVIEW_BYTES: usize = 64 * 1024;
 const POLL_INTERVAL: Duration = Duration::from_millis(10);
 
-pub(super) fn capture(
-    mut command: Command,
-    input: &[u8],
-    deadline: Instant,
-) -> io::Result<Vec<u8>> {
+#[cfg(unix)]
+#[path = "unix_slot.rs"]
+mod unix_slot;
+
+pub(super) enum Transport {
+    Python(PathBuf),
+    #[cfg(unix)]
+    UnixSlot(PathBuf),
+}
+
+impl Transport {
+    pub(super) fn exchange(&self, request: &[u8], deadline: Instant) -> io::Result<Vec<u8>> {
+        match self {
+            Self::Python(path) => {
+                let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/demo.py");
+                let mut command = Command::new(path);
+                command
+                    .args(["-I", "-B"])
+                    .arg(script)
+                    .arg("--worker")
+                    .env_clear();
+                capture(command, request, deadline)
+            }
+            #[cfg(unix)]
+            Self::UnixSlot(path) => unix_slot::exchange(path, request, deadline),
+        }
+    }
+}
+
+fn capture(mut command: Command, input: &[u8], deadline: Instant) -> io::Result<Vec<u8>> {
     let mut child = command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -22,13 +48,7 @@ pub(super) fn capture(
 
     thread::scope(|scope| {
         let writer = scope.spawn(move || stdin.write_all(input));
-        let reader = scope.spawn(move || {
-            let mut output = Vec::new();
-            stdout
-                .take(MAX_PREVIEW_BYTES as u64 + 1)
-                .read_to_end(&mut output)?;
-            Ok::<_, io::Error>(output)
-        });
+        let reader = scope.spawn(move || read_preview(stdout));
 
         // Reap the child before joining pipe threads on every failure path.
         let status = match wait_until(&mut child, deadline) {
@@ -42,12 +62,6 @@ pub(super) fn capture(
         let output = reader
             .join()
             .map_err(|_| io::Error::other("sales worker output reader stopped"))??;
-        if output.len() > MAX_PREVIEW_BYTES {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "sales fixture preview exceeds 64 KiB",
-            ));
-        }
         if !status.success() {
             return Err(io::Error::other(format!(
                 "sales fixture tool exited with {status}"
@@ -58,6 +72,20 @@ pub(super) fn capture(
             .map_err(|_| io::Error::other("sales worker input writer stopped"))??;
         Ok(output)
     })
+}
+
+fn read_preview(reader: impl Read) -> io::Result<Vec<u8>> {
+    let mut output = Vec::new();
+    reader
+        .take(MAX_PREVIEW_BYTES as u64 + 1)
+        .read_to_end(&mut output)?;
+    if output.len() > MAX_PREVIEW_BYTES {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "sales fixture preview exceeds 64 KiB",
+        ));
+    }
+    Ok(output)
 }
 
 fn wait_until(child: &mut Child, deadline: Instant) -> io::Result<ExitStatus> {

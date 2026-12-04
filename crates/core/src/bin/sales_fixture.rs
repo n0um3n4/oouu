@@ -1,9 +1,8 @@
-//! Drive the bundled deterministic workflow using the trusted Python fixture tool.
+//! Drive the bundled deterministic workflow using a selected fixture worker.
 
 use std::error::Error;
 use std::io::{self, Write};
 use std::path::{Path, absolute};
-use std::process::Command;
 use std::time::{Duration, Instant};
 
 #[path = "sales_fixture/worker.rs"]
@@ -14,6 +13,7 @@ use oouu_core::fixture::{CompiledFixture, compile_json};
 use oouu_core::journal::history::{RunHistory, RunStatus};
 use oouu_core::journal::{RunJournal, RunOutcome, RunningRun, StepOutcome};
 use oouu_core::tool_run::{RunState, ToolCall, ToolPlan};
+use worker::Transport;
 
 const WORKFLOW: &[u8] =
     include_bytes!("../../../../examples/spreadsheet_report_deterministic.json");
@@ -38,7 +38,7 @@ impl Progress {
     fn dispatch(
         self,
         call: &ToolCall<'_>,
-        python: &Path,
+        worker: &Transport,
         deadline: Instant,
     ) -> Result<Self, Box<dyn Error>> {
         match (self, call.tool) {
@@ -50,7 +50,9 @@ impl Progress {
                 Ok(Self::Selected(SALES))
             }
             (Self::Selected(snapshot), "tables.summarize_fixture") if call.inputs.is_empty() => {
-                invoke_python(python, snapshot, deadline).map(Self::Summarized)
+                let request = [REQUEST_HEADER, snapshot].concat();
+                let output = worker.exchange(&request, deadline)?;
+                Ok(Self::Summarized(decode_worker_preview(&output)?.to_vec()))
             }
             (Self::Summarized(report), "reports.preview_fixture") if call.inputs.is_empty() => {
                 Ok(Self::Preview(report))
@@ -58,23 +60,6 @@ impl Progress {
             _ => Err(format!("unexpected fixture operation at {}", call.step.as_str()).into()),
         }
     }
-}
-
-fn invoke_python(
-    python: &Path,
-    snapshot: &[u8],
-    deadline: Instant,
-) -> Result<Vec<u8>, Box<dyn Error>> {
-    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/demo.py");
-    let mut command = Command::new(python);
-    command
-        .args(["-I", "-B"])
-        .arg(script)
-        .arg("--worker")
-        .env_clear();
-    let request = [REQUEST_HEADER, snapshot].concat();
-    let output = worker::capture(command, &request, deadline)?;
-    decode_worker_preview(&output).map(<[u8]>::to_vec)
 }
 
 fn decode_worker_preview(bytes: &[u8]) -> Result<&[u8], Box<dyn Error>> {
@@ -93,7 +78,8 @@ fn validate_preview(bytes: &[u8]) -> Result<(), Box<dyn Error>> {
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
-    const USAGE: &str = "usage: sales_fixture <python-path> [artifact-directory]";
+    const USAGE: &str = "usage: sales_fixture <python-path> [artifact-directory]\n\
+        or: sales_fixture isolated <slot-socket> [artifact-directory]";
     let mut arguments = std::env::args_os().skip(1);
     let python = arguments.next().ok_or(USAGE)?;
     if python == "history" || python == "replay-run" {
@@ -166,31 +152,46 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         return replay_preview(Path::new(&directory), hash.parse::<ArtifactId>()?);
     }
-    let python = if python == "confirmed" {
-        let interpreter = arguments
-            .next()
-            .ok_or("confirmed requires a Python interpreter")?;
-        let column = arguments
-            .next()
-            .ok_or("confirmed requires an operator-selected column")?;
-        if column != "amount" {
-            return Err(
-                "the synthetic sales fixture only supports the confirmed amount column".into(),
-            );
+    let worker = if python == "isolated" {
+        #[cfg(unix)]
+        {
+            let socket = arguments
+                .next()
+                .ok_or("isolated requires a worker socket")?;
+            Transport::UnixSlot(absolute(socket)?)
         }
-        interpreter
+        #[cfg(not(unix))]
+        return Err("isolated sales worker slots require Unix sockets".into());
     } else {
-        python
+        let python = if python != "confirmed" {
+            python
+        } else {
+            let interpreter = arguments
+                .next()
+                .ok_or("confirmed requires a Python interpreter")?;
+            let column = arguments
+                .next()
+                .ok_or("confirmed requires an operator-selected column")?;
+            if column != "amount" {
+                return Err(
+                    "the synthetic sales fixture only supports the confirmed amount column".into(),
+                );
+            }
+            interpreter
+        };
+        if Path::new(&python).file_name() == Some(python.as_os_str()) {
+            return Err(USAGE.into());
+        }
+        Transport::Python(absolute(python)?)
     };
     let artifact_directory = arguments.next();
-    if arguments.next().is_some() || Path::new(&python).file_name() == Some(python.as_os_str()) {
+    if arguments.next().is_some() {
         return Err(USAGE.into());
     }
-    let python = absolute(python)?;
     let fixture = compile_json(WORKFLOW).map_err(|error| format!("invalid fixture: {error:?}"))?;
     let report = match artifact_directory {
-        Some(directory) => run_recorded(&python, &fixture, Path::new(&directory))?,
-        None => execute_fixture(&python, &fixture, None)?,
+        Some(directory) => run_recorded(&worker, &fixture, Path::new(&directory))?,
+        None => execute_fixture(&worker, &fixture, None)?,
     };
     io::stdout().lock().write_all(&report)?;
     Ok(())
@@ -204,7 +205,7 @@ fn replay_preview(directory: &Path, artifact: ArtifactId) -> Result<(), Box<dyn 
 }
 
 fn execute_fixture(
-    python: &Path,
+    worker: &Transport,
     fixture: &CompiledFixture,
     mut recorded: Option<&mut RunningRun<'_>>,
 ) -> Result<Vec<u8>, Box<dyn Error>> {
@@ -220,7 +221,7 @@ fn execute_fixture(
             .as_deref_mut()
             .map(|run| run.begin_step(call.step, call.tool))
             .transpose()?;
-        let result = progress.dispatch(call, python, deadline);
+        let result = progress.dispatch(call, worker, deadline);
         if let Some(attempt) = attempt {
             attempt.finish(if result.is_ok() {
                 StepOutcome::Succeeded
@@ -244,14 +245,14 @@ fn execute_fixture(
 }
 
 fn run_recorded(
-    python: &Path,
+    worker: &Transport,
     fixture: &CompiledFixture,
     directory: &Path,
 ) -> Result<Vec<u8>, Box<dyn Error>> {
     let store = ArtifactStore::open(directory)?;
     let mut journal = RunJournal::open(&directory.join("runs.sqlite3"))?;
     let mut run = journal.begin(fixture.id(), WORKFLOW)?;
-    let result = execute_fixture(python, fixture, Some(&mut run)).and_then(|preview| {
+    let result = execute_fixture(worker, fixture, Some(&mut run)).and_then(|preview| {
         let artifact = store.publish(&preview)?;
         Ok((preview, artifact.id))
     });
@@ -306,7 +307,7 @@ mod tests {
         };
         assert!(
             Progress::AwaitSource
-                .dispatch(&call, Path::new("/unused"), Instant::now())
+                .dispatch(&call, &Transport::Python("/unused".into()), Instant::now())
                 .is_err()
         );
     }

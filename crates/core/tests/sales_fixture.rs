@@ -54,6 +54,79 @@ fn missing_arguments_and_worker_failures_do_not_publish() {
     assert!(String::from_utf8_lossy(&failed.stderr).contains("summarize"));
 }
 
+#[cfg(unix)]
+#[test]
+fn refuses_occupied_slots_and_unverified_worker_responses() {
+    use std::fs;
+    use std::io::{ErrorKind, Read, Write};
+    use std::os::unix::fs::PermissionsExt;
+    use std::os::unix::net::UnixStream;
+    use std::thread;
+    use std::time::{Duration, Instant};
+
+    let slot = tempfile::Builder::new()
+        .permissions(fs::Permissions::from_mode(0o700))
+        .tempdir()
+        .unwrap();
+    let path = slot.path().join("job.sock");
+    let artifacts = tempfile::tempdir().unwrap();
+    let run = || {
+        Command::new(DRIVER)
+            .arg("isolated")
+            .arg(&path)
+            .arg(artifacts.path())
+            .output()
+            .unwrap()
+    };
+    fs::write(&path, b"existing").unwrap();
+    let occupied = run();
+    assert!(!occupied.status.success());
+    assert!(occupied.stdout.is_empty());
+    assert_eq!(fs::read(&path).unwrap(), b"existing");
+    fs::remove_file(&path).unwrap();
+
+    let endpoint = path.clone();
+    let worker = thread::spawn(move || {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut peer = loop {
+            match UnixStream::connect(&endpoint) {
+                Ok(peer) => break peer,
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        ErrorKind::NotFound | ErrorKind::ConnectionRefused
+                    ) && Instant::now() < deadline =>
+                {
+                    thread::sleep(Duration::from_millis(5));
+                }
+                Err(error) => panic!("test worker slot connection failed: {error}"),
+            }
+        };
+        peer.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        let mut request = Vec::new();
+        peer.read_to_end(&mut request).unwrap();
+        assert!(request.starts_with(b"{\"schema_version\":1,\"operation\":\"sales.preview\"}\n"));
+        peer.write_all(b"{\"schema_version\":1,\"result\":\"sales.preview\"}\n{}\n")
+            .unwrap();
+    });
+    let forged = run();
+    worker.join().unwrap();
+    assert!(!forged.status.success());
+    assert!(forged.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&forged.stderr).contains("reviewed fixture"));
+    assert!(!path.exists());
+    assert!(preview_blobs(artifacts.path()).is_empty());
+    let conn = Connection::open(artifacts.path().join("runs.sqlite3")).unwrap();
+    let failed: i64 = conn
+        .query_row(
+            "SELECT count(*) FROM runs WHERE state = 'failed' AND artifact_id IS NULL",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(failed, 2);
+}
+
 #[test]
 fn stores_only_successful_previews_when_given_an_artifact_directory() {
     let directory = tempfile::tempdir().unwrap();

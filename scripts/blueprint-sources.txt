@@ -13,6 +13,7 @@ crates/core/src/artifact.rs
 crates/core/src/bin/hardware_probe.rs
 crates/core/src/bin/model_candidate.rs
 crates/core/src/bin/sales_fixture.rs
+crates/core/src/bin/sales_fixture/unix_slot.rs
 crates/core/src/bin/sales_fixture/worker.rs
 crates/core/src/fixture.rs
 crates/core/src/hardware.rs
