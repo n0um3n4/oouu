@@ -1,4 +1,5 @@
 export const statusLabels = {
+  queued: "Queued",
   running: "Running",
   cancelling: "Stopping",
   cancelled: "Cancelled",

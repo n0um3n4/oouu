@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 
 use crate::artifact::ArtifactId;
 use crate::fixture::{MAX_FIXTURE_BYTES, compile_json};
@@ -162,6 +163,21 @@ pub struct DemoReport {
 impl Demo {
     pub fn find(id: &str) -> Option<Self> {
         CATALOG.iter().copied().find(|demo| demo.id == id)
+    }
+
+    pub(crate) fn fingerprint(self) -> [u8; 32] {
+        let mut hash = Sha256::new();
+        // Bump the revision when bundled execution semantics change.
+        hash.update(b"oouu-bundled-demo-v1\0");
+        hash.update(self.id.as_bytes());
+        hash.update(b"\0");
+        hash.update(Sha256::digest(PLAN));
+        for source in self.inputs {
+            hash.update(source.name.as_bytes());
+            hash.update(b"\0");
+            hash.update(Sha256::digest(source.text));
+        }
+        hash.finalize().into()
     }
 
     pub fn run(self) -> io::Result<DemoReport> {

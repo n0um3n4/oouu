@@ -47,11 +47,13 @@ crates/core/src/fixture.rs
 crates/core/src/hardware.rs
 crates/core/src/journal.rs
 crates/core/src/journal/history.rs
+crates/core/src/journal/queue.rs
 crates/core/src/lib.rs
 crates/core/src/model_candidate.rs
 crates/core/src/tool_run.rs
 crates/core/src/workflow.rs
 crates/core/tests/artifact.rs
+crates/core/tests/demo_queue.rs
 crates/core/tests/fixture.rs
 crates/core/tests/hardware_probe.rs
 crates/core/tests/journal.rs

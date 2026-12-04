@@ -123,6 +123,7 @@ pub(crate) fn unavailable() -> Reply {
 
 fn run_json(run: RunRecord) -> Value {
     let status = match run.status {
+        RunStatus::Queued => "queued",
         RunStatus::Running => "running",
         RunStatus::Cancelling => "cancelling",
         RunStatus::Cancelled => "cancelled",

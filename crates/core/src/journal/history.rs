@@ -23,6 +23,7 @@ pub struct RunRecord {
 
 #[derive(Debug, Eq, PartialEq)]
 pub enum RunStatus {
+    Queued,
     Running,
     Cancelling,
     Cancelled,
@@ -37,10 +38,12 @@ impl RunHistory {
         connection.busy_timeout(BUSY_TIMEOUT)?;
         let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
         let fields = match version {
-            1 => "id, workflow_id, state, artifact_id, NULL, 0",
-            2 | 3 => "id, workflow_id, state, artifact_id, failure_reason, 0",
+            1 => "id, workflow_id, state, artifact_id, NULL, 0, 0",
+            2 | 3 => "id, workflow_id, state, artifact_id, failure_reason, 0, 0",
+            4 => "id, workflow_id, state, artifact_id, failure_reason, cancel_requested, 0",
             SCHEMA_VERSION => {
-                "id, workflow_id, state, artifact_id, failure_reason, cancel_requested"
+                "id, workflow_id, state, artifact_id, failure_reason, cancel_requested,
+                 EXISTS(SELECT 1 FROM demo_jobs WHERE run_id = runs.id AND claimed = 0)"
             }
             other => return Err(JournalError::UnsupportedSchema(other)),
         };
@@ -76,6 +79,7 @@ struct StoredRow {
     artifact: Option<String>,
     reason: Option<String>,
     cancel_requested: bool,
+    queued: bool,
 }
 
 fn read_row(row: &Row<'_>) -> rusqlite::Result<StoredRow> {
@@ -86,6 +90,7 @@ fn read_row(row: &Row<'_>) -> rusqlite::Result<StoredRow> {
         artifact: row.get(3)?,
         reason: row.get(4)?,
         cancel_requested: row.get(5)?,
+        queued: row.get(6)?,
     })
 }
 
@@ -96,13 +101,15 @@ impl RunRecord {
             row.artifact,
             row.reason.as_deref(),
             row.cancel_requested,
+            row.queued,
         ) {
-            ("running", None, None, false) => RunStatus::Running,
-            ("running", None, None, true) => RunStatus::Cancelling,
-            ("failed", None, Some("cancelled"), true) => RunStatus::Cancelled,
-            ("failed", None, None, false) => RunStatus::Failed,
-            ("failed", None, Some("interrupted"), false) => RunStatus::Interrupted,
-            ("succeeded", Some(artifact), None, false) => {
+            ("running", None, None, false, true) => RunStatus::Queued,
+            ("running", None, None, false, false) => RunStatus::Running,
+            ("running", None, None, true, _) => RunStatus::Cancelling,
+            ("failed", None, Some("cancelled"), true, false) => RunStatus::Cancelled,
+            ("failed", None, None, false, false) => RunStatus::Failed,
+            ("failed", None, Some("interrupted"), false, false) => RunStatus::Interrupted,
+            ("succeeded", Some(artifact), None, false, false) => {
                 RunStatus::Succeeded(artifact.parse().map_err(JournalError::Io)?)
             }
             _ => return Err(JournalError::InvalidRecord),

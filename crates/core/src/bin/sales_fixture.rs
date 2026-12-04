@@ -103,6 +103,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 .into_iter()
                 .map(|row| {
                     let (status, artifact) = match row.status {
+                        RunStatus::Queued => ("queued", None),
                         RunStatus::Running => ("running", None),
                         RunStatus::Cancelling => ("cancelling", None),
                         RunStatus::Cancelled => ("cancelled", None),

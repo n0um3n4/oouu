@@ -12,8 +12,9 @@ use sha2::{Digest, Sha256};
 use crate::artifact::ArtifactId;
 use crate::workflow::StepId;
 pub mod history;
+pub mod queue;
 
-const SCHEMA_VERSION: i64 = 4;
+const SCHEMA_VERSION: i64 = 5;
 const BUSY_TIMEOUT: Duration = Duration::from_millis(250);
 
 #[derive(Debug)]
@@ -81,12 +82,10 @@ pub enum CancellationRequest {
 
 /// Request cancellation without taking ownership of the executing run.
 pub fn request_cancellation(path: &Path, id: i64) -> Result<CancellationRequest, JournalError> {
-    let mut connection = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
-    connection.busy_timeout(BUSY_TIMEOUT)?;
-    connection.pragma_update(None, "synchronous", "FULL")?;
+    let mut connection = open_control(path)?;
     let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let version = transaction.pragma_query_value(None, "user_version", |row| row.get(0))?;
-    if version != SCHEMA_VERSION {
+    if !(4..=SCHEMA_VERSION).contains(&version) {
         return Err(JournalError::UnsupportedSchema(version));
     }
     let changed = transaction.execute(
@@ -95,10 +94,7 @@ pub fn request_cancellation(path: &Path, id: i64) -> Result<CancellationRequest,
         [id],
     )?;
     let accepted = if changed == 1 {
-        transaction.execute(
-            "INSERT INTO run_events(run_id, sequence, state) VALUES (?1, 2, 'cancel_requested')",
-            [id],
-        )?;
+        append_event(&transaction, id, "cancel_requested", None, None)?;
         true
     } else {
         transaction.query_row(
@@ -183,6 +179,17 @@ impl RunJournal {
                  PRAGMA user_version = 4;",
             )?;
         }
+        if version < 5 {
+            transaction.execute_batch(
+                "CREATE TABLE demo_jobs (
+                    run_id INTEGER PRIMARY KEY REFERENCES runs(id),
+                    request_key TEXT NOT NULL UNIQUE,
+                    claimed INTEGER NOT NULL DEFAULT 0 CHECK(claimed IN (0, 1))
+                 ) STRICT;
+                 CREATE INDEX pending_demo_jobs ON demo_jobs(run_id) WHERE claimed = 0;
+                 PRAGMA user_version = 5;",
+            )?;
+        }
         transaction.commit()?;
         Ok(Self {
             connection,
@@ -196,9 +203,10 @@ impl RunJournal {
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         transaction.execute(
             "INSERT INTO run_events(run_id, sequence, state, failure_reason)
-             SELECT id, 2 + cancel_requested, 'failed',
+             SELECT id, (SELECT MAX(sequence) + 1 FROM run_events WHERE run_id = runs.id), 'failed',
                     CASE cancel_requested WHEN 1 THEN 'cancelled' ELSE 'interrupted' END
-             FROM runs WHERE state = 'running'",
+             FROM runs WHERE state = 'running'
+               AND id NOT IN (SELECT run_id FROM demo_jobs WHERE claimed = 0)",
             [],
         )?;
         transaction.execute(
@@ -209,7 +217,8 @@ impl RunJournal {
         let count = transaction.execute(
             "UPDATE runs SET state = 'failed',
                     failure_reason = CASE cancel_requested WHEN 1 THEN 'cancelled' ELSE 'interrupted' END
-             WHERE state = 'running'",
+             WHERE state = 'running'
+               AND id NOT IN (SELECT run_id FROM demo_jobs WHERE claimed = 0)",
             [],
         )?;
         transaction.commit()?;
@@ -223,15 +232,7 @@ impl RunJournal {
     ) -> Result<RunningRun<'_>, JournalError> {
         let digest = Sha256::digest(workflow);
         let transaction = self.connection.transaction()?;
-        transaction.execute(
-            "INSERT INTO runs(workflow_id, workflow_digest, state) VALUES (?1, ?2, 'running')",
-            params![workflow_id, &digest[..]],
-        )?;
-        let id = transaction.last_insert_rowid();
-        transaction.execute(
-            "INSERT INTO run_events(run_id, sequence, state) VALUES (?1, 1, 'running')",
-            [id],
-        )?;
+        let id = insert_run(&transaction, workflow_id, &digest[..], "running")?;
         transaction.commit()?;
         Ok(RunningRun { journal: self, id })
     }
@@ -300,11 +301,7 @@ impl RunningRun<'_> {
         if changed != 1 {
             return Err(JournalError::InvalidTransition);
         }
-        transaction.execute(
-            "INSERT INTO run_events(run_id, sequence, state, artifact_id, failure_reason)
-             VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![self.id, 2 + i64::from(cancelled), state, artifact, reason],
-        )?;
+        append_event(&transaction, self.id, state, artifact.as_deref(), reason)?;
         transaction.commit()?;
         Ok(if cancelled {
             RunCompletion::Cancelled(self.id)
@@ -345,6 +342,45 @@ fn cancellation_requested(connection: &Connection, id: i64) -> Result<bool, Jour
         [id],
         |row| row.get(0),
     )?)
+}
+
+fn open_control(path: &Path) -> Result<Connection, JournalError> {
+    let connection = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+    connection.busy_timeout(BUSY_TIMEOUT)?;
+    connection.pragma_update(None, "synchronous", "FULL")?;
+    connection.pragma_update(None, "foreign_keys", true)?;
+    Ok(connection)
+}
+
+fn insert_run(
+    transaction: &rusqlite::Transaction<'_>,
+    workflow_id: &str,
+    digest: &[u8],
+    first_event: &str,
+) -> Result<i64, JournalError> {
+    transaction.execute(
+        "INSERT INTO runs(workflow_id, workflow_digest, state) VALUES (?1, ?2, 'running')",
+        params![workflow_id, digest],
+    )?;
+    let id = transaction.last_insert_rowid();
+    append_event(transaction, id, first_event, None, None)?;
+    Ok(id)
+}
+
+fn append_event(
+    transaction: &rusqlite::Transaction<'_>,
+    id: i64,
+    state: &str,
+    artifact: Option<&str>,
+    reason: Option<&str>,
+) -> Result<(), JournalError> {
+    transaction.execute(
+        "INSERT INTO run_events(run_id, sequence, state, artifact_id, failure_reason)
+         SELECT ?1, COALESCE(MAX(sequence), 0) + 1, ?2, ?3, ?4
+         FROM run_events WHERE run_id = ?1",
+        params![id, state, artifact, reason],
+    )?;
+    Ok(())
 }
 
 fn lock_writer(path: &Path) -> Result<File, JournalError> {
