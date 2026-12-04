@@ -1,13 +1,66 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright";
-import { demoLauncher, root } from "./browser-preview.mjs";
+import { demoLauncher, readPreviewSession, root, start } from "./browser-preview.mjs";
+
+const crashFixture = ["-B", "-m", "apps.ui.tests.import_crash_fixture"];
+const csv = join(root, "examples", "sales-previous.fixture.csv");
+
+function crashFixtureCommand(python, args, timeout) {
+  return execFileSync(python, [...crashFixture, ...args], { cwd: root, encoding: "utf8", timeout }).trim();
+}
+
+async function waitFor(description, condition, milliseconds) {
+  const deadline = performance.now() + milliseconds;
+  while (!(await condition())) {
+    assert.ok(performance.now() < deadline, description);
+    await delay(100);
+  }
+}
+
+async function interruptImport(t, python, state, checkpoint) {
+  const { child, exited } = start(t, python, [...crashFixture, "pause", state, checkpoint], "SIGINT");
+  const { origin, code } = await readPreviewSession(child, true);
+  const session = await fetch(`${origin}/api/session`, {
+    method: "POST", headers: { Origin: origin, Authorization: `Bearer ${code}` },
+  });
+  assert.equal(session.status, 200);
+  const { token } = await session.json();
+  const key = randomUUID().replaceAll("-", "");
+  const upload = await fetch(`${origin}/api/sales-import/csv`, {
+    method: "POST",
+    headers: {
+      Origin: origin, Authorization: `Bearer ${token}`, "Content-Type": "application/octet-stream",
+      "Idempotency-Key": key,
+    },
+    body: readFileSync(csv),
+  });
+  assert.equal(upload.status, 202);
+  assert.equal((await upload.json()).id, key);
+  await waitFor("Docker worker did not reach the crash checkpoint", () => existsSync(checkpoint), 220_000);
+  const worker = readFileSync(checkpoint, "ascii");
+  assert.match(worker, /^[a-f0-9]{64}$/);
+  assert.ok(child.kill("SIGKILL"));
+  assert.deepEqual(await exited, [null, "SIGKILL"]);
+  await waitFor("The killed launcher left the loopback service running", async () => {
+    try {
+      await fetch(`${origin}/health`, { signal: AbortSignal.timeout(1000) });
+      return false;
+    } catch (error) {
+      if (error.cause?.code === "ECONNREFUSED") return true;
+      if (error.cause?.code === "ECONNRESET" || error.cause?.code === "UND_ERR_SOCKET") return false;
+      throw error;
+    }
+  }, 8000);
+  assert.equal(crashFixtureCommand(python, ["container", worker], 10_000), "present");
+  return worker;
+}
 
 async function summarize(page, source) {
   await page.getByLabel("Sales spreadsheet").setInputFiles(source);
@@ -24,11 +77,22 @@ async function summarize(page, source) {
   return page.locator("#import-status").textContent();
 }
 
-test("Chromium imports selected spreadsheets through the offline Docker worker", { timeout: 1_600_000 }, async (t) => {
+test("Chromium imports through Docker after recovering an interrupted launcher", { timeout: 2_000_000 }, async (t) => {
   const python = process.env.OOUU_TEST_PYTHON;
   assert.ok(python, "set OOUU_TEST_PYTHON to the launcher interpreter path");
   const directory = mkdtempSync(join(tmpdir(), "oouu-browser-import-check-"));
-  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const state = join(directory, "preview journal, with spaces");
+  try {
+    await checkRecoveredImports(t, python, directory, state);
+  } finally {
+    t.after(() => {
+      if (existsSync(state)) crashFixtureCommand(python, ["cleanup", state], 100_000);
+      rmSync(directory, { recursive: true, force: true });
+    });
+  }
+});
+
+async function checkRecoveredImports(t, python, directory, state) {
   const xlsx = join(directory, "sales-values.xlsx");
   const cached = join(directory, "sales-cached-formula.xlsx");
   for (const [path, options] of [[xlsx, []], [cached, ["--cached-formula"]]]) {
@@ -38,8 +102,10 @@ test("Chromium imports selected spreadsheets through the offline Docker worker",
     writeFileSync(path, workbook, { mode: 0o600, flag: "wx" });
   }
 
-  const state = join(directory, "preview journal, with spaces");
+  const abandoned = await interruptImport(t, python, state, join(directory, "worker-id"));
   const preview = await demoLauncher(t, python, state, ["--imports"]);
+  assert.equal(crashFixtureCommand(python, ["container", abandoned], 10_000), "absent");
+  t.diagnostic("Reaped the Docker worker left by the killed launcher before accepting another import");
   const browser = await chromium.launch();
   t.after(() => browser.close());
   const page = await browser.newPage();
@@ -56,7 +122,6 @@ test("Chromium imports selected spreadsheets through the offline Docker worker",
   await pairing.fill(preview.code);
   await pairing.press("Enter");
 
-  const csv = join(root, "examples", "sales-previous.fixture.csv");
   for (const [source, total] of [[csv, "3.50"], [xlsx, "0.09"]]) {
     assert.equal(await summarize(page, source), "Sales summary verified.");
     assert.equal(await page.locator("#import-total").textContent(), `MXN ${total}`);
@@ -73,4 +138,4 @@ test("Chromium imports selected spreadsheets through the offline Docker worker",
   assert.deepEqual(readdirSync(state).sort(), ["import-worker", "runs.sqlite3", "runs.sqlite3.lock"]);
   const [scope] = readdirSync(join(state, "import-worker"));
   assert.deepEqual(readdirSync(join(state, "import-worker", scope)), []);
-});
+}
