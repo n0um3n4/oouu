@@ -10,6 +10,7 @@ import sys
 from tempfile import TemporaryDirectory
 
 from scripts.check_preview_compose import ROOT, completed_artifacts
+from scripts.import_worker_lease import LeaseError
 from scripts.sales_import_broker import launch_imports
 
 
@@ -49,6 +50,8 @@ def launch(
             if imports:
                 return launch_imports(root, command, Path(artifacts))
             return subprocess.run(command, cwd=root, check=False).returncode
+    except LeaseError as error:
+        raise SystemExit(str(error)) from None
     except KeyboardInterrupt:
         return 130
 

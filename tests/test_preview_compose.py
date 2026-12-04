@@ -244,6 +244,10 @@ class PreviewComposeTests(unittest.TestCase):
                 self.assertEqual(command[2], state)
                 self.assertFalse(command[2].exists())
 
+                with patch.object(launcher, "launch_imports", side_effect=launcher.LeaseError("Import state is busy")), \
+                     self.assertRaisesRegex(SystemExit, "Import state is busy"):
+                    launcher.launch(root, demos_only=True, imports=True)
+
                 state = root / "retained demos"
                 self.assertEqual(launcher.launch(root, demos_only=True, state_dir=state), 0)
                 self.assertEqual(execution.call_args.args[0][2], state)

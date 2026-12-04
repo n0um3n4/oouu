@@ -10,6 +10,7 @@ from pathlib import Path
 import re
 import stat
 import subprocess
+import sys
 from uuid import uuid4
 
 from scripts.check_fixture_container import (
@@ -46,9 +47,12 @@ def only_entry(directory: Path) -> Path | None:
 
 
 def engine_digest(environment: dict[str, str]) -> str:
-    identifier = subprocess.check_output(
-        ["docker", "info", "--format", "{{.ID}}"], timeout=5, env=environment,
-    ).strip()
+    try:
+        identifier = subprocess.check_output(
+            ["docker", "info", "--format", "{{.ID}}"], stderr=subprocess.PIPE, timeout=5, env=environment,
+        ).strip()
+    except (OSError, subprocess.SubprocessError) as error:
+        raise LeaseError("Start the local Docker engine for this preview and try again.") from error
     if not 0 < len(identifier) <= 128:
         raise LeaseError("Docker did not return an engine identity for the import lease.")
     return sha256(identifier).hexdigest()
@@ -74,12 +78,11 @@ class ImportWorkerLease:
         if engine_digest(self.environment) != self.engine:
             raise LeaseError("The Docker engine changed while the import lease was open.")
 
-    def recover(self) -> None:
+    def recover(self) -> bool:
         self.check_engine()
         record = only_entry(self.directory)
         if record is None:
-            self.reap_container()
-            return
+            return self.reap_container()
         if record != self.slot:
             raise LeaseError("Reopen the Docker engine that owns the interrupted import worker.")
         with private_directory(record):
@@ -95,15 +98,16 @@ class ImportWorkerLease:
                 endpoint.unlink()
             record.rmdir()
         os.fsync(self.directory_fd)
+        return True
 
-    def reap_container(self) -> None:
+    def reap_container(self) -> bool:
         container = subprocess.check_output(
             ["docker", "container", "ls", "--all", "--no-trunc", "--filter",
              f"label={LABEL}={self.directory.name}", "--format", "{{.ID}} {{.Names}}"],
             timeout=5, env=self.environment,
         ).split()
         if not container:
-            return
+            return False
         if (len(container) != 2 or not CONTAINER_ID.fullmatch(container[0])
                 or container[1] != self.name.encode("ascii")):
             raise LeaseError("Docker returned an ambiguous import worker identity.")
@@ -113,6 +117,7 @@ class ImportWorkerLease:
             ["docker", "rm", "--force", worker_id], capture_output=True,
             timeout=CONTAINER_CLEANUP_TIMEOUT, check=True, env=self.environment, pass_fds=(self.lock_fd,),
         )
+        return True
 
     @contextmanager
     def provision(self, options: list[str]) -> Iterator[str]:
@@ -160,5 +165,13 @@ def open_import_lease(state: Path, engine: LocalDocker) -> Iterator[ImportWorker
         environment = engine.environment()
         with private_directory(scope) as directory_fd:
             lease = ImportWorkerLease(scope, directory_fd, lock_fd, engine_digest(environment), environment)
-            lease.recover()
+            try:
+                recovered = lease.recover()
+            except LeaseError:
+                raise
+            except (OSError, subprocess.SubprocessError, AssertionError) as error:
+                raise LeaseError("Could not confirm removal of the previous import worker. Check Docker and retry.") from error
+            if recovered:
+                print("Recovered an interrupted import worker. Select the spreadsheet again to run a new import.",
+                      file=sys.stderr)
             yield lease

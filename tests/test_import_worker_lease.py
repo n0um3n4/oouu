@@ -1,6 +1,7 @@
 """Exercise one local import lease across acquisition, cleanup and restart."""
 
-from contextlib import chdir, contextmanager
+from contextlib import chdir, contextmanager, redirect_stderr
+from io import StringIO
 import json
 from pathlib import Path
 import socket
@@ -40,7 +41,8 @@ class ImportWorkerLeaseTests(unittest.TestCase):
             with socket.socket(socket.AF_UNIX) as socket_file, chdir(first.slot):
                 socket_file.bind("job.sock")
         self.output.side_effect = [ENGINE, ENGINE, self.observed(first), mounts(first.slot)]
-        with leases.open_import_lease(self.state, self.engine) as reopened:
+        messages = StringIO()
+        with redirect_stderr(messages), leases.open_import_lease(self.state, self.engine) as reopened:
             self.assertEqual(reopened.name, first.name)
             self.assertFalse(reopened.slot.exists())
             self.run.assert_called_once_with(
@@ -48,6 +50,7 @@ class ImportWorkerLeaseTests(unittest.TestCase):
                 timeout=leases.CONTAINER_CLEANUP_TIMEOUT, check=True,
                 env=reopened.environment, pass_fds=(reopened.lock_fd,),
             )
+        self.assertIn("Recovered an interrupted import worker", messages.getvalue())
 
     def test_worker_records_the_slot_before_provisioning_and_reaps_afterward(self) -> None:
         @contextmanager
@@ -92,6 +95,10 @@ class ImportWorkerLeaseTests(unittest.TestCase):
             with self.assertRaises(subprocess.TimeoutExpired):
                 lease.recover()
             self.assertTrue(lease.slot.is_dir())
+        self.output.side_effect = [ENGINE, ENGINE, self.observed(lease), mounts(lease.slot)]
+        with self.assertRaisesRegex(leases.LeaseError, "Could not confirm removal"):
+            self.enterContext(leases.open_import_lease(self.state, self.engine))
+        self.assertTrue(lease.slot.is_dir())
 
     def test_refuses_changed_engine_and_preserves_unknown_slot_contents(self) -> None:
         with leases.open_import_lease(self.state, self.engine) as lease:
@@ -113,6 +120,9 @@ class ImportWorkerLeaseTests(unittest.TestCase):
         with self.assertRaisesRegex(leases.LeaseError, "must be private"):
             self.enterContext(leases.open_import_lease(self.state, self.engine))
         self.state.chmod(0o700)
+        self.output.side_effect = subprocess.TimeoutExpired("docker info", 5)
+        with self.assertRaisesRegex(leases.LeaseError, "Start the local Docker engine"):
+            self.enterContext(leases.open_import_lease(self.state, self.engine))
         self.output.side_effect = [b""]
         with self.assertRaisesRegex(leases.LeaseError, "engine identity"):
             self.enterContext(leases.open_import_lease(self.state, self.engine))

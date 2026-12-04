@@ -3,6 +3,7 @@
 import argparse
 from pathlib import Path
 import subprocess
+import tempfile
 from time import sleep
 from unittest.mock import patch
 
@@ -13,6 +14,8 @@ from scripts.summarize_local_sales import Format, SalesWorker
 
 
 def pause_import(state: Path, checkpoint: Path) -> int:
+    tempfile.tempdir = str(checkpoint.parent)
+
     def pause(worker: SalesWorker, _format: Format, _snapshot: bytes) -> bytes:
         lease = worker.lease
         assert lease is not None
