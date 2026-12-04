@@ -18,6 +18,7 @@ from shutil import which
 from signal import SIGKILL
 import stat
 import subprocess
+import sys
 import tarfile
 from tempfile import TemporaryDirectory
 from time import monotonic
@@ -41,10 +42,45 @@ PROMPT = (
 )
 EXPECTED = "cherry"
 
+# setpriv arms the parent-death signal before this check. Checking the owner here
+# closes the window where it could have exited before the signal was armed.
+EXEC_WITH_LIVE_PARENT = """
+import os
+import sys
+
+if os.getppid() != int(sys.argv[1]):
+    sys.exit("CPU evaluator exited before the completion launched")
+os.execv(sys.argv[2], sys.argv[2:])
+"""
+
 
 class CpuCandidate(StrEnum):
     SMALL = "qwen2.5-0.5b-q4-k-m"
     REFERENCE = "qwen2.5-1.5b-q4-k-m"
+
+
+@dataclass(frozen=True)
+class CpuLaunchTools:
+    unshare: str
+    setpriv: str
+
+    @classmethod
+    def from_host(cls) -> "CpuLaunchTools":
+        def require_tool(name: str) -> str:
+            path = which(name, path=os.defpath)
+            if path is None:
+                raise ValueError(f"Install util-linux with {name} to run isolated CPU inference")
+            return path
+
+        return cls(require_tool("unshare"), require_tool("setpriv"))
+
+    def command(self, backend: list[str]) -> list[str]:
+        return [
+            self.unshare, "--map-current-user", "--net", "--",
+            self.setpriv, "--pdeathsig", "KILL", "--",
+            sys.executable, "-I", "-S", "-c", EXEC_WITH_LIVE_PARENT, str(os.getpid()),
+            *backend,
+        ]
 
 
 def stage_artifact(path: Path, target: Path, size: int, expected: str) -> None:
@@ -126,11 +162,10 @@ class LocalCpuBackend:
     directory: Path
     model: Path
     manifest: dict[str, object]
-    namespace_launcher: str
+    launch_tools: CpuLaunchTools
 
     def complete(self, prompt: str, *, grammar: str | None = None) -> str:
         command = [
-            self.namespace_launcher, "--map-current-user", "--net", "--",
             str(self.executable), "--offline", "-m", str(self.model.resolve()),
             "-c", str(CONTEXT_TOKENS), "-t", str(THREADS), "-ngl", "0", "--temp", "0",
             "-n", str(GENERATION_LIMIT), "--no-conversation", "-p", prompt,
@@ -139,13 +174,13 @@ class LocalCpuBackend:
             command.extend(["--grammar", grammar])
         try:
             return run_completion(
-                command, directory=self.directory,
+                self.launch_tools.command(command), directory=self.directory,
                 environment={"HOME": str(self.directory), "LANG": "C", "HF_HUB_OFFLINE": "1"},
             )
         except subprocess.CalledProcessError as error:
             raise ValueError(
                 f"Isolated CPU completion exited with status {error.returncode}. "
-                "Check Linux user and network namespaces and the pinned backend dependencies."
+                "Check Linux user and network namespaces, setpriv and the pinned backend dependencies."
             ) from None
 
 
@@ -155,9 +190,7 @@ def local_cpu_backend(
 ) -> Iterator[LocalCpuBackend]:
     if (platform.system(), platform.machine()) != ("Linux", "x86_64"):
         raise ValueError("the pinned backend smoke requires Linux x86_64")
-    launcher = which("unshare", path=os.defpath)
-    if launcher is None:
-        raise ValueError("Install util-linux with unshare to run isolated CPU inference")
+    launch_tools = CpuLaunchTools.from_host()
     manifest = json.loads((CATALOG / f"{candidate.value}.json").read_text(encoding="utf-8"))
 
     with TemporaryDirectory(prefix="oouu-cpu-smoke-") as directory:
@@ -180,7 +213,7 @@ def local_cpu_backend(
         executables = list(backend.rglob("llama-completion"))
         if len(executables) != 1:
             raise ValueError("pinned archive must contain one llama-completion binary")
-        yield LocalCpuBackend(executables[0], sandbox, model_copy, manifest, launcher)
+        yield LocalCpuBackend(executables[0], sandbox, model_copy, manifest, launch_tools)
 
 
 def smoke(archive: Path, model: Path) -> dict[str, object]:

@@ -12,14 +12,16 @@ from tempfile import TemporaryDirectory
 from time import monotonic, sleep
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 from scripts import smoke_local_model as smoke
 
 
 class LocalModelSmokeTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.which = self.enterContext(patch.object(smoke, "which", return_value="/usr/bin/unshare"))
+        self.which = self.enterContext(
+            patch.object(smoke, "which", side_effect=lambda name, **_: f"/usr/bin/{name}")
+        )
 
     def test_checks_pinned_size_and_hash(self) -> None:
         with TemporaryDirectory() as directory:
@@ -77,8 +79,16 @@ class LocalModelSmokeTests(unittest.TestCase):
             self.assertEqual(result["completion_network_namespace"], "private")
             self.assertIn("--offline", run.call_args.args[0])
             command = run.call_args.args[0]
-            self.assertEqual(command[:4], ["/usr/bin/unshare", "--map-current-user", "--net", "--"])
-            self.which.assert_called_once_with("unshare", path=os.defpath)
+            self.assertEqual(command[:8], [
+                "/usr/bin/unshare", "--map-current-user", "--net", "--",
+                "/usr/bin/setpriv", "--pdeathsig", "KILL", "--",
+            ])
+            self.assertEqual(command[8:14], [
+                sys.executable, "-I", "-S", "-c", smoke.EXEC_WITH_LIVE_PARENT, str(os.getpid()),
+            ])
+            self.assertEqual(self.which.call_args_list, [
+                call("unshare", path=os.defpath), call("setpriv", path=os.defpath),
+            ])
             self.assertEqual(Path(command[command.index("-m") + 1]).name, "model.gguf")
             self.assertEqual(run.call_args.kwargs["environment"]["HF_HUB_OFFLINE"], "1")
             self.assertEqual(result["stdout_limit_bytes"], smoke.MAX_COMPLETION_BYTES)
@@ -99,18 +109,19 @@ class LocalModelSmokeTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "must contain one"):
                 smoke.smoke(Path("backend.tar.gz"), Path("public.gguf"))
 
-    def test_missing_namespace_launcher_stops_before_staging(self) -> None:
-        self.which.return_value = None
+    def test_missing_launch_tool_stops_before_staging(self) -> None:
         with (patch.object(smoke.platform, "system", return_value="Linux"),
               patch.object(smoke.platform, "machine", return_value="x86_64"),
-              patch.object(smoke, "stage_artifact") as stage,
-              self.assertRaisesRegex(ValueError, "Install util-linux with unshare")):
-            smoke.smoke(Path("backend.tar.gz"), Path("public.gguf"))
+              patch.object(smoke, "stage_artifact") as stage):
+            for name, tools in [("unshare", [None]), ("setpriv", ["/usr/bin/unshare", None])]:
+                self.which.side_effect = tools
+                with self.subTest(name=name), self.assertRaisesRegex(ValueError, f"Install util-linux with {name}"):
+                    smoke.smoke(Path("backend.tar.gz"), Path("public.gguf"))
         stage.assert_not_called()
 
     def test_failed_isolation_never_retries_on_the_host_network(self) -> None:
         backend = smoke.LocalCpuBackend(Path("llama-completion"), smoke.ROOT, Path("model.gguf"),
-                                       {}, "/usr/bin/unshare")
+                                       {}, smoke.CpuLaunchTools.from_host())
         failure = subprocess.CalledProcessError(1, ["unshare"])
         with (patch.object(smoke, "run_completion", side_effect=failure) as run,
               self.assertRaisesRegex(ValueError, "user and network namespaces")):
