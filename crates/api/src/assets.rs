@@ -26,8 +26,7 @@ impl Assets {
         let mut assets = Vec::with_capacity(ASSET_ROUTES.len());
         for (route, name, mime) in ASSET_ROUTES {
             let path = root.join(name);
-            let metadata = fs::symlink_metadata(&path)?;
-            if !metadata.is_file() || metadata.len() > MAX_ASSET_BYTES {
+            if !fs::symlink_metadata(&path)?.is_file() {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidData,
                     "invalid UI asset",

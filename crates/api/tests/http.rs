@@ -328,13 +328,20 @@ fn serves_only_the_bounded_ui_files_with_a_same_origin_policy() {
     }
     preview.stop();
 
-    std::fs::write(root.join("app.js"), vec![b'x'; 65537]).unwrap();
-    let result = Command::new(env!("CARGO_BIN_EXE_oouu-api"))
-        .arg("0")
-        .arg(state.path())
-        .arg(root)
-        .output()
-        .unwrap();
-    assert!(!result.status.success());
-    assert!(result.stdout.is_empty());
+    let fail_at_startup = || {
+        let result = Command::new(env!("CARGO_BIN_EXE_oouu-api"))
+            .arg("0")
+            .arg(state.path())
+            .arg(root)
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert!(result.stdout.is_empty());
+    };
+    let script = root.join("app.js");
+    std::fs::write(&script, vec![b'x'; 65537]).unwrap();
+    fail_at_startup();
+    std::fs::remove_file(&script).unwrap();
+    std::os::unix::fs::symlink(root.join("private.txt"), script).unwrap();
+    fail_at_startup();
 }
