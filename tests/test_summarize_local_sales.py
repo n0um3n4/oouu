@@ -1,6 +1,6 @@
 """Exercise selected-file handling and the isolated summary launcher."""
 
-from contextlib import contextmanager, redirect_stderr
+from contextlib import contextmanager, nullcontext, redirect_stderr
 from io import BytesIO, StringIO
 import os
 from pathlib import Path
@@ -10,7 +10,7 @@ import sys
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from scripts import summarize_local_sales as sales
 from scripts.check_preview_compose import LocalDocker
@@ -77,7 +77,7 @@ class LocalSalesTests(unittest.TestCase):
                 self.assertFalse(visited[-1].exists())
                 run.assert_called_with(
                     [self.driver, f"summarize-{format}", "isolated", "./job.sock"],
-                    cwd=visited[-1], input=self.fixture, stderr=subprocess.DEVNULL, timeout=20, env={},
+                    cwd=visited[-1], input=self.fixture, stderr=subprocess.DEVNULL, timeout=20, env={}, pass_fds=(),
                 )
             self.assertEqual(build.call_args.kwargs["env"]["DOCKER_HOST"], engine.endpoint)
             preflight.assert_called_with(build.call_args.kwargs["env"], compose=False)
@@ -85,6 +85,18 @@ class LocalSalesTests(unittest.TestCase):
             with self.assertRaisesRegex(sales.SnapshotRejected, "Could not verify the XLSX"):
                 sales.summarize(sales.Format.XLSX, self.source, self.root)
             self.assertFalse(visited[-1].exists())
+
+    def test_import_verifier_keeps_the_worker_lease_until_it_exits(self) -> None:
+        endpoint = self.root / "job.sock"
+        lease = Mock(spec=sales.ImportWorkerLease)
+        lease.lock_fd = 42
+        lease.worker.return_value = nullcontext(endpoint)
+        worker = sales.SalesWorker(self.driver, "sha256:reviewed", {}, lease)
+        with patch.object(sales.subprocess, "check_output", return_value=b"reviewed") as run:
+            self.assertEqual(worker.summarize(sales.Format.CSV, self.fixture), b"reviewed")
+        lease.worker.assert_called_once_with(worker.image)
+        self.assertEqual(run.call_args.kwargs["pass_fds"], (42,))
+        self.assertEqual(run.call_args.kwargs["cwd"], endpoint.parent)
 
     def test_checks_assets_and_file_before_building_the_worker(self) -> None:
         with patch.object(sales, "require_local_docker") as engine, patch.object(sales, "build_image") as build:

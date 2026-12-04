@@ -237,10 +237,11 @@ class PreviewComposeTests(unittest.TestCase):
 
                 with patch.object(launcher, "launch_imports", return_value=0) as imports:
                     self.assertEqual(launcher.launch(root, demos_only=True, imports=True), 0)
-                import_root, command = imports.call_args.args
+                import_root, command, state = imports.call_args.args
                 self.assertEqual(import_root, root)
                 self.assertEqual(command[:2], [binary, "0"])
                 self.assertEqual(command[3:], [ui, "--run-demos"])
+                self.assertEqual(command[2], state)
                 self.assertFalse(command[2].exists())
 
                 state = root / "retained demos"

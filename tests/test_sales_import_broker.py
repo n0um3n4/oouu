@@ -1,5 +1,6 @@
 """Verify the trusted bridge, bounded frames, and process cleanup."""
 
+from contextlib import nullcontext
 from pathlib import Path
 import socket
 import subprocess
@@ -8,6 +9,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from scripts import sales_import_broker as broker
+from scripts.import_worker_lease import ImportWorkerLease
 from scripts.summarize_local_sales import Format, SalesWorker, SnapshotRejected
 
 
@@ -16,6 +18,8 @@ class BrowserImportBrokerTests(unittest.TestCase):
         self.worker = Mock(spec=SalesWorker)
         self.worker.summarize.return_value = b'{"total":"0.09"}'
         self.root = Path(self.enterContext(TemporaryDirectory()))
+        self.lease = Mock(spec=ImportWorkerLease)
+        self.lease.lock_fd = 42
 
     def exchange(self, frame: bytes) -> tuple[bool, bytes]:
         client, server = socket.socketpair()
@@ -60,12 +64,13 @@ class BrowserImportBrokerTests(unittest.TestCase):
         app.wait.return_value = 0
         endpoint = None
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
-            def start(argv, *, cwd, stdin):
+            def start(argv, *, cwd, stdin, pass_fds):
                 nonlocal endpoint
                 endpoint = argv[-2]
                 self.assertEqual(argv, ["preview", "--import-socket", endpoint, "--watch-launcher"])
                 self.assertEqual(cwd, self.root)
                 self.assertEqual(stdin, subprocess.PIPE)
+                self.assertEqual(pass_fds, (self.lease.lock_fd,))
                 self.assertEqual(endpoint.parent.stat().st_mode & 0o777, 0o700)
                 self.assertEqual(endpoint.stat().st_mode & 0o777, 0o600)
                 client.connect(str(endpoint))
@@ -74,9 +79,10 @@ class BrowserImportBrokerTests(unittest.TestCase):
                 return app
 
             with patch.object(broker, "sales_driver"), patch.object(broker, "require_local_docker"), \
+                 patch.object(broker, "open_import_lease", return_value=nullcontext(self.lease)), \
                  patch.object(broker, "prepare_worker", return_value=self.worker), \
                  patch.object(broker.subprocess, "Popen", side_effect=start):
-                self.assertEqual(broker.launch_imports(self.root, ["preview"]), 0)
+                self.assertEqual(broker.launch_imports(self.root, ["preview"], self.root), 0)
             with client.makefile("rb") as response:
                 self.assertEqual(response.read(), expected)
         self.assertFalse(endpoint.parent.exists())
@@ -86,15 +92,16 @@ class BrowserImportBrokerTests(unittest.TestCase):
         app = Mock(spec=subprocess.Popen)
         app.stdin = Mock()
         with patch.object(broker, "sales_driver"), patch.object(broker, "require_local_docker"), \
+             patch.object(broker, "open_import_lease", return_value=nullcontext(self.lease)), \
              patch.object(broker, "prepare_worker", return_value=self.worker), \
              patch.object(broker.subprocess, "Popen", return_value=app):
             app.poll.side_effect = [None, 0, 0]
             app.wait.return_value = 0
-            self.assertEqual(broker.launch_imports(self.root, ["preview"]), 0)
+            self.assertEqual(broker.launch_imports(self.root, ["preview"], self.root), 0)
 
             app.poll.side_effect = [0, None]
             app.wait.side_effect = [KeyboardInterrupt, subprocess.TimeoutExpired("preview", 5), 0]
             with self.assertRaises(KeyboardInterrupt):
-                broker.launch_imports(self.root, ["preview"])
+                broker.launch_imports(self.root, ["preview"], self.root)
         self.assertEqual(app.stdin.close.call_count, 2)
         app.kill.assert_called_once()

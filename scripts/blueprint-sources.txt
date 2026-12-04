@@ -170,6 +170,7 @@ scripts/check_fixture_container.py
 scripts/check_preview_compose.py
 scripts/demo.py
 scripts/evaluate_sales_mapping.py
+scripts/import_worker_lease.py
 scripts/launch_preview.py
 scripts/package_blueprint.py
 scripts/run_tests.py
@@ -188,6 +189,7 @@ tests/test_package_blueprint.py
 tests/test_preview_compose.py
 tests/test_run_tests.py
 tests/test_sales_csv.py
+tests/test_import_worker_lease.py
 tests/test_sales_import_broker.py
 tests/test_sales_source.py
 tests/test_sales_xlsx.py

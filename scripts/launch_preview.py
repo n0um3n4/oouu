@@ -47,7 +47,7 @@ def launch(
             print("Open the loopback URL and enter the pairing code. Press Ctrl-C to stop.", flush=True)
             command = [binary, "0", Path(artifacts), ui, "--run-demos"]
             if imports:
-                return launch_imports(root, command)
+                return launch_imports(root, command, Path(artifacts))
             return subprocess.run(command, cwd=root, check=False).returncode
     except KeyboardInterrupt:
         return 130

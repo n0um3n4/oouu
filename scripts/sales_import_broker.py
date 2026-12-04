@@ -8,6 +8,7 @@ from time import monotonic
 
 from scripts.check_preview_compose import require_local_docker
 from scripts.demo import read_request
+from scripts.import_worker_lease import open_import_lease
 from scripts.summarize_local_sales import Format, SalesWorker, SnapshotRejected, prepare_worker, sales_driver
 from tools.sales_table import MAX_SOURCE_BYTES
 
@@ -47,10 +48,12 @@ def send_reply(connection: socket.socket, reply: bytes) -> None:
         pass
 
 
-def launch_imports(root: Path, command: list[str | Path]) -> int:
-    worker = prepare_worker(root, sales_driver(root), require_local_docker())
-    with TemporaryDirectory(prefix="oouu-import-broker-") as directory, \
+def launch_imports(root: Path, command: list[str | Path], state: Path) -> int:
+    engine = require_local_docker()
+    with open_import_lease(state, engine) as lease, \
+         TemporaryDirectory(prefix="oouu-import-broker-") as directory, \
          socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
+        worker = prepare_worker(root, sales_driver(root), engine, lease=lease)
         endpoint = Path(directory) / "job.sock"
         listener.bind(str(endpoint))
         endpoint.chmod(0o600)
@@ -58,7 +61,7 @@ def launch_imports(root: Path, command: list[str | Path]) -> int:
         listener.settimeout(0.2)
         app = subprocess.Popen(
             [*command, "--import-socket", endpoint, "--watch-launcher"],
-            cwd=root, stdin=subprocess.PIPE,
+            cwd=root, stdin=subprocess.PIPE, pass_fds=(lease.lock_fd,),
         )
         try:
             while app.poll() is None:

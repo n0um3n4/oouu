@@ -89,6 +89,7 @@ def main() -> None:
                   "scripts/smoke_local_model.py"), "local CPU candidate evaluation harness"),
                 (("scripts/summarize_local_sales.py",), "isolated spreadsheet launcher"),
                 (("scripts/sales_import_broker.py",), "browser import broker"),
+                (("scripts/import_worker_lease.py",), "browser import worker lease"),
             )
         ]
         print(json.dumps(results, indent=2))

@@ -38,7 +38,7 @@ test("Chromium imports selected spreadsheets through the offline Docker worker",
     writeFileSync(path, workbook, { mode: 0o600, flag: "wx" });
   }
 
-  const state = join(directory, "journal");
+  const state = join(directory, "preview journal, with spaces");
   const preview = await demoLauncher(t, python, state, ["--imports"]);
   const browser = await chromium.launch();
   t.after(() => browser.close());
@@ -70,5 +70,7 @@ test("Chromium imports selected spreadsheets through the offline Docker worker",
   assert.equal(await page.locator("#runs > li").count(), 0);
   assert.deepEqual([...foreign], []);
   await preview.stop();
-  assert.deepEqual(readdirSync(state).sort(), ["runs.sqlite3", "runs.sqlite3.lock"]);
+  assert.deepEqual(readdirSync(state).sort(), ["import-worker", "runs.sqlite3", "runs.sqlite3.lock"]);
+  const [scope] = readdirSync(join(state, "import-worker"));
+  assert.deepEqual(readdirSync(join(state, "import-worker", scope)), []);
 });

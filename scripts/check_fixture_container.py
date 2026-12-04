@@ -1,8 +1,8 @@
 """Build and qualify the Linux sales fixture worker in a disposable container."""
 
 import argparse
-from collections.abc import Iterator
-from contextlib import contextmanager
+from collections.abc import Callable, Iterator
+from contextlib import AbstractContextManager, contextmanager
 import csv
 from hashlib import sha256
 import json
@@ -138,6 +138,7 @@ def verify_socket_mount(container: str, slot: Path, env: dict[str, str] | None) 
 @contextmanager
 def isolated_worker_slot(
     image: str, slot: Path, *, env: dict[str, str] | None = None,
+    provision: Callable[[list[str]], AbstractContextManager[str]] | None = None,
 ) -> Iterator[Path]:
     uid, gid = os.geteuid(), os.getegid()
     if uid == 0:
@@ -151,7 +152,11 @@ def isolated_worker_slot(
         "--mount", mount.getvalue().removesuffix("\n"),
         image, "--socket", "/ipc/job.sock",
     ]
-    with prepared_container(f"oouu-slot-check-{uuid4().hex}", options, env=env) as name:
+    container = (
+        prepared_container(f"oouu-slot-check-{uuid4().hex}", options, env=env)
+        if provision is None else provision(options)
+    )
+    with container as name:
         verify_socket_mount(name, slot, env)
         subprocess.run(
             ["docker", "start", name], capture_output=True,

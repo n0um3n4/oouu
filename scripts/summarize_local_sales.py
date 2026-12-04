@@ -1,6 +1,7 @@
 """Summarize one explicitly selected local spreadsheet with an isolated worker."""
 
 import argparse
+from contextlib import ExitStack
 from dataclasses import dataclass
 from enum import StrEnum
 import os
@@ -12,6 +13,7 @@ from tempfile import TemporaryDirectory
 
 from scripts.check_fixture_container import ROOT, build_image, isolated_worker_slot
 from scripts.check_preview_compose import LocalDocker, require_local_docker, require_worker_host
+from scripts.import_worker_lease import ImportWorkerLease
 from tools.sales_table import MAX_SOURCE_BYTES
 
 
@@ -52,21 +54,29 @@ class SalesWorker:
     driver: Path
     image: str
     environment: dict[str, str]
+    lease: ImportWorkerLease | None = None
 
     def summarize(self, format: Format, snapshot: bytes) -> bytes:
-        with TemporaryDirectory(prefix="oouu-sales-import-") as directory:
-            with isolated_worker_slot(self.image, Path(directory), env=self.environment) as endpoint:
-                try:
-                    summary = subprocess.check_output(
-                        [self.driver.absolute(), f"summarize-{format}", "isolated", f"./{endpoint.name}"],
-                        cwd=endpoint.parent, input=snapshot, stderr=subprocess.DEVNULL, timeout=20, env={},
-                    )
-                except subprocess.CalledProcessError as error:
-                    raise SnapshotRejected(
-                        f"Could not verify the {format.upper()} sales summary. Check the file format, "
-                        "order_id,currency,amount header, MXN amounts and 1,000-row limit."
-                    ) from error
-        return summary
+        with ExitStack() as scope:
+            if self.lease is None:
+                directory = scope.enter_context(TemporaryDirectory(prefix="oouu-sales-import-"))
+                slot = isolated_worker_slot(self.image, Path(directory), env=self.environment)
+                inherited = ()
+            else:
+                slot = self.lease.worker(self.image)
+                inherited = (self.lease.lock_fd,)
+            endpoint = scope.enter_context(slot)
+            try:
+                return subprocess.check_output(
+                    [self.driver.absolute(), f"summarize-{format}", "isolated", f"./{endpoint.name}"],
+                    cwd=endpoint.parent, input=snapshot, stderr=subprocess.DEVNULL, timeout=20, env={},
+                    pass_fds=inherited,
+                )
+            except subprocess.CalledProcessError as error:
+                raise SnapshotRejected(
+                    f"Could not verify the {format.upper()} sales summary. Check the file format, "
+                    "order_id,currency,amount header, MXN amounts and 1,000-row limit."
+                ) from error
 
 
 def sales_driver(root: Path) -> Path:
@@ -76,10 +86,12 @@ def sales_driver(root: Path) -> Path:
     return driver
 
 
-def prepare_worker(root: Path, driver: Path, engine: LocalDocker) -> SalesWorker:
+def prepare_worker(
+    root: Path, driver: Path, engine: LocalDocker, *, lease: ImportWorkerLease | None = None,
+) -> SalesWorker:
     env = engine.environment()
     require_worker_host(env, compose=False)
-    return SalesWorker(driver, build_image(root, env=env), env)
+    return SalesWorker(driver, build_image(root, env=env), env, lease)
 
 
 def summarize(format: Format, source: Path, root: Path = ROOT) -> bytes:
