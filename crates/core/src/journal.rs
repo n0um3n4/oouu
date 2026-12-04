@@ -20,7 +20,7 @@ pub mod imports;
 mod leases;
 pub mod queue;
 
-const SCHEMA_VERSION: i64 = queue::RETRY_VERSION;
+const SCHEMA_VERSION: i64 = imports::MEMORY_VERSION;
 const BUSY_TIMEOUT: Duration = Duration::from_millis(250);
 
 #[derive(Debug)]
@@ -220,6 +220,10 @@ impl RunJournal {
         if version < queue::RETRY_VERSION {
             transaction.execute_batch(queue::RETRY_MIGRATION)?;
             transaction.pragma_update(None, "user_version", queue::RETRY_VERSION)?;
+        }
+        if version < imports::MEMORY_VERSION {
+            transaction.execute_batch(imports::MEMORY_MIGRATION)?;
+            transaction.pragma_update(None, "user_version", imports::MEMORY_VERSION)?;
         }
         transaction.commit()?;
         Ok(Self {

@@ -8,7 +8,7 @@ use std::sync::Arc;
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 
 use super::queue::RequestKey;
-use super::{JournalError, open_control};
+use super::{JournalError, SCHEMA_VERSION, open_control};
 use crate::artifact::ArtifactId;
 use crate::sales_summary::{SalesFormat, SalesSummary};
 
@@ -25,6 +25,10 @@ pub(super) const MIGRATION: &str = "CREATE TABLE import_receipt (
     CHECK((status = 'complete') = (summary IS NOT NULL)),
     CHECK((summary IS NULL) = (summary_digest IS NULL))
 ) STRICT;";
+pub(super) const MEMORY_VERSION: i64 = 9;
+pub(super) const MEMORY_MIGRATION: &str =
+    "ALTER TABLE import_receipt ADD COLUMN failure_reason TEXT
+    CHECK(failure_reason IS NULL OR (status = 'unavailable' AND failure_reason = 'low_memory'));";
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ImportIdentity {
@@ -37,6 +41,7 @@ pub struct ImportIdentity {
 pub enum ImportCompletion {
     Complete(SalesSummary),
     Rejected,
+    LowMemory,
     Unavailable,
 }
 
@@ -69,7 +74,7 @@ impl ImportJournal {
     pub(super) fn recover(path: &Path, writer_lock: Arc<File>) -> Result<Self, JournalError> {
         let mut connection = open_control(path)?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        read_receipt(&transaction)?;
+        read_receipt(&transaction, SCHEMA_VERSION)?;
         transaction.execute(
             "UPDATE import_receipt SET status = 'interrupted' WHERE status = 'running'",
             [],
@@ -82,7 +87,7 @@ impl ImportJournal {
     }
 
     pub fn latest(&self) -> Result<Option<ImportReceipt>, JournalError> {
-        read_receipt(&self.connection)
+        read_receipt(&self.connection, SCHEMA_VERSION)
     }
 
     pub fn begin(&mut self, identity: &ImportIdentity) -> Result<ActiveImport, JournalError> {
@@ -95,7 +100,7 @@ impl ImportJournal {
              ON CONFLICT(slot) DO UPDATE SET
                  generation = generation + 1, request_key = excluded.request_key,
                  format = excluded.format, source_digest = excluded.source_digest,
-                 status = 'running', summary = NULL, summary_digest = NULL
+                 status = 'running', summary = NULL, summary_digest = NULL, failure_reason = NULL
              WHERE status != 'running' AND request_key != excluded.request_key
              RETURNING generation",
             params![identity.key.as_str(), format_name(identity.format), identity.source.to_string()],
@@ -113,9 +118,10 @@ impl ImportJournal {
         job: ActiveImport,
         result: &ImportCompletion,
     ) -> Result<(), JournalError> {
-        let (status, summary) = match result {
-            ImportCompletion::Rejected => ("rejected", None),
-            ImportCompletion::Unavailable => ("unavailable", None),
+        let (status, summary, failure_reason) = match result {
+            ImportCompletion::Rejected => ("rejected", None, None),
+            ImportCompletion::LowMemory => ("unavailable", None, Some("low_memory")),
+            ImportCompletion::Unavailable => ("unavailable", None, None),
             ImportCompletion::Complete(report) => {
                 if !report.matches(job.identity.format, job.identity.source) {
                     return Err(JournalError::InvalidRecord);
@@ -123,6 +129,7 @@ impl ImportJournal {
                 (
                     "complete",
                     Some(serde_json::to_vec(report).map_err(io::Error::other)?),
+                    None,
                 )
             }
         };
@@ -130,13 +137,14 @@ impl ImportJournal {
             .as_ref()
             .map(|bytes| ArtifactId::of(bytes).to_string());
         let changed = self.connection.execute(
-            "UPDATE import_receipt SET status = ?1, summary = ?2, summary_digest = ?3
-             WHERE slot = 1 AND status = 'running' AND generation = ?4
-               AND request_key = ?5 AND format = ?6 AND source_digest = ?7",
+            "UPDATE import_receipt SET status = ?1, summary = ?2, summary_digest = ?3, failure_reason = ?4
+             WHERE slot = 1 AND status = 'running' AND generation = ?5
+               AND request_key = ?6 AND format = ?7 AND source_digest = ?8",
             params![
                 status,
                 summary,
                 checksum,
+                failure_reason,
                 job.generation,
                 job.identity.key.as_str(),
                 format_name(job.identity.format),
@@ -150,12 +158,22 @@ impl ImportJournal {
     }
 }
 
-pub(super) fn read_receipt(connection: &Connection) -> Result<Option<ImportReceipt>, JournalError> {
+pub(super) fn read_receipt(
+    connection: &Connection,
+    version: i64,
+) -> Result<Option<ImportReceipt>, JournalError> {
+    let reason = if version >= MEMORY_VERSION {
+        "failure_reason"
+    } else {
+        "NULL"
+    };
     let row = connection
         .query_row(
-            "SELECT request_key, format, source_digest, status,
-                CASE WHEN length(summary) <= 65536 THEN summary END, summary_digest
-         FROM import_receipt WHERE slot = 1",
+            &format!(
+                "SELECT request_key, format, source_digest, status,
+                    CASE WHEN length(summary) <= 65536 THEN summary END, summary_digest, {reason}
+                 FROM import_receipt WHERE slot = 1"
+            ),
             [],
             |row| {
                 Ok((
@@ -165,11 +183,12 @@ pub(super) fn read_receipt(connection: &Connection) -> Result<Option<ImportRecei
                     row.get::<_, String>(3)?,
                     row.get::<_, Option<Vec<u8>>>(4)?,
                     row.get::<_, Option<String>>(5)?,
+                    row.get::<_, Option<String>>(6)?,
                 ))
             },
         )
         .optional()?;
-    let Some((key, format, source, state, summary, checksum)) = row else {
+    let Some((key, format, source, state, summary, checksum, reason)) = row else {
         return Ok(None);
     };
     let identity = ImportIdentity {
@@ -181,12 +200,20 @@ pub(super) fn read_receipt(connection: &Connection) -> Result<Option<ImportRecei
         },
         source: source.parse().map_err(|_| JournalError::InvalidRecord)?,
     };
-    let status = match (state.as_str(), summary.as_deref(), checksum.as_deref()) {
-        ("running", None, None) => ImportStatus::Running,
-        ("interrupted", None, None) => ImportStatus::Interrupted,
-        ("rejected", None, None) => ImportStatus::Finished(ImportCompletion::Rejected),
-        ("unavailable", None, None) => ImportStatus::Finished(ImportCompletion::Unavailable),
-        ("complete", Some(bytes), Some(checksum))
+    let status = match (
+        state.as_str(),
+        summary.as_deref(),
+        checksum.as_deref(),
+        reason.as_deref(),
+    ) {
+        ("running", None, None, None) => ImportStatus::Running,
+        ("interrupted", None, None, None) => ImportStatus::Interrupted,
+        ("rejected", None, None, None) => ImportStatus::Finished(ImportCompletion::Rejected),
+        ("unavailable", None, None, None) => ImportStatus::Finished(ImportCompletion::Unavailable),
+        ("unavailable", None, None, Some("low_memory")) => {
+            ImportStatus::Finished(ImportCompletion::LowMemory)
+        }
+        ("complete", Some(bytes), Some(checksum), None)
             if ArtifactId::of(bytes).to_string() == checksum =>
         {
             let report = SalesSummary::parse(identity.format, identity.source, bytes)
@@ -208,7 +235,7 @@ fn format_name(format: SalesFormat) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::journal::{RunJournal, RunOutcome, history::RunHistory};
+    use crate::journal::{RunJournal, RunOutcome, backup::copy_state, history::RunHistory};
     use serde_json::json;
 
     fn identity(key: char, format: SalesFormat) -> ImportIdentity {
@@ -233,6 +260,62 @@ mod tests {
             &serde_json::to_vec(&body).unwrap(),
         )
         .unwrap()
+    }
+
+    #[test]
+    fn preserves_old_summaries_and_replays_low_memory_receipts_from_backup() {
+        let root = tempfile::tempdir().unwrap();
+        let backups = tempfile::tempdir().unwrap();
+        let path = root.path().join("runs.sqlite3");
+        let first = identity('a', SalesFormat::Csv);
+        let second = identity('b', SalesFormat::Xlsx);
+        let complete = ImportCompletion::Complete(report(&first));
+        {
+            let (_owner, mut imports) = RunJournal::open_with_imports(&path).unwrap();
+            let job = imports.begin(&first).unwrap();
+            imports.finish(job, &complete).unwrap();
+        }
+        Connection::open(&path)
+            .unwrap()
+            .execute_batch(
+                "ALTER TABLE import_receipt DROP COLUMN failure_reason; PRAGMA user_version = 8;",
+            )
+            .unwrap();
+
+        let old_copy = copy_state(root.path(), backups.path()).unwrap();
+        {
+            let (_owner, mut imports) =
+                RunJournal::open_with_imports(&old_copy.join("runs.sqlite3")).unwrap();
+            assert_eq!(
+                imports.latest().unwrap().unwrap().status,
+                ImportStatus::Finished(complete),
+            );
+            let job = imports.begin(&second).unwrap();
+            imports.finish(job, &ImportCompletion::LowMemory).unwrap();
+        }
+
+        let current_copy = copy_state(&old_copy, backups.path()).unwrap();
+        let (_owner, mut imports) =
+            RunJournal::open_with_imports(&current_copy.join("runs.sqlite3")).unwrap();
+        assert_eq!(
+            imports.latest().unwrap().unwrap(),
+            ImportReceipt {
+                identity: second,
+                status: ImportStatus::Finished(ImportCompletion::LowMemory)
+            },
+        );
+        let job = imports.begin(&first).unwrap();
+        assert_eq!(
+            imports.latest().unwrap().unwrap().status,
+            ImportStatus::Running
+        );
+        imports
+            .finish(job, &ImportCompletion::Complete(report(&first)))
+            .unwrap();
+        assert_eq!(
+            imports.latest().unwrap().unwrap().status,
+            ImportStatus::Finished(ImportCompletion::Complete(report(&first))),
+        );
     }
 
     #[test]

@@ -55,7 +55,7 @@ pub fn copy_state(source: &Path, output_parent: &Path) -> Result<PathBuf, Journa
             return Err(JournalError::InvalidRecord);
         }
         if version >= imports::VERSION {
-            imports::read_receipt(&copied)?;
+            imports::read_receipt(&copied, version)?;
         }
 
         let saved = ArtifactStore::open(output.path())?;

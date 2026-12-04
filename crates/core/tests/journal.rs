@@ -197,11 +197,11 @@ fn refuses_unsupported_schema_and_storage_without_wal() {
     let database = directory.path().join("runs.sqlite3");
     Connection::open(&database)
         .unwrap()
-        .pragma_update(None, "user_version", 9)
+        .pragma_update(None, "user_version", 10)
         .unwrap();
     assert!(matches!(
         RunJournal::open(&database),
-        Err(JournalError::UnsupportedSchema(9))
+        Err(JournalError::UnsupportedSchema(10))
     ));
 }
 
@@ -390,7 +390,8 @@ fn migrates_a_version_six_journal_and_preserves_its_queued_work() {
     }
     let db = Connection::open(&path).unwrap();
     db.execute_batch(
-        "DROP INDEX one_demo_retry; ALTER TABLE demo_jobs DROP COLUMN retry_of;
+        "ALTER TABLE import_receipt DROP COLUMN failure_reason;
+         DROP INDEX one_demo_retry; ALTER TABLE demo_jobs DROP COLUMN retry_of;
          DROP TABLE run_leases; PRAGMA user_version = 6;",
     )
     .unwrap();
@@ -542,10 +543,10 @@ fn history_does_not_create_or_migrate_a_journal() {
         request_cancellation(&database, 1),
         Err(JournalError::UnsupportedSchema(1))
     ));
-    conn.pragma_update(None, "user_version", 9).unwrap();
+    conn.pragma_update(None, "user_version", 10).unwrap();
     assert!(matches!(
         RunHistory::open(&database),
-        Err(JournalError::UnsupportedSchema(9))
+        Err(JournalError::UnsupportedSchema(10))
     ));
 }
 

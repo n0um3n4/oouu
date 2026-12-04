@@ -177,6 +177,9 @@ impl SalesImports {
                 object!({ "status": "complete", "summary": report })
             }
             ImportStatus::Finished(ImportCompletion::Rejected) => object!({ "status": "rejected" }),
+            ImportStatus::Finished(ImportCompletion::LowMemory) => {
+                object!({ "status": "low_memory" })
+            }
             ImportStatus::Finished(ImportCompletion::Unavailable) if !receipts.blocked => {
                 object!({ "status": "unavailable", "retry_allowed": true })
             }
@@ -325,6 +328,7 @@ async fn transfer(
         .ok()?;
     match reply.as_slice() {
         b"rejected\n" => Some(ImportCompletion::Rejected),
+        b"low_memory\n" => Some(ImportCompletion::LowMemory),
         b"unavailable\n" => Some(ImportCompletion::Unavailable),
         bytes => SalesSummary::parse(format, digest, bytes.strip_prefix(b"ok\n")?)
             .ok()
@@ -527,7 +531,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn keeps_the_rejected_receipt_and_blocks_new_work_after_losing_the_broker() {
+    async fn admits_after_rejection_and_low_memory_but_stops_when_the_broker_is_lost() {
         let temp = directory();
         let path = temp.path().join("broker.sock");
         let listener = UnixListener::bind(&path).unwrap();
@@ -585,7 +589,6 @@ mod tests {
                 .status(),
             StatusCode::CONFLICT
         );
-        drop(listener);
         let next = "123456789abcdef0123456789abcdef0";
         assert_eq!(
             imports
@@ -594,7 +597,28 @@ mod tests {
                 .status(),
             StatusCode::ACCEPTED
         );
-        finish(next, "unavailable").await;
+        let (mut peer, _) = timeout(Duration::from_secs(2), listener.accept())
+            .await
+            .unwrap()
+            .unwrap();
+        timeout(Duration::from_secs(2), peer.read_to_end(&mut Vec::new()))
+            .await
+            .unwrap()
+            .unwrap();
+        peer.write_all(b"low_memory\n").await.unwrap();
+        drop(peer);
+        finish(next, "low_memory").await;
+
+        drop(listener);
+        let last = "f".repeat(32);
+        assert_eq!(
+            imports
+                .upload(Format::Csv, request(&last, 1, b"x"))
+                .await
+                .status(),
+            StatusCode::ACCEPTED
+        );
+        finish(&last, "unavailable").await;
         assert_eq!(imports.receipt(KEY).await.status(), StatusCode::NOT_FOUND);
         assert_eq!(
             imports
@@ -623,6 +647,7 @@ mod tests {
                 Some(ImportCompletion::Unavailable),
             ),
             (b"ok\n{".to_vec(), None),
+            (b"low_memory\nunexpected".to_vec(), None),
             (b"ok\n{\"source_sha256\":\"wrong\"}".to_vec(), None),
             (format!("ok\n{summary}").into_bytes(), None),
             (Vec::new(), None),
