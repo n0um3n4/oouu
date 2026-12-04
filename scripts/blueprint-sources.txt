@@ -8,6 +8,11 @@ Makefile
 README.md
 SECURITY.md
 VALIDATION_REPORT.md
+apps/ui/package.json
+apps/ui/package-lock.json
+apps/ui/src/contract.ts
+apps/ui/tests/contract.test.mjs
+apps/ui/tsconfig.json
 crates/api/Cargo.toml
 crates/api/src/assets.rs
 crates/api/src/history.rs

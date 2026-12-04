@@ -1,0 +1,13 @@
+{
+  "name": "oouu-preview-ui",
+  "private": true,
+  "type": "module",
+  "engines": {"node": ">=22.22.2"},
+  "scripts": {
+    "build": "tsc --project tsconfig.json",
+    "test": "node --test --experimental-test-coverage --test-coverage-include=dist/contract.js --test-coverage-lines=90 --test-coverage-branches=90 tests/contract.test.mjs"
+  },
+  "devDependencies": {
+    "typescript": "6.0.3"
+  }
+}
