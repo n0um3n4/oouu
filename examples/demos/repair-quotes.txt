@@ -1,0 +1,22 @@
+Alder Repair
+Work: Patch and repaint 12 square metres
+Disposal: Included
+Timeline: Two workdays
+Subtotal: 6000.00
+Tax: 960.00
+Total: 6960.00
+
+Cedar Repair
+Work: Patch and repaint 12 square metres
+Timeline: Three workdays
+Subtotal: 5800.00
+Tax: 928.00
+Total: 6728.00
+
+Juniper Repair
+Work: Patch and repaint 18 square metres
+Disposal: Included
+Timeline: Three workdays
+Subtotal: 7000.00
+Tax: 1120.00
+Total: 8110.00

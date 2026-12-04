@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 pub mod artifact;
+pub mod demos;
 pub mod fixture;
 pub mod hardware;
 pub mod journal;

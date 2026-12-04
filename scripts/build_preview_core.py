@@ -24,7 +24,8 @@ def build_core(root: Path = ROOT, *, env: dict[str, str] | None = None) -> str:
     rust_sources = tuple(
         name for name in inventory if name.startswith("crates/core/src/") and name.endswith(".rs")
     )
-    return build_image(root, dockerfile=DOCKERFILE, files=(*INPUTS, *rust_sources),
+    demo_fixtures = tuple(name for name in inventory if name.startswith("examples/demos/"))
+    return build_image(root, dockerfile=DOCKERFILE, files=(*INPUTS, *rust_sources, *demo_fixtures),
                        network="default", timeout=CORE_BUILD_TIMEOUT_SECONDS, env=env)
 
 

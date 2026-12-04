@@ -32,6 +32,9 @@ crates/core/src/bin/sales_fixture.rs
 crates/core/src/bin/sales_fixture/unix_slot.rs
 crates/core/src/bin/sales_fixture/worker.rs
 crates/core/src/bin/sales_fixture/workbook_summary.rs
+crates/core/src/demos.rs
+crates/core/src/demos/money.rs
+crates/core/src/demos/quotes.rs
 crates/core/src/fixture.rs
 crates/core/src/hardware.rs
 crates/core/src/journal.rs
@@ -95,6 +98,8 @@ docs/rfcs/RFC-006.md
 docs/rfcs/RFC-007.md
 docs/rfcs/RFC-008.md
 examples/evals/sales-column-mapping.v1.json
+examples/demos/repair-quotes.txt
+examples/demos/workflow.json
 examples/model_manifest.fixture.json
 examples/model_residency.fixture.json
 examples/sales-previous.fixture.csv

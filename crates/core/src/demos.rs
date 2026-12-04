@@ -1,0 +1,158 @@
+//! Deterministic role handoffs over small, bundled synthetic inputs.
+
+mod money;
+mod quotes;
+
+use std::io;
+use std::time::{Duration, Instant};
+
+use serde::Serialize;
+use serde_json::Value;
+
+use crate::artifact::ArtifactId;
+use crate::fixture::{MAX_FIXTURE_BYTES, compile_json};
+use crate::tool_run::{RunState, ToolPlan};
+
+const PLAN: &[u8] = include_bytes!("../../../examples/demos/workflow.json");
+const TOOLS: [&str; 3] = ["demo.read", "demo.verify", "demo.present"];
+
+#[derive(Clone, Copy)]
+pub struct Demo {
+    pub id: &'static str,
+    pub title: &'static str,
+    source: &'static str,
+    input: &'static str,
+    execute: fn(&str) -> io::Result<Value>,
+}
+
+pub const CATALOG: &[Demo] = &[Demo {
+    id: "repair-quotes",
+    title: "Compare repair quotes",
+    source: "repair-quotes.txt",
+    input: include_str!("../../../examples/demos/repair-quotes.txt"),
+    execute: run::<quotes::Quotes>,
+}];
+
+#[derive(Debug, Serialize)]
+pub struct DemoReport {
+    pub schema_version: u8,
+    pub template: &'static str,
+    pub title: &'static str,
+    pub source: &'static str,
+    pub source_sha256: String,
+    pub workflow_sha256: String,
+    pub stages: [&'static str; 3],
+    pub result: Value,
+}
+
+impl Demo {
+    pub fn find(id: &str) -> Option<Self> {
+        CATALOG.iter().copied().find(|demo| demo.id == id)
+    }
+
+    pub fn run(self) -> io::Result<DemoReport> {
+        Ok(DemoReport {
+            schema_version: 1,
+            template: self.id,
+            title: self.title,
+            source: self.source,
+            source_sha256: ArtifactId::of(self.input.as_bytes()).to_string(),
+            workflow_sha256: ArtifactId::of(PLAN).to_string(),
+            stages: TOOLS,
+            result: (self.execute)(self.input)?,
+        })
+    }
+}
+
+trait Task {
+    type Read<'input>;
+    type Verified<'input>;
+
+    fn read(input: &str) -> io::Result<Self::Read<'_>>;
+    fn verify(input: Self::Read<'_>) -> io::Result<Self::Verified<'_>>;
+    fn present(input: Self::Verified<'_>) -> Value;
+}
+
+fn run<T: Task>(input: &str) -> io::Result<Value> {
+    if input.len() > MAX_FIXTURE_BYTES {
+        return Err(invalid("demo input exceeds 64 KiB"));
+    }
+    let compiled = compile_json(PLAN).map_err(|error| io::Error::other(format!("{error:?}")))?;
+    let plan = ToolPlan::admit(&compiled, &TOOLS)
+        .map_err(|error| io::Error::other(format!("{error:?}")))?;
+    let deadline =
+        Instant::now() + Duration::from_secs(u64::from(compiled.plan().timeout_seconds().get()));
+    let (state, parsed) = stage(plan.start(), TOOLS[0], deadline, || T::read(input))?;
+    let (state, checked) = stage(state, TOOLS[1], deadline, || T::verify(parsed))?;
+    let (state, report) = stage(state, TOOLS[2], deadline, || Ok(T::present(checked)))?;
+    match state {
+        RunState::Succeeded => Ok(report),
+        _ => Err(invalid("demo plan has extra stages")),
+    }
+}
+
+fn stage<'plan, T>(
+    state: RunState<'plan>,
+    tool: &str,
+    deadline: Instant,
+    action: impl FnOnce() -> io::Result<T>,
+) -> io::Result<(RunState<'plan>, T)> {
+    let RunState::Ready(ready) = state else {
+        return Err(invalid("demo stage is missing"));
+    };
+    let call = ready.call();
+    if call.tool != tool || !call.inputs.is_empty() {
+        return Err(invalid("demo stage differs from its approved contract"));
+    }
+    if Instant::now() >= deadline {
+        return Err(io::Error::new(
+            io::ErrorKind::TimedOut,
+            "demo deadline reached",
+        ));
+    }
+    match action() {
+        Ok(value) if Instant::now() < deadline => Ok((ready.record_success(), value)),
+        result => {
+            let _failed = ready.record_failure();
+            Err(result.err().unwrap_or_else(|| {
+                io::Error::new(io::ErrorKind::TimedOut, "demo deadline reached")
+            }))
+        }
+    }
+}
+
+fn invalid(message: &'static str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, message)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn repair_comparison_preserves_evidence_and_flags_mismatches() {
+        let demo = Demo::find("repair-quotes").unwrap();
+        let report = demo.run().unwrap();
+        assert_eq!(report.stages, TOOLS);
+        assert_eq!(report.result["quotes"][0]["total_minor"], "696000");
+        assert_eq!(report.result["quotes"][1]["disposal"], Value::Null);
+        assert_eq!(
+            report.result["quotes"][1]["source_lines"],
+            serde_json::json!([9, 14])
+        );
+        assert_eq!(report.result["questions"].as_array().unwrap().len(), 3);
+    }
+
+    #[test]
+    fn shared_runner_rejects_invalid_input_and_expired_work() {
+        assert!(run::<quotes::Quotes>(&"x".repeat(MAX_FIXTURE_BYTES + 1)).is_err());
+        assert!(run::<quotes::Quotes>("missing quote fields").is_err());
+        let compiled = compile_json(PLAN).unwrap();
+        let start = || ToolPlan::admit(&compiled, &TOOLS).unwrap().start();
+        let future = Instant::now() + Duration::from_secs(5);
+        assert!(stage(start(), TOOLS[1], future, || Ok(())).is_err());
+        let overdue = stage(start(), TOOLS[0], Instant::now(), || Ok(())).unwrap_err();
+        assert_eq!(overdue.kind(), io::ErrorKind::TimedOut);
+        assert!(stage(RunState::Succeeded, TOOLS[0], future, || Ok(())).is_err());
+    }
+}

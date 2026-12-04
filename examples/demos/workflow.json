@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "id": "bundled-demo-v1",
+  "network_mode": "strict_offline",
+  "limits": {"max_agent_turns": 1, "timeout_seconds": 5},
+  "nodes": [
+    {"id": "read", "kind": "tool", "depends_on": [], "tool": "demo.read"},
+    {"id": "verify", "kind": "tool", "depends_on": ["read"], "tool": "demo.verify"},
+    {"id": "present", "kind": "tool", "depends_on": ["verify"], "tool": "demo.present"}
+  ]
+}

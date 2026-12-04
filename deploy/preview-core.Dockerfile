@@ -7,6 +7,7 @@ COPY crates/core/Cargo.toml crates/core/
 RUN cargo fetch --locked
 
 COPY crates/core/src/ crates/core/src/
+COPY examples/demos/ examples/demos/
 COPY examples/sales.fixture.csv examples/spreadsheet_report_deterministic.json examples/
 COPY models/catalog/qwen2.5-0.5b-q4-k-m.json models/catalog/
 COPY quality/demo-result.json quality/
