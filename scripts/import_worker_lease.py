@@ -3,6 +3,7 @@
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
+from functools import partial
 from itertools import islice
 import os
 from pathlib import Path
@@ -13,7 +14,7 @@ import sys
 from uuid import uuid4
 
 from scripts.check_fixture_container import (
-    CONTAINER_CLEANUP_TIMEOUT, PREVIEW_LIMITS, RUN_LIMITS, docker_engine_digest,
+    CONTAINER_CLEANUP_TIMEOUT, PREVIEW_LIMITS, RUN_LIMITS, MemoryAdmission, docker_engine_digest,
     isolated_worker_slot, verify_socket_mount,
 )
 from scripts.check_preview_compose import LocalDocker
@@ -115,25 +116,28 @@ class ImportWorkerLease:
         return True
 
     @contextmanager
-    def provision(self, options: list[str]) -> Iterator[str]:
+    def provision(self, options: list[str], *, admission: MemoryAdmission) -> Iterator[str]:
         container = subprocess.check_output(
             ["docker", "create", "--pull", "never", "--name", self.name,
-             "--label", f"{LABEL}={self.directory.name}", *RUN_LIMITS, *options],
-            stderr=subprocess.PIPE, timeout=120, env=self.environment, pass_fds=(self.lock_fd,),
+             "--label", f"{LABEL}={self.directory.name}", *admission.container_args(), *RUN_LIMITS, *options],
+            stderr=subprocess.PIPE, timeout=120, env=self.environment,
+            pass_fds=(self.lock_fd, admission.lock_fd),
         ).strip()
         if not CONTAINER_ID.fullmatch(container):
             raise LeaseError("Docker did not return a full import worker ID.")
         identifier = container.decode("ascii")
         PREVIEW_LIMITS.verify(identifier, self.environment)
+        admission.verify(identifier, self.environment)
         yield identifier
 
     @contextmanager
-    def worker(self, image: str) -> Iterator[Path]:
+    def worker(self, image: str, *, admission: MemoryAdmission) -> Iterator[Path]:
         self.check_engine()
         self.slot.mkdir(mode=0o700)
         os.fsync(self.directory_fd)
         try:
-            with isolated_worker_slot(image, self.slot, env=self.environment, provision=self.provision) as endpoint:
+            provision = partial(self.provision, admission=admission)
+            with isolated_worker_slot(image, self.slot, env=self.environment, provision=provision) as endpoint:
                 yield endpoint
         finally:
             self.recover()

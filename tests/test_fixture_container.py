@@ -103,6 +103,24 @@ class FixtureContainerTests(unittest.TestCase):
                     check.run_worker("sha256:fixture", b"fixture")
                 self.assertEqual([call.args[0][1] for call in run.call_args_list], ["create", "rm"])
 
+    def test_admitted_container_verifies_its_reservation_before_use(self) -> None:
+        admission = check.MemoryAdmission(73)
+        limits = "134217728 134217728 1000000000 32\n"
+        with patch.object(check.subprocess, "run") as run, patch.object(check.subprocess, "check_output") as output:
+            output.side_effect = [limits, "134217728\n"]
+            with check.prepared_container("synthetic-worker", ["sha256:fixture"], admission=admission) as name:
+                self.assertEqual(name, "synthetic-worker")
+                self.assertIn(admission.container_args()[1], run.call_args.args[0])
+                self.assertEqual(run.call_args.kwargs["pass_fds"], (73,))
+            self.assertEqual(run.call_args.args[0][1], "rm")
+
+            run.reset_mock()
+            output.side_effect = [limits, "<no value>\n"]
+            with self.assertRaisesRegex(AssertionError, "did not record the preview memory reservation"):
+                self.enterContext(check.prepared_container("synthetic-worker", ["sha256:fixture"],
+                                                          admission=admission))
+            self.assertEqual([call.args[0][1] for call in run.call_args_list], ["create", "rm"])
+
     def test_memory_probe_requires_a_kernel_oom_after_the_fixture_starts(self) -> None:
         created = CompletedProcess([], 0)
         started = b"memory fixture started\n"

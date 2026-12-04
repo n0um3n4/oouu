@@ -14,6 +14,7 @@ from unittest.mock import Mock, patch
 
 from scripts import summarize_local_sales as sales
 from scripts.check_preview_compose import LocalDocker
+from scripts.check_fixture_container import MemoryAdmission
 
 
 class LocalSalesTests(unittest.TestCase):
@@ -58,21 +59,38 @@ class LocalSalesTests(unittest.TestCase):
         self.driver.touch()
         engine = LocalDocker("1000:1000", "unix:///test/docker.sock")
         visited = []
+        reservation = MemoryAdmission(73)
+        locked = False
 
         @contextmanager
-        def slot(image, directory, *, env):
+        def admit(_image, _env, _required):
+            nonlocal locked
+            locked = True
+            try:
+                yield reservation
+            finally:
+                locked = False
+
+        @contextmanager
+        def slot(image, directory, *, env, admission):
+            self.assertTrue(locked)
             self.assertEqual(image, "sha256:reviewed")
             self.assertEqual(env["DOCKER_HOST"], engine.endpoint)
+            self.assertEqual(admission, reservation)
             self.assertEqual(directory.stat().st_mode & 0o777, 0o700)
             visited.append(directory)
             yield directory / "job.sock"
 
+        def verify(*_args, **_options):
+            self.assertFalse(locked)
+            return b"verified output"
+
         with patch.object(sales, "require_local_docker", return_value=engine), \
              patch.object(sales, "require_worker_host") as preflight, \
-             patch.object(sales, "require_engine_headroom") as headroom, \
+             patch.object(sales, "admit_memory", side_effect=admit) as admission, \
              patch.object(sales, "build_image", return_value="sha256:reviewed") as build, \
              patch.object(sales, "isolated_worker_slot", side_effect=slot), \
-             patch.object(sales.subprocess, "check_output", return_value=b"verified output") as run:
+             patch.object(sales.subprocess, "check_output", side_effect=verify) as run:
             for format in sales.Format:
                 self.assertEqual(sales.summarize(format, self.source, self.root), b"verified output")
                 self.assertFalse(visited[-1].exists())
@@ -82,8 +100,8 @@ class LocalSalesTests(unittest.TestCase):
                 )
             self.assertEqual(build.call_args.kwargs["env"]["DOCKER_HOST"], engine.endpoint)
             preflight.assert_called_with(build.call_args.kwargs["env"], compose=False)
-            self.assertEqual(headroom.call_count, 2)
-            headroom.assert_called_with("sha256:reviewed", build.call_args.kwargs["env"], 128 * 1024**2)
+            self.assertEqual(admission.call_count, 2)
+            admission.assert_called_with("sha256:reviewed", build.call_args.kwargs["env"], 128 * 1024**2)
             run.side_effect = subprocess.CalledProcessError(1, [str(self.driver)])
             with self.assertRaisesRegex(sales.SnapshotRejected, "Could not verify the XLSX"):
                 sales.summarize(sales.Format.XLSX, self.source, self.root)
@@ -95,10 +113,11 @@ class LocalSalesTests(unittest.TestCase):
         lease.lock_fd = 42
         lease.worker.return_value = nullcontext(endpoint)
         worker = sales.SalesWorker(self.driver, "sha256:reviewed", {}, lease)
-        with patch.object(sales, "require_engine_headroom"), \
+        admission = MemoryAdmission(73)
+        with patch.object(sales, "admit_memory", return_value=nullcontext(admission)), \
              patch.object(sales.subprocess, "check_output", return_value=b"reviewed") as run:
             self.assertEqual(worker.summarize(sales.Format.CSV, self.fixture), b"reviewed")
-        lease.worker.assert_called_once_with(worker.image)
+        lease.worker.assert_called_once_with(worker.image, admission=admission)
         self.assertEqual(run.call_args.kwargs["pass_fds"], (42,))
         self.assertEqual(run.call_args.kwargs["cwd"], endpoint.parent)
 
@@ -107,7 +126,7 @@ class LocalSalesTests(unittest.TestCase):
         for retention in (None, lease):
             worker = sales.SalesWorker(self.driver, "sha256:reviewed", {}, retention)
             with self.subTest(retention=retention is not None), \
-                 patch.object(sales, "require_engine_headroom",
+                 patch.object(sales, "admit_memory",
                               side_effect=sales.MemoryAdmissionError("Free memory and try again.")), \
                  patch.object(sales, "isolated_worker_slot") as slot, \
                  patch.object(sales.subprocess, "check_output") as run:

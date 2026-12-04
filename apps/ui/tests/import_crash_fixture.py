@@ -1,6 +1,7 @@
 """Pause an isolated synthetic import after Docker has started its worker."""
 
 import argparse
+from contextlib import ExitStack
 from pathlib import Path
 import subprocess
 import tempfile
@@ -8,8 +9,10 @@ from time import sleep
 from unittest.mock import patch
 
 from scripts.check_preview_compose import require_local_docker
+from scripts.check_fixture_container import PREVIEW_LIMITS
 from scripts.import_worker_lease import CONTAINER_ID, open_import_lease
 from scripts.launch_preview import launch
+from scripts.preview_reservations import admit_memory
 from scripts.summarize_local_sales import Format, SalesWorker
 
 
@@ -19,7 +22,9 @@ def pause_import(state: Path, checkpoint: Path) -> int:
     def pause(worker: SalesWorker, _format: Format, _snapshot: bytes) -> bytes:
         lease = worker.lease
         assert lease is not None
-        with lease.worker(worker.image):
+        with ExitStack() as slot:
+            with admit_memory(worker.image, worker.environment, PREVIEW_LIMITS.memory_bytes) as admission:
+                slot.enter_context(lease.worker(worker.image, admission=admission))
             identity = subprocess.check_output(
                 ["docker", "inspect", "--format", "{{.Id}}", lease.name],
                 timeout=5, env=lease.environment,
@@ -35,16 +40,13 @@ def pause_import(state: Path, checkpoint: Path) -> int:
         return launch(demos_only=True, state_dir=state, imports=True)
 
 
-def refuse_first_import(state: Path) -> int:
+def report_one_worker_of_headroom(state: Path) -> int:
     check_output = subprocess.check_output
-    first_sample = True
 
     def observe(args, **options):
-        nonlocal first_sample
         reply = check_output(args, **options)
-        if first_sample and args[:3] == ["docker", "start", "--attach"] and args[-1].startswith("oouu-headroom-"):
-            first_sample = False
-            return b"MemAvailable: 0 kB\n"
+        if args[:3] == ["docker", "start", "--attach"] and args[-1].startswith("oouu-headroom-"):
+            return f"MemAvailable: {PREVIEW_LIMITS.memory_bytes // 1024} kB\n".encode("ascii")
         return reply
 
     with patch.object(subprocess, "check_output", side_effect=observe):
@@ -68,8 +70,8 @@ if __name__ == "__main__":
     pause = mode.add_parser("pause")
     pause.add_argument("state", type=Path)
     pause.add_argument("checkpoint", type=Path)
-    low_memory = mode.add_parser("low-memory-once")
-    low_memory.add_argument("state", type=Path)
+    headroom = mode.add_parser("one-worker-headroom")
+    headroom.add_argument("state", type=Path)
     container = mode.add_parser("container")
     container.add_argument("identity")
     cleanup = mode.add_parser("cleanup")
@@ -77,8 +79,8 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.action == "pause":
         raise SystemExit(pause_import(args.state, args.checkpoint))
-    if args.action == "low-memory-once":
-        raise SystemExit(refuse_first_import(args.state))
+    if args.action == "one-worker-headroom":
+        raise SystemExit(report_one_worker_of_headroom(args.state))
     if args.action == "container":
         check_container(args.identity)
     else:

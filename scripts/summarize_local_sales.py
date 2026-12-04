@@ -14,7 +14,8 @@ from tempfile import TemporaryDirectory
 from scripts.check_fixture_container import PREVIEW_LIMITS, ROOT, build_image, isolated_worker_slot
 from scripts.check_preview_compose import LocalDocker, require_local_docker, require_worker_host
 from scripts.import_worker_lease import ImportWorkerLease
-from scripts.preview_memory import MemoryAdmissionError, require_engine_headroom
+from scripts.preview_memory import MemoryAdmissionError
+from scripts.preview_reservations import admit_memory
 from tools.sales_table import MAX_SOURCE_BYTES
 
 
@@ -58,16 +59,18 @@ class SalesWorker:
     lease: ImportWorkerLease | None = None
 
     def summarize(self, format: Format, snapshot: bytes) -> bytes:
-        require_engine_headroom(self.image, self.environment, PREVIEW_LIMITS.memory_bytes)
         with ExitStack() as scope:
-            if self.lease is None:
-                directory = scope.enter_context(TemporaryDirectory(prefix="oouu-sales-import-"))
-                slot = isolated_worker_slot(self.image, Path(directory), env=self.environment)
-                inherited = ()
-            else:
-                slot = self.lease.worker(self.image)
-                inherited = (self.lease.lock_fd,)
-            endpoint = scope.enter_context(slot)
+            with admit_memory(self.image, self.environment, PREVIEW_LIMITS.memory_bytes) as admission:
+                if self.lease is None:
+                    directory = scope.enter_context(TemporaryDirectory(prefix="oouu-sales-import-"))
+                    slot = isolated_worker_slot(
+                        self.image, Path(directory), env=self.environment, admission=admission,
+                    )
+                    inherited = ()
+                else:
+                    slot = self.lease.worker(self.image, admission=admission)
+                    inherited = (self.lease.lock_fd,)
+                endpoint = scope.enter_context(slot)
             try:
                 return subprocess.check_output(
                     [self.driver.absolute(), f"summarize-{format}", "isolated", f"./{endpoint.name}"],

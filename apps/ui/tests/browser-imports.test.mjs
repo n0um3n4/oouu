@@ -77,16 +77,19 @@ async function summarize(page, source) {
   return page.locator("#import-status").textContent();
 }
 
-test("Chromium recovers offline imports after a crash and low-memory refusal", { timeout: 2_000_000 }, async (t) => {
+test("Chromium shares memory reservations and recovers an abandoned import", { timeout: 2_000_000 }, async (t) => {
   const python = process.env.OOUU_TEST_PYTHON;
   assert.ok(python, "set OOUU_TEST_PYTHON to the launcher interpreter path");
   const directory = mkdtempSync(join(tmpdir(), "oouu-browser-import-check-"));
   const state = join(directory, "preview journal, with spaces");
+  const competingState = join(directory, "competing preview");
   try {
-    await checkRecoveredImports(t, python, directory, state);
+    await checkRecoveredImports(t, python, directory, state, competingState);
   } finally {
     t.after(() => {
-      if (existsSync(state)) crashFixtureCommand(python, ["cleanup", state], 100_000);
+      for (const folder of [state, competingState]) {
+        if (existsSync(folder)) crashFixtureCommand(python, ["cleanup", folder], 100_000);
+      }
       rmSync(directory, { recursive: true, force: true });
     });
   }
@@ -115,7 +118,7 @@ async function assertSummary(page, total, digest) {
   assert.equal(await page.locator("#import-digest").textContent(), digest);
 }
 
-async function checkRecoveredImports(t, python, directory, state) {
+async function checkRecoveredImports(t, python, directory, state, competingState) {
   const xlsx = join(directory, "sales-values.xlsx");
   const cached = join(directory, "sales-cached-formula.xlsx");
   for (const [path, options] of [[xlsx, []], [cached, ["--cached-formula"]]]) {
@@ -126,12 +129,26 @@ async function checkRecoveredImports(t, python, directory, state) {
   }
 
   const abandoned = await interruptImport(t, python, state, join(directory, "worker-id"));
-  const preview = await previewLauncher(t, python, [...crashFixture, "low-memory-once", state]);
-  assert.equal(crashFixtureCommand(python, ["container", abandoned], 10_000), "absent");
-  t.diagnostic("Reaped the Docker worker left by the killed launcher before accepting another import");
   const browser = await chromium.launch();
   t.after(() => browser.close());
   const foreign = new Set();
+  const contender = await previewLauncher(t, python, [...crashFixture, "one-worker-headroom", competingState]);
+  const competing = await pair(browser, contender, foreign);
+  const refusal = "Not enough memory to start the import. Free memory and select the spreadsheet again.";
+  assert.equal(await summarize(competing, csv), refusal);
+  assert.equal(await competing.locator("#import-summary").isVisible(), false);
+  assert.equal(crashFixtureCommand(python, ["container", abandoned], 10_000), "present");
+  await competing.reload();
+  await competing.getByText(refusal, { exact: true }).waitFor();
+  assert.equal(await competing.getByRole("button", { name: "Summarize file" }).isEnabled(), true);
+
+  const preview = await demoLauncher(t, python, state, ["--imports"]);
+  assert.equal(crashFixtureCommand(python, ["container", abandoned], 10_000), "absent");
+  assert.equal(await summarize(competing, csv), "Sales summary verified.");
+  await assertSummary(competing, "3.50", createHash("sha256").update(readFileSync(csv)).digest("hex"));
+  await contender.stop();
+  t.diagnostic("A competing launcher admitted the import after recovery released the abandoned worker's reservation");
+
   const recovered = await pair(browser, preview, foreign);
   const status = recovered.locator("#import-status");
   await status.filter({ hasText: /\S/ }).waitFor();
@@ -142,13 +159,6 @@ async function checkRecoveredImports(t, python, directory, state) {
   const contents = readFileSync(csv);
   writeFileSync(selected, contents, { mode: 0o600, flag: "wx" });
   const digest = createHash("sha256").update(contents).digest("hex");
-  const refusal = "Not enough memory to start the import. Free memory and select the spreadsheet again.";
-  assert.equal(await summarize(recovered, selected), refusal);
-  assert.equal(await recovered.locator("#import-summary").isVisible(), false);
-  await recovered.reload();
-  await status.filter({ hasText: refusal }).waitFor();
-  assert.equal(await recovered.getByRole("button", { name: "Summarize file" }).isEnabled(), true);
-  t.diagnostic("Reopened the low-memory receipt after refresh and retried in the same session");
   assert.equal(await summarize(recovered, selected), "Sales summary verified.");
   await assertSummary(recovered, "3.50", digest);
   await preview.stop();

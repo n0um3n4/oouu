@@ -86,6 +86,24 @@ class ResourceLimits:
 
 PREVIEW_LIMITS = ResourceLimits(memory_mib=128, cpus=1, processes=32)
 RUN_LIMITS = (*ISOLATION_ARGS, *PREVIEW_LIMITS.docker_args())
+MEMORY_LABEL = "org.oouu.preview.memory-bytes"
+
+
+@dataclass(frozen=True, slots=True)
+class MemoryAdmission:
+    lock_fd: int
+
+    def container_args(self) -> tuple[str, str]:
+        return "--label", f"{MEMORY_LABEL}={PREVIEW_LIMITS.memory_bytes}"
+
+    def verify(self, container: str, env: dict[str, str] | None) -> None:
+        template = '{{index .Config.Labels "' + MEMORY_LABEL + '"}}'
+        value = subprocess.check_output(
+            ["docker", "inspect", "--format", template, container], text=True, timeout=5, env=env,
+        )
+        if value.strip() != str(PREVIEW_LIMITS.memory_bytes):
+            raise AssertionError("Docker did not record the preview memory reservation.")
+
 
 PROBE = """
 import errno
@@ -147,16 +165,21 @@ def prepared_container(
     name: str, options: list[str], *, env: dict[str, str] | None = None,
     limits: ResourceLimits = PREVIEW_LIMITS,
     create_timeout: int = 120, cleanup_timeout: int = CONTAINER_CLEANUP_TIMEOUT,
+    admission: MemoryAdmission | None = None,
 ) -> Iterator[str]:
+    labels = admission.container_args() if admission is not None else ()
+    create_fds = (admission.lock_fd,) if admission is not None else ()
     prepared = False
     try:
         subprocess.run(
             ["docker", "create", "--pull", "never", "--name", name,
-             *ISOLATION_ARGS, *limits.docker_args(), *options],
-            capture_output=True, timeout=create_timeout, check=True, env=env,
+             *ISOLATION_ARGS, *limits.docker_args(), *labels, *options],
+            capture_output=True, timeout=create_timeout, check=True, env=env, pass_fds=create_fds,
         )
         prepared = True
         limits.verify(name, env)
+        if admission is not None:
+            admission.verify(name, env)
         yield name
     finally:
         subprocess.run(["docker", "rm", "--force", name], capture_output=True,
@@ -218,6 +241,7 @@ def verify_socket_mount(container: str, slot: Path, env: dict[str, str] | None) 
 def isolated_worker_slot(
     image: str, slot: Path, *, env: dict[str, str] | None = None,
     provision: Callable[[list[str]], AbstractContextManager[str]] | None = None,
+    admission: MemoryAdmission | None = None,
 ) -> Iterator[Path]:
     uid, gid = os.geteuid(), os.getegid()
     if uid == 0:
@@ -232,7 +256,7 @@ def isolated_worker_slot(
         image, "--socket", "/ipc/job.sock",
     ]
     container = (
-        prepared_container(f"oouu-slot-check-{uuid4().hex}", options, env=env)
+        prepared_container(f"oouu-slot-check-{uuid4().hex}", options, env=env, admission=admission)
         if provision is None else provision(options)
     )
     with container as name:

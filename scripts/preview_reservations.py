@@ -2,7 +2,6 @@
 
 from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
-from dataclasses import dataclass
 import os
 from pathlib import Path
 import re
@@ -10,21 +9,12 @@ import stat
 import subprocess
 from time import monotonic, sleep
 
-from scripts.check_fixture_container import PREVIEW_LIMITS, docker_engine_digest
+from scripts.check_fixture_container import MEMORY_LABEL, MemoryAdmission, docker_engine_digest
 from scripts.preview_memory import MemoryAdmissionError, require_engine_headroom
 
 
-MEMORY_LABEL = "org.oouu.preview.memory-bytes"
 LOCK_ROOT = Path("/tmp")
 LOCK_TIMEOUT = 60
-
-
-@dataclass(frozen=True, slots=True)
-class MemoryAdmission:
-    lock_fd: int
-
-    def container_args(self) -> tuple[str, str]:
-        return "--label", f"{MEMORY_LABEL}={PREVIEW_LIMITS.memory_bytes}"
 
 
 @contextmanager
