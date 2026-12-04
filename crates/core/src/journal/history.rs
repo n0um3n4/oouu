@@ -30,6 +30,7 @@ pub enum RunStatus {
     Succeeded(ArtifactId),
     Failed,
     Interrupted,
+    DemoRevisionChanged,
 }
 
 impl RunHistory {
@@ -109,6 +110,9 @@ impl RunRecord {
             ("failed", None, Some("cancelled"), true, false) => RunStatus::Cancelled,
             ("failed", None, None, false, false) => RunStatus::Failed,
             ("failed", None, Some("interrupted"), false, false) => RunStatus::Interrupted,
+            ("failed", None, Some("demo_revision_changed"), false, false) => {
+                RunStatus::DemoRevisionChanged
+            }
             ("succeeded", Some(artifact), None, false, false) => {
                 RunStatus::Succeeded(artifact.parse().map_err(JournalError::Io)?)
             }

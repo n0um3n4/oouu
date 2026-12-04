@@ -130,6 +130,7 @@ fn run_json(run: RunRecord) -> Value {
         RunStatus::Succeeded(_) => "succeeded",
         RunStatus::Failed => "failed",
         RunStatus::Interrupted => "interrupted",
+        RunStatus::DemoRevisionChanged => "demo_revision_changed",
     };
     json!({ "id": run.id.to_string(), "workflow_id": run.workflow_id, "status": status })
 }

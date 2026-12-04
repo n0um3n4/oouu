@@ -65,6 +65,7 @@ pub struct RunningRun<'journal> {
 
 pub enum RunOutcome {
     Succeeded(ArtifactId),
+    DemoRevisionChanged,
     Failed,
 }
 
@@ -287,6 +288,9 @@ impl RunningRun<'_> {
         let (state, artifact, reason) = match (cancelled, outcome) {
             (true, _) => ("failed", None, Some("cancelled")),
             (false, RunOutcome::Succeeded(id)) => ("succeeded", Some(id.to_string()), None),
+            (false, RunOutcome::DemoRevisionChanged) => {
+                ("failed", None, Some("demo_revision_changed"))
+            }
             (false, RunOutcome::Failed) => ("failed", None, None),
         };
         let changed = transaction.execute(

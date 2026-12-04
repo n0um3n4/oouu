@@ -5,6 +5,7 @@ export const statusLabels = {
   cancelled: "Cancelled",
   failed: "Failed",
   interrupted: "Interrupted",
+  demo_revision_changed: "Template updated",
   succeeded: "Completed",
 } as const;
 

@@ -4,8 +4,12 @@ use std::path::Path;
 
 use rusqlite::{OptionalExtension, TransactionBehavior, params};
 
+use crate::artifact::ArtifactStore;
 use crate::demos::Demo;
-use crate::journal::{JournalError, SCHEMA_VERSION, insert_run, open_control};
+use crate::journal::{
+    JournalError, RunCompletion, RunJournal, RunOutcome, RunningRun, SCHEMA_VERSION, append_event,
+    insert_run, open_control,
+};
 
 const QUEUE_LIMIT: i64 = 16;
 
@@ -66,4 +70,112 @@ pub fn enqueue(path: &Path, demo: Demo, key: &RequestKey) -> Result<Enqueue, Jou
     )?;
     transaction.commit()?;
     Ok(Enqueue::Accepted(id))
+}
+
+struct ClaimedDemo<'journal> {
+    run: RunningRun<'journal>,
+    template: String,
+    fingerprint: Vec<u8>,
+}
+
+impl RunJournal {
+    /// Dispatch at most one job while this journal holds its exclusive writer lock.
+    pub fn dispatch_next_demo(
+        &mut self,
+        artifacts: &ArtifactStore,
+    ) -> Result<Option<RunCompletion>, JournalError> {
+        self.claim_demo()?
+            .map(|job| job.execute(artifacts))
+            .transpose()
+    }
+
+    fn claim_demo(&mut self) -> Result<Option<ClaimedDemo<'_>>, JournalError> {
+        let transaction = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let next: Option<(i64, String, Vec<u8>)> = transaction
+            .query_row(
+                "SELECT runs.id, runs.workflow_id, runs.workflow_digest FROM demo_jobs
+             JOIN runs ON runs.id = demo_jobs.run_id
+             WHERE demo_jobs.claimed = 0 AND runs.state = 'running'
+             ORDER BY demo_jobs.run_id LIMIT 1",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .optional()?;
+        let Some((id, template, fingerprint)) = next else {
+            return Ok(None);
+        };
+        let changed = transaction.execute(
+            "UPDATE demo_jobs SET claimed = 1 WHERE run_id = ?1 AND claimed = 0",
+            [id],
+        )?;
+        if changed != 1 {
+            return Err(JournalError::InvalidTransition);
+        }
+        append_event(&transaction, id, "running", None, None)?;
+        transaction.commit()?;
+        Ok(Some(ClaimedDemo {
+            run: RunningRun { journal: self, id },
+            template,
+            fingerprint,
+        }))
+    }
+}
+
+impl ClaimedDemo<'_> {
+    fn execute(mut self, artifacts: &ArtifactStore) -> Result<RunCompletion, JournalError> {
+        if self.run.cancellation_requested()? {
+            return self.run.finish(RunOutcome::Failed);
+        }
+        let Some(demo) = Demo::find(&self.template)
+            .filter(|demo| demo.fingerprint() == self.fingerprint.as_slice())
+        else {
+            return self.run.finish(RunOutcome::DemoRevisionChanged);
+        };
+        let result = demo.report(Some(&mut self.run)).and_then(|report| {
+            let bytes = serde_json::to_vec(&report)?;
+            artifacts.publish(&bytes)
+        });
+        let outcome = match result {
+            Ok(reference) => RunOutcome::Succeeded(reference.id),
+            Err(_) => RunOutcome::Failed,
+        };
+        self.run.finish(outcome)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::journal::history::{RunHistory, RunStatus};
+
+    #[test]
+    fn abandoned_claim_is_interrupted_without_consuming_the_next_request() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("runs.sqlite3");
+        let mut owner = RunJournal::open(&path).unwrap();
+        let demo = Demo::find("family-week").unwrap();
+        for id in 1..=2 {
+            let key = RequestKey::parse(&format!("{id:032x}")).unwrap();
+            assert_eq!(enqueue(&path, demo, &key).unwrap(), Enqueue::Accepted(id));
+        }
+        {
+            let claim = owner.claim_demo().unwrap().unwrap();
+            assert_eq!(claim.run.id, 1);
+            assert!(matches!(
+                RunJournal::open(&path),
+                Err(JournalError::WriterActive)
+            ));
+        }
+        drop(owner);
+        let mut restarted = RunJournal::open(&path).unwrap();
+        assert_eq!(restarted.recover_interrupted().unwrap(), 1);
+        let history = RunHistory::open(&path).unwrap();
+        assert_eq!(
+            history.get(1).unwrap().unwrap().status,
+            RunStatus::Interrupted
+        );
+        assert_eq!(history.get(2).unwrap().unwrap().status, RunStatus::Queued);
+    }
 }

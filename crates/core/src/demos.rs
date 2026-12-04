@@ -19,17 +19,19 @@ use sha2::{Digest, Sha256};
 
 use crate::artifact::ArtifactId;
 use crate::fixture::{MAX_FIXTURE_BYTES, compile_json};
+use crate::journal::{RunningRun, StepOutcome};
 use crate::tool_run::{RunState, ToolPlan};
 
 const PLAN: &[u8] = include_bytes!("../../../examples/demos/workflow.json");
 const TOOLS: [&str; 3] = ["demo.read", "demo.verify", "demo.present"];
+type Executor = fn(&[Source<'_>], Option<&mut RunningRun<'_>>) -> io::Result<Value>;
 
 #[derive(Clone, Copy)]
 pub struct Demo {
     pub id: &'static str,
     pub title: &'static str,
     inputs: &'static [Source<'static>],
-    execute: fn(&[Source<'_>]) -> io::Result<Value>,
+    execute: Executor,
 }
 
 struct Source<'input> {
@@ -181,6 +183,10 @@ impl Demo {
     }
 
     pub fn run(self) -> io::Result<DemoReport> {
+        self.report(None)
+    }
+
+    pub(crate) fn report(self, run: Option<&mut RunningRun<'_>>) -> io::Result<DemoReport> {
         Ok(DemoReport {
             schema_version: 1,
             template: self.id,
@@ -195,7 +201,7 @@ impl Demo {
                 .collect(),
             workflow_sha256: ArtifactId::of(PLAN).to_string(),
             stages: TOOLS,
-            result: (self.execute)(self.inputs)?,
+            result: (self.execute)(self.inputs, run)?,
         })
     }
 }
@@ -209,7 +215,7 @@ trait Task {
     fn present(input: Self::Verified<'_>) -> Value;
 }
 
-fn run<T: Task>(inputs: &[Source<'_>]) -> io::Result<Value> {
+fn run<T: Task>(inputs: &[Source<'_>], mut run: Option<&mut RunningRun<'_>>) -> io::Result<Value> {
     if inputs
         .iter()
         .any(|input| input.text.len() > MAX_FIXTURE_BYTES)
@@ -221,9 +227,13 @@ fn run<T: Task>(inputs: &[Source<'_>]) -> io::Result<Value> {
         .map_err(|error| io::Error::other(format!("{error:?}")))?;
     let deadline =
         Instant::now() + Duration::from_secs(u64::from(compiled.plan().timeout_seconds().get()));
-    let (state, parsed) = stage(plan.start(), TOOLS[0], deadline, || T::read(inputs))?;
-    let (state, checked) = stage(state, TOOLS[1], deadline, || T::verify(parsed))?;
-    let (state, report) = stage(state, TOOLS[2], deadline, || Ok(T::present(checked)))?;
+    let (state, parsed) = stage(plan.start(), TOOLS[0], deadline, &mut run, || {
+        T::read(inputs)
+    })?;
+    let (state, checked) = stage(state, TOOLS[1], deadline, &mut run, || T::verify(parsed))?;
+    let (state, report) = stage(state, TOOLS[2], deadline, &mut run, || {
+        Ok(T::present(checked))
+    })?;
     match state {
         RunState::Succeeded => Ok(report),
         _ => Err(invalid("demo plan has extra stages")),
@@ -234,6 +244,7 @@ fn stage<'plan, T>(
     state: RunState<'plan>,
     tool: &str,
     deadline: Instant,
+    run: &mut Option<&mut RunningRun<'_>>,
     action: impl FnOnce() -> io::Result<T>,
 ) -> io::Result<(RunState<'plan>, T)> {
     let RunState::Ready(ready) = state else {
@@ -249,13 +260,33 @@ fn stage<'plan, T>(
             "demo deadline reached",
         ));
     }
-    match action() {
-        Ok(value) if Instant::now() < deadline => Ok((ready.record_success(), value)),
-        result => {
+    let attempt = run
+        .as_deref_mut()
+        .map(|run| run.begin_step(call.step, call.tool))
+        .transpose()
+        .map_err(io::Error::other)?;
+    let result = action().and_then(|value| {
+        if Instant::now() >= deadline {
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "demo deadline reached",
+            ));
+        }
+        Ok(value)
+    });
+    if let Some(attempt) = attempt {
+        let outcome = if result.is_ok() {
+            StepOutcome::Succeeded
+        } else {
+            StepOutcome::Failed
+        };
+        attempt.finish(outcome).map_err(io::Error::other)?;
+    }
+    match result {
+        Ok(value) => Ok((ready.record_success(), value)),
+        Err(error) => {
             let _failed = ready.record_failure();
-            Err(result.err().unwrap_or_else(|| {
-                io::Error::new(io::ErrorKind::TimedOut, "demo deadline reached")
-            }))
+            Err(error)
         }
     }
 }
@@ -291,14 +322,14 @@ mod tests {
             }]
         };
         let oversized = "x".repeat(MAX_FIXTURE_BYTES + 1);
-        assert!(run::<quotes::Quotes>(&input(&oversized)).is_err());
-        assert!(run::<quotes::Quotes>(&input("missing quote fields")).is_err());
+        assert!(run::<quotes::Quotes>(&input(&oversized), None).is_err());
+        assert!(run::<quotes::Quotes>(&input("missing quote fields"), None).is_err());
         let compiled = compile_json(PLAN).unwrap();
         let start = || ToolPlan::admit(&compiled, &TOOLS).unwrap().start();
         let future = Instant::now() + Duration::from_secs(5);
-        assert!(stage(start(), TOOLS[1], future, || Ok(())).is_err());
-        let overdue = stage(start(), TOOLS[0], Instant::now(), || Ok(())).unwrap_err();
+        assert!(stage(start(), TOOLS[1], future, &mut None, || Ok(())).is_err());
+        let overdue = stage(start(), TOOLS[0], Instant::now(), &mut None, || Ok(())).unwrap_err();
         assert_eq!(overdue.kind(), io::ErrorKind::TimedOut);
-        assert!(stage(RunState::Succeeded, TOOLS[0], future, || Ok(())).is_err());
+        assert!(stage(RunState::Succeeded, TOOLS[0], future, &mut None, || Ok(())).is_err());
     }
 }

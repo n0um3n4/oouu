@@ -109,6 +109,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                         RunStatus::Cancelled => ("cancelled", None),
                         RunStatus::Failed => ("failed", None),
                         RunStatus::Interrupted => ("interrupted", None),
+                        RunStatus::DemoRevisionChanged => ("demo_revision_changed", None),
                         RunStatus::Succeeded(id) => ("succeeded", Some(id.to_string())),
                     };
                     serde_json::json!({

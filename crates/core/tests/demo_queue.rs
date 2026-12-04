@@ -1,7 +1,8 @@
+use oouu_core::artifact::ArtifactStore;
 use oouu_core::demos::Demo;
 use oouu_core::journal::history::{RunHistory, RunStatus};
 use oouu_core::journal::queue::{Enqueue, RequestKey, enqueue};
-use oouu_core::journal::{CancellationRequest, RunJournal, request_cancellation};
+use oouu_core::journal::{CancellationRequest, RunCompletion, RunJournal, request_cancellation};
 use rusqlite::Connection;
 
 fn key(index: u32) -> RequestKey {
@@ -83,4 +84,62 @@ fn enqueue_rolls_back_all_records_on_failure_and_bounds_pending_work() {
     }
     assert_eq!(enqueue(&path, demo, &key(17)).unwrap(), Enqueue::Full);
     assert_eq!(enqueue(&path, demo, &key(1)).unwrap(), Enqueue::Accepted(1));
+}
+
+#[test]
+fn dispatcher_journals_verified_stages_and_skips_cancellations_and_stale_inputs() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("runs.sqlite3");
+    let store = ArtifactStore::open(directory.path()).unwrap();
+    let mut owner = RunJournal::open(&path).unwrap();
+    let demo = Demo::find("repair-quotes").unwrap();
+    for id in 1..=3 {
+        assert_eq!(
+            enqueue(&path, demo, &key(id)).unwrap(),
+            Enqueue::Accepted(i64::from(id))
+        );
+    }
+    request_cancellation(&path, 2).unwrap();
+    let db = Connection::open(&path).unwrap();
+    db.execute(
+        "UPDATE runs SET workflow_digest = zeroblob(32) WHERE id = 3",
+        [],
+    )
+    .unwrap();
+
+    assert_eq!(
+        owner.dispatch_next_demo(&store).unwrap(),
+        Some(RunCompletion::Recorded(1))
+    );
+    assert_eq!(
+        owner.dispatch_next_demo(&store).unwrap(),
+        Some(RunCompletion::Cancelled(2))
+    );
+    assert_eq!(
+        owner.dispatch_next_demo(&store).unwrap(),
+        Some(RunCompletion::Recorded(3))
+    );
+    assert_eq!(owner.dispatch_next_demo(&store).unwrap(), None);
+    let history = RunHistory::open(&path).unwrap();
+    let RunStatus::Succeeded(artifact) = history.get(1).unwrap().unwrap().status else {
+        panic!("verified demo should have an artifact");
+    };
+    let content: serde_json::Value =
+        serde_json::from_slice(&store.read(artifact).unwrap()).unwrap();
+    assert_eq!(content["template"], "repair-quotes");
+    assert_eq!(
+        history.get(3).unwrap().unwrap().status,
+        RunStatus::DemoRevisionChanged
+    );
+    let mut query = db
+        .prepare("SELECT run_id, state FROM step_attempts ORDER BY id")
+        .unwrap();
+    let attempts = query
+        .query_map([], |row| {
+            Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+        })
+        .unwrap()
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap();
+    assert_eq!(attempts, vec![(1, "succeeded".to_owned()); 3]);
 }
