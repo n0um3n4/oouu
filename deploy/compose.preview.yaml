@@ -12,6 +12,8 @@ x-offline-service: &offline-service
   memswap_limit: 128m
   cpus: 1
   pids_limit: 32
+  labels:
+    org.oouu.preview.memory-bytes: "${OOUU_PREVIEW_MEMORY_BYTES:?Provide the reserved memory per container}"
   environment:
     ALL_PROXY: ""
     all_proxy: ""

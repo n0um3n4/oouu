@@ -107,9 +107,9 @@ On a non-root Linux account with a local Docker engine, run the complete import 
 OOUU_SALES_FORMAT=csv OOUU_SALES_INPUT=examples/sales-previous.fixture.csv make sales-import
 ```
 
-Set `OOUU_SALES_INPUT` to one selected local file and `OOUU_SALES_FORMAT` to `csv` or `xlsx`. The launcher captures a stable byte snapshot and checks that the Docker engine estimates at least 128 MiB of available memory before starting the worker. It supplies the snapshot through a private socket and prints the verified JSON after worker cleanup. The original file stays outside the container. The command keeps the snapshot in memory and makes summary retention an explicit choice by the caller.
+Set `OOUU_SALES_INPUT` to one selected local file and `OOUU_SALES_FORMAT` to `csv` or `xlsx`. The launcher captures a stable byte snapshot and checks for 128 MiB of available memory above existing preview reservations on the Docker engine. It supplies the snapshot through a private socket and prints the verified JSON after worker cleanup. The original file stays outside the container. The command keeps the snapshot in memory and makes summary retention an explicit choice by the caller.
 
-Run `make compose-preview-check` on a local Linux Docker host with Compose to build the two pinned images and run the fixture with networking disabled in both containers. The check replays the saved preview from a fresh core container and removes its temporary project. See the [Linux Compose preview result](quality/linux-compose-preview-smoke.json).
+Run `make compose-preview-check` on a local Linux Docker host with Compose to build the two pinned images and run the fixture with networking disabled in both containers. The check removes its temporary project and replays the saved preview from a fresh core container. See the [Linux Compose preview result](quality/linux-compose-preview-smoke.json).
 
 ## Everyday workflow demos
 
@@ -154,7 +154,7 @@ restored=$(target/debug/sales_fixture copy-state "$backup" /path/to/recovery)
 python3 -m scripts.launch_preview --demos-only --state-dir "$restored"
 ```
 
-On a local Linux Docker and Compose host, use `make preview-preflight` to check the engine, its reported memory capacity, the worker resource controls, and the Compose plugin. The two-service preview checks for 256 MiB of estimated available memory in the Docker engine before creating the project. Install the locked UI dependencies with Node 22.22.2 and run the developer preview.
+On a local Linux Docker and Compose host, use `make preview-preflight` to check the engine, its reported memory capacity, the worker resource controls, and the Compose plugin. The two-service preview checks for 256 MiB of estimated headroom above existing preview reservations. Removing the containers releases their reservations, and the replay uses a fresh reservation. Install the locked UI dependencies with Node 22.22.2 and run the developer preview.
 
 ```bash
 npm --prefix apps/ui ci --ignore-scripts
@@ -195,7 +195,7 @@ Restart that command with the same state directory and Docker engine. The launch
 
 The private journal retains the receipt and verified summary. Selected file bytes stay in memory during processing. The state backup command includes the retained receipt and verifies its summary before publishing the copy.
 
-Run `make browser-imports-check` on the same Linux Docker host with the test Chromium installed. It verifies interruption recovery, retry after a simulated low-memory reading, completed-result replay after restart, both spreadsheet formats, and cached-formula rejection.
+Run `make browser-imports-check` on the same Linux Docker host with the test Chromium installed. It verifies that a competing session can retry after recovery releases an abandoned worker's reservation. It also verifies saved results after restart, both spreadsheet formats, and cached-formula rejection.
 
 ## Delivery boundaries
 

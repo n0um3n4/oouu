@@ -14,6 +14,7 @@ from unittest.mock import patch
 
 from scripts import check_preview_compose as check
 from scripts import launch_preview as launcher
+from scripts.check_fixture_container import MemoryAdmission
 
 
 class PreviewComposeTests(unittest.TestCase):
@@ -146,11 +147,16 @@ class PreviewComposeTests(unittest.TestCase):
     def test_fresh_replay_receives_only_the_artifact_directory(self) -> None:
         artifacts = Path("/synthetic/artifacts")
         env = {"DOCKER_HOST": "unix:///synthetic/docker.sock"}
-        with patch.object(check, "prepared_container", return_value=nullcontext()) as create, \
+        admission = MemoryAdmission(73)
+        with patch.object(check, "admit_memory", return_value=nullcontext(admission)) as reserve, \
+             patch.object(check, "prepared_container", return_value=nullcontext()) as create, \
              patch.object(check.subprocess, "check_output", return_value=b"reviewed") as start:
-            self.assertEqual(check.replay_preview("sha256:core", artifacts, "1000:1001", env), b"reviewed")
+            self.assertEqual(check.replay_preview("sha256:core", "sha256:worker", artifacts, "1000:1001", env),
+                             b"reviewed")
             name, options = create.call_args.args
             self.assertEqual(create.call_args.kwargs["env"], env)
+            self.assertEqual(create.call_args.kwargs["admission"], admission)
+            reserve.assert_called_once_with("sha256:worker", env, 128 * 1024**2)
             self.assertEqual(options, [
                 "--user", "1000:1001", "--mount", "type=bind,src=/synthetic/artifacts,dst=/artifacts",
                 "sha256:core", "replay-run", "/artifacts", "1",
@@ -163,18 +169,26 @@ class PreviewComposeTests(unittest.TestCase):
         reviewed = (check.ROOT / "quality/demo-result.json").read_bytes()
         engine = check.LocalDocker("1000:1001", "unix:///synthetic/docker.sock")
         unverified = {"DOCKER_CONTEXT": "remote", "BUILDX_BUILDER": "remote-builder"}
+        admission = MemoryAdmission(73)
         with patch.dict(os.environ, unverified, clear=True), \
              patch.object(check, "require_local_docker", return_value=engine), \
              patch.object(check, "require_worker_host") as preflight, \
              patch.object(check, "build_core", return_value="sha256:core") as build_core, \
              patch.object(check, "build_image", return_value="sha256:worker") as build_worker, \
-             patch.object(check, "require_engine_headroom") as headroom, \
+             patch.object(check, "admit_memory", return_value=nullcontext(admission)) as headroom, \
              patch.object(check, "verify_service") as verify, \
              patch.object(check, "replay_preview", return_value=reviewed) as replay, \
              patch.object(check.subprocess, "run") as run, \
              patch.object(check.subprocess, "check_output") as output:
             limits = "134217728 134217728 1000000000 32\n"
-            output.side_effect = ["core-id\n", "worker-id\n", limits, limits]
+            reservation = "134217728\n"
+
+            def replay_after_cleanup(*_args):
+                self.assertEqual(run.call_args.args[0][-3:], ["down", "--timeout", "2"])
+                return reviewed
+
+            replay.side_effect = replay_after_cleanup
+            output.side_effect = ["core-id\n", "worker-id\n", limits, reservation, limits, reservation]
             self.assertEqual(check.qualify()["status"], "passed")
             create, start_core, start_worker, down = run.call_args_list
             project = create.args[0][:-4]
@@ -184,6 +198,7 @@ class PreviewComposeTests(unittest.TestCase):
             self.assertEqual(start_worker.args[0], ["docker", "start", "worker-id"])
             self.assertEqual(start_worker.kwargs["timeout"], 30)
             self.assertIn("--no-build", create.args[0])
+            self.assertEqual(create.kwargs["pass_fds"], (admission.lock_fd,))
             docker_env = {"DOCKER_HOST": engine.endpoint}
             preflight.assert_called_once_with(docker_env, compose=True)
             build_core.assert_called_once_with(check.ROOT, env=docker_env)
@@ -191,12 +206,13 @@ class PreviewComposeTests(unittest.TestCase):
             headroom.assert_called_once_with("sha256:worker", docker_env, 256 * 1024**2)
             env = create.kwargs["env"]
             self.assertEqual(env["DOCKER_HOST"], engine.endpoint)
+            self.assertEqual(env["OOUU_PREVIEW_MEMORY_BYTES"], "134217728")
             self.assertEqual(start_core.kwargs["env"], docker_env)
             self.assertEqual(start_worker.kwargs["env"], docker_env)
             self.assertEqual(start_core.kwargs["stdout"], subprocess.DEVNULL)
             self.assertEqual(start_worker.kwargs["stdout"], subprocess.DEVNULL)
-            self.assertEqual([call.args[0][-1] for call in output.call_args_list[-2:]],
-                             ["core-id", "worker-id"])
+            self.assertEqual([call.args[0][-1] for call in output.call_args_list[-4:]],
+                             ["core-id", "core-id", "worker-id", "worker-id"])
             self.assertTrue(unverified.keys().isdisjoint(env))
             ipc = env["OOUU_PREVIEW_IPC"]
             artifacts = env["OOUU_PREVIEW_ARTIFACTS"]
@@ -205,21 +221,27 @@ class PreviewComposeTests(unittest.TestCase):
                                    [("bind", ipc, "/ipc", True),
                                     ("bind", artifacts, "/artifacts", True)], docker_env)
             verify.assert_any_call("worker-id", "1000:1001", [("bind", ipc, "/ipc", False)], docker_env)
-            replay.assert_called_once_with("sha256:core", Path(artifacts), "1000:1001", docker_env)
+            replay.assert_called_once_with("sha256:core", "sha256:worker", Path(artifacts), "1000:1001", docker_env)
 
-            output.side_effect = ["core-id\n", "worker-id\n", limits, limits]
+            output.side_effect = ["core-id\n", "worker-id\n", limits, reservation, limits, reservation]
+            replay.side_effect = None
             replay.return_value = b"wrong"
             with self.assertRaisesRegex(AssertionError, "did not replay"):
                 check.qualify()
             self.assertEqual(run.call_args.args[0][-3:], ["down", "--timeout", "2"])
 
-            run.reset_mock()
-            output.side_effect = ["core-id\n", "worker-id\n", limits, "0 0 0 0"]
-            with self.assertRaisesRegex(AssertionError, "resource limits differ"):
-                check.qualify()
-            create, down = run.call_args_list
-            self.assertIn("create", create.args[0])
-            self.assertEqual(down.args[0][-3:], ["down", "--timeout", "2"])
+            for values, message in (
+                (["0 0 0 0"], "resource limits differ"),
+                ([limits, "<no value>"], "did not record the preview memory reservation"),
+            ):
+                with self.subTest(message=message):
+                    run.reset_mock()
+                    output.side_effect = ["core-id\n", "worker-id\n", limits, reservation, *values]
+                    with self.assertRaisesRegex(AssertionError, message):
+                        check.qualify()
+                    create, down = run.call_args_list
+                    self.assertIn("create", create.args[0])
+                    self.assertEqual(down.args[0][-3:], ["down", "--timeout", "2"])
 
             run.side_effect = [subprocess.TimeoutExpired("docker", 120), None]
             with self.assertRaises(subprocess.TimeoutExpired):
@@ -240,7 +262,7 @@ class PreviewComposeTests(unittest.TestCase):
              patch.object(check, "require_worker_host"), \
              patch.object(check, "build_core", return_value="sha256:core"), \
              patch.object(check, "build_image", return_value="sha256:worker"), \
-             patch.object(check, "require_engine_headroom",
+             patch.object(check, "admit_memory",
                           side_effect=check.MemoryAdmissionError("Free memory and try again.")), \
              patch.object(check.subprocess, "run") as compose:
             with self.assertRaisesRegex(SystemExit, "Free memory and try again"):

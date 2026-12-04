@@ -2,7 +2,7 @@
 
 import argparse
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 import json
 import os
@@ -21,7 +21,8 @@ from scripts.check_fixture_container import (
     build_image,
     prepared_container,
 )
-from scripts.preview_memory import MemoryAdmissionError, require_engine_headroom
+from scripts.preview_memory import MemoryAdmissionError
+from scripts.preview_reservations import admit_memory
 
 
 COMPOSE_MEMORY_BYTES = 2 * PREVIEW_LIMITS.memory_bytes
@@ -126,13 +127,15 @@ def verify_service(
         raise AssertionError("preview container mounted an unexpected directory")
 
 
-def replay_preview(core_image: str, artifacts: Path, user: str, env: dict[str, str]) -> bytes:
+def replay_preview(core_image: str, probe_image: str, artifacts: Path, user: str, env: dict[str, str]) -> bytes:
     name = f"oouu-replay-check-{uuid4().hex}"
     options = [
         "--user", user, "--mount", f"type=bind,src={artifacts},dst=/artifacts",
         core_image, "replay-run", "/artifacts", "1",
     ]
-    with prepared_container(name, options, env=env):
+    with ExitStack() as replay:
+        with admit_memory(probe_image, env, PREVIEW_LIMITS.memory_bytes) as admission:
+            replay.enter_context(prepared_container(name, options, env=env, admission=admission))
         return subprocess.check_output(
             ["docker", "start", "--attach", name], timeout=CONTAINER_OPERATION_TIMEOUT, env=env,
         )
@@ -146,10 +149,6 @@ def completed_artifacts(root: Path = ROOT) -> Iterator[Path]:
     require_worker_host(docker_env, compose=True)
     core_image = build_core(root, env=docker_env)
     worker_image = build_image(root, env=docker_env)
-    try:
-        require_engine_headroom(worker_image, docker_env, COMPOSE_MEMORY_BYTES)
-    except MemoryAdmissionError as error:
-        raise SystemExit(str(error)) from None
     reviewed = (root / "quality/demo-result.json").read_bytes()
     with TemporaryDirectory(prefix="oouu-compose-") as directory:
         scratch = Path(directory).resolve()
@@ -163,40 +162,43 @@ def completed_artifacts(root: Path = ROOT) -> Iterator[Path]:
             "OOUU_PREVIEW_WORKER_IMAGE": worker_image,
             "OOUU_PREVIEW_IPC": str(ipc),
             "OOUU_PREVIEW_ARTIFACTS": str(artifacts),
+            "OOUU_PREVIEW_MEMORY_BYTES": str(PREVIEW_LIMITS.memory_bytes),
         }
         compose = [
             "docker", "compose", "--env-file", "/dev/null", "--project-directory", directory,
             "--project-name", f"oouu-preview-{uuid4().hex}",
             "--file", str(root / "deploy/compose.preview.yaml"),
         ]
+        mounts = {
+            "core": [("bind", str(ipc), "/ipc", True),
+                     ("bind", str(artifacts), "/artifacts", True)],
+            "worker": [("bind", str(ipc), "/ipc", False)],
+        }
         try:
-            subprocess.run([*compose, "create", "--no-build", "--pull", "never"],
-                           env=env, timeout=120, check=True)
-            mounts = {
-                "core": [("bind", str(ipc), "/ipc", True),
-                         ("bind", str(artifacts), "/artifacts", True)],
-                "worker": [("bind", str(ipc), "/ipc", False)],
-            }
-            containers = {
-                service: subprocess.check_output(
-                    [*compose, "ps", "--all", "--quiet", service], env=env, text=True, timeout=5,
-                ).strip() for service in mounts
-            }
-            for container in containers.values():
-                PREVIEW_LIMITS.verify(container, docker_env)
-            for container in containers.values():
-                subprocess.run(["docker", "start", container], env=docker_env,
-                               stdout=subprocess.DEVNULL, timeout=30, check=True)
-            for service, container in containers.items():
-                verify_service(container, engine.user, mounts[service], docker_env)
-            replay = replay_preview(core_image, artifacts, engine.user, docker_env)
-            if replay != reviewed or (ipc / "job.sock").exists():
-                raise AssertionError("Compose preview did not replay cleanly")
-        finally:
-            subprocess.run(
-                [*compose, "down", "--timeout", "2"], env=env,
-                timeout=CONTAINER_CLEANUP_TIMEOUT, check=True,
-            )
+            with ExitStack() as project:
+                with admit_memory(worker_image, docker_env, COMPOSE_MEMORY_BYTES) as admission:
+                    project.callback(subprocess.run, [*compose, "down", "--timeout", "2"],
+                                     env=env, timeout=CONTAINER_CLEANUP_TIMEOUT, check=True)
+                    subprocess.run([*compose, "create", "--no-build", "--pull", "never"],
+                                   env=env, timeout=120, check=True, pass_fds=(admission.lock_fd,))
+                    containers = {
+                        service: subprocess.check_output(
+                            [*compose, "ps", "--all", "--quiet", service], env=env, text=True, timeout=5,
+                        ).strip() for service in mounts
+                    }
+                    for container in containers.values():
+                        PREVIEW_LIMITS.verify(container, docker_env)
+                        admission.verify(container, docker_env)
+                for container in containers.values():
+                    subprocess.run(["docker", "start", container], env=docker_env,
+                                   stdout=subprocess.DEVNULL, timeout=30, check=True)
+                for service, container in containers.items():
+                    verify_service(container, engine.user, mounts[service], docker_env)
+            replay = replay_preview(core_image, worker_image, artifacts, engine.user, docker_env)
+        except MemoryAdmissionError as error:
+            raise SystemExit(str(error)) from None
+        if replay != reviewed or (ipc / "job.sock").exists():
+            raise AssertionError("Compose preview did not replay cleanly")
         yield artifacts
 
 
