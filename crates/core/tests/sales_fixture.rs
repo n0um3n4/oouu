@@ -171,6 +171,54 @@ fn summarizes_an_explicit_xlsx_snapshot_through_the_real_worker() {
     assert_eq!(summary["total"], "0.09");
 }
 
+#[cfg(unix)]
+#[test]
+fn summarizes_through_a_relative_socket_in_a_long_private_path() {
+    use std::fs::DirBuilder;
+    use std::io::Write;
+    use std::os::unix::fs::DirBuilderExt;
+    use std::process::Stdio;
+
+    let directory = tempfile::tempdir().unwrap();
+    let slot = directory.path().join("nested-state-".repeat(10));
+    DirBuilder::new().mode(0o700).create(&slot).unwrap();
+    let script = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../scripts/demo.py")
+        .canonicalize()
+        .unwrap();
+    let mut worker = RunningFixture(
+        Command::new("/usr/bin/python3")
+            .args(["-I", "-B"])
+            .arg(script)
+            .args(["--socket", "job.sock"])
+            .current_dir(&slot)
+            .spawn()
+            .unwrap(),
+    );
+    let mut verifier = Command::new(DRIVER)
+        .args(["summarize-csv", "isolated", "job.sock"])
+        .current_dir(&slot)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    verifier
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(include_bytes!(
+            "../../../examples/sales-previous.fixture.csv"
+        ))
+        .unwrap();
+    let result = verifier.wait_with_output().unwrap();
+    assert!(result.status.success(), "{:?}", result);
+    let summary: Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(summary["total"], "3.50");
+    assert!(worker.0.wait().unwrap().success());
+    assert!(!slot.join("job.sock").exists());
+}
+
 #[test]
 fn missing_arguments_and_worker_failures_do_not_publish() {
     let invalid = Command::new(DRIVER).output().unwrap();

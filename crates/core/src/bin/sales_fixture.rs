@@ -255,7 +255,7 @@ fn select_transport(
         .ok_or("isolated requires a worker socket")?;
     #[cfg(unix)]
     {
-        Ok(Transport::UnixSlot(absolute(socket)?))
+        Ok(Transport::UnixSlot(Path::new(".").join(socket)))
     }
     #[cfg(not(unix))]
     {
