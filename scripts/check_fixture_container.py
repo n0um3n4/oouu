@@ -1,5 +1,6 @@
 """Build and qualify the Linux sales fixture worker in a disposable container."""
 
+from hashlib import sha256
 import json
 from pathlib import Path
 import shutil
@@ -20,6 +21,9 @@ WORKER_FILES = (
 )
 REQUEST = b'{"schema_version":1,"operation":"sales.preview"}\n'
 RESPONSE = b'{"schema_version":1,"result":"sales.preview"}\n'
+SUMMARY_REQUEST = b'{"schema_version":1,"operation":"sales.summarize"}\n'
+SUMMARY_RESPONSE = b'{"schema_version":1,"result":"sales.summarize"}\n'
+SUMMARY_INPUT = b"order_id,currency,amount\nfirst,MXN,0.10\nsecond,MXN,-0.01\n"
 RUN_LIMITS = (
     "--network", "none", "--read-only", "--cap-drop", "ALL",
     "--security-opt", "no-new-privileges", "--memory", "128m",
@@ -89,6 +93,17 @@ def qualify(root: Path = ROOT) -> dict[str, str]:
     if result.stdout != RESPONSE + reviewed:
         raise AssertionError("container worker output diverged from the reviewed frame")
 
+    summary = run_worker(image, SUMMARY_REQUEST + SUMMARY_INPUT)
+    summary.check_returncode()
+    if not summary.stdout.startswith(SUMMARY_RESPONSE):
+        raise AssertionError("container worker returned an invalid summary frame")
+    payload = json.loads(summary.stdout[len(SUMMARY_RESPONSE):])
+    if payload != {
+        "source_sha256": sha256(SUMMARY_INPUT).hexdigest(), "source_lines": [2, 3],
+        "csv_contract": "synthetic-sales-csv-v1", "rows": 2, "currency": "MXN", "total": "0.09",
+    }:
+        raise AssertionError("container worker returned the wrong summary")
+
     invalid = run_worker(image, source)
     if invalid.returncode != 1 or invalid.stdout or b"invalid sales worker request header" not in invalid.stderr:
         raise AssertionError("container worker did not reject an unframed request")
@@ -98,7 +113,8 @@ def qualify(root: Path = ROOT) -> dict[str, str]:
     if probe.stdout != b"fixture worker isolation verified\n":
         raise AssertionError("container isolation probe did not complete")
     return {"status": "passed", "worker": "synthetic sales fixture",
-            "preview": "matched reviewed frame", "unframed_input": "rejected",
+            "preview": "matched reviewed frame", "summary": "matched independent exact total",
+            "unframed_input": "rejected",
             "isolation": "non-root, loopback only, read-only root, zero capabilities"}
 
 

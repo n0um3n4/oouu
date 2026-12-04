@@ -1,5 +1,7 @@
 """Test the qualification harness with a synthetic Docker command boundary."""
 
+from hashlib import sha256
+import json
 from pathlib import Path
 from subprocess import CompletedProcess, TimeoutExpired
 import unittest
@@ -35,20 +37,26 @@ class FixtureContainerTests(unittest.TestCase):
             self.assertIn("--entrypoint", started)
             self.assertEqual(run.call_args.args[0][-1], started[started.index("--name") + 1])
 
-    def test_qualification_requires_all_three_checks(self) -> None:
+    def test_qualification_requires_every_check(self) -> None:
         expected = check.RESPONSE + (check.ROOT / "quality/demo-result.json").read_bytes()
         success = CompletedProcess([], 0, expected, b"")
+        summary = CompletedProcess([], 0, check.SUMMARY_RESPONSE + json.dumps({
+            "source_sha256": sha256(check.SUMMARY_INPUT).hexdigest(), "source_lines": [2, 3],
+            "csv_contract": "synthetic-sales-csv-v1", "rows": 2, "currency": "MXN", "total": "0.09",
+        }).encode(), b"")
         rejected = CompletedProcess([], 1, b"", b"invalid sales worker request header")
         isolated = CompletedProcess([], 0, b"fixture worker isolation verified\n", b"")
         mismatch = CompletedProcess([], 0, b"unexpected", b"")
         with patch.object(check, "build_image", return_value="sha256:fixture"), \
              patch.object(check, "run_worker") as run:
-            run.side_effect = [success, rejected, isolated]
+            run.side_effect = [success, summary, rejected, isolated]
             self.assertEqual(check.qualify()["status"], "passed")
             for results, reason in (
                 ([mismatch], "diverged"),
-                ([success, mismatch], "did not reject"),
-                ([success, rejected, mismatch], "did not complete"),
+                ([success, mismatch], "invalid summary frame"),
+                ([success, CompletedProcess([], 0, check.SUMMARY_RESPONSE + b'{}', b"")], "wrong summary"),
+                ([success, summary, mismatch], "did not reject"),
+                ([success, summary, rejected, mismatch], "did not complete"),
             ):
                 with self.subTest(reason=reason), self.assertRaisesRegex(AssertionError, reason):
                     run.side_effect = results

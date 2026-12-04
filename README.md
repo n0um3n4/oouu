@@ -84,7 +84,7 @@ Run `python3 -m scripts.evaluate_sales_mapping BACKEND_ARCHIVE MODEL_GGUF` for t
 
 Build the Rust driver with `cargo build --locked -p oouu-core --bin sales_fixture`, then run `python3 -m scripts.assist_sales_mapping BACKEND_ARCHIVE MODEL_GGUF` for the guided local fixture. The candidate sees the synthetic header names. The operator must type the supported amount column before the Rust demo calculates a report and unsent draft.
 
-Run `make fixture-worker-check` on a Linux Docker host to build the pinned synthetic worker and exercise its protocol and isolation. The image accepts the bundled sales fixture contract. General CSV and XLSX worker support remain separate.
+Run `make fixture-worker-check` on a Linux Docker host to build the pinned synthetic worker and exercise its protocol and isolation. The image supports the reviewed fixture preview and exact summaries of CSV inputs under the fixed MXN sales contract. Configurable CSV and XLSX support remain separate.
 
 ## Delivery boundaries
 

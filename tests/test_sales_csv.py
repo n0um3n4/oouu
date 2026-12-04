@@ -70,6 +70,28 @@ class SalesCsvTests(unittest.TestCase):
         module = runpy.run_path(str(ROOT / "scripts" / "demo.py"))
         self.assertTrue(callable(module["main"]))
 
+    def test_worker_summarizes_only_supported_csv_input(self) -> None:
+        command = [sys.executable, str(ROOT / "scripts" / "demo.py"), "--worker"]
+        summarize = b'{"schema_version":1,"operation":"sales.summarize"}\n'
+        preview = b'{"schema_version":1,"operation":"sales.preview"}\n'
+        source = HEADER + b"one,MXN,0.10\ntwo,MXN,-0.01\n"
+        result = subprocess.run(command, input=summarize + source, capture_output=True, check=True)
+        header, payload = result.stdout.split(b"\n", 1)
+        self.assertEqual(json.loads(header), {"schema_version": 1, "result": "sales.summarize"})
+        self.assertEqual(json.loads(payload), {
+            "source_sha256": sha256(source).hexdigest(), "source_lines": [2, 3],
+            "csv_contract": CONTRACT_ID, "rows": 2, "currency": "MXN", "total": "0.09",
+        })
+        for request, error in (
+            (summarize + source.replace(b"two,MXN", b"two,USD"), b"requires currency MXN"),
+            (preview + source, b"fixture total changed unexpectedly"),
+        ):
+            with self.subTest(error=error):
+                rejected = subprocess.run(command, input=request, capture_output=True, check=False)
+                self.assertEqual(rejected.returncode, 1)
+                self.assertEqual(rejected.stdout, b"")
+                self.assertIn(error, rejected.stderr)
+
     def test_demo_reports_same_input_digest_and_does_not_change_source(self) -> None:
         with TemporaryDirectory() as directory:
             root = Path(directory)

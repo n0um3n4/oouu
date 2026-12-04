@@ -80,7 +80,7 @@ The deterministic Rust sales demo runs the synthetic CSV-to-draft workflow and r
 
 The [first constrained sales-mapping evaluation](../quality/linux-sales-mapping-eval.json) scored 13 of 20, including 5 of 8 held-out cases. The candidate remains unqualified. The deterministic fixture workflow is still the verified calculation path.
 
-The [Linux fixture worker container check](../quality/linux-worker-container-smoke.json) passed with a read-only root, loopback-only networking, a non-root UID, and zero effective capabilities. The production worker transport, spreadsheet support, and full deployment qualification remain open.
+The [Linux fixture worker container check](../quality/linux-worker-container-smoke.json) verified the reviewed preview and exact summary of a second synthetic CSV. The container ran with a read-only root, loopback-only networking, a non-root UID, and zero effective capabilities. The production worker transport, XLSX support, and full deployment qualification remain open.
 
 ## 5. Workstream sequencing
 
