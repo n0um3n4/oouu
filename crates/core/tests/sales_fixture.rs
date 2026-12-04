@@ -66,6 +66,51 @@ fn publishes_the_reviewed_preview_through_the_real_worker() {
 }
 
 #[test]
+fn summarizes_an_explicit_xlsx_snapshot_through_the_real_worker() {
+    use std::io::Write;
+    use std::process::Stdio;
+
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let generated = Command::new("/usr/bin/python3")
+        .args([
+            "-B",
+            "-c",
+            concat!(
+                "import sys\n",
+                "from scripts.sales_xlsx_fixture import archive_parts, fixture_parts\n",
+                "sys.stdout.buffer.write(archive_parts(fixture_parts().items()))\n",
+            ),
+        ])
+        .current_dir(root)
+        .env_clear()
+        .output()
+        .unwrap();
+    assert!(generated.status.success(), "{:?}", generated);
+    let mut driver = Command::new(DRIVER)
+        .args(["summarize-xlsx", "/usr/bin/python3"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    driver
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(&generated.stdout)
+        .unwrap();
+    let result = driver.wait_with_output().unwrap();
+    assert!(result.status.success(), "{:?}", result);
+    let summary: Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(
+        summary["source_sha256"],
+        oouu_core::artifact::ArtifactId::of(&generated.stdout).to_string()
+    );
+    assert_eq!(summary["source_rows"], serde_json::json!([2, 3]));
+    assert_eq!(summary["total"], "0.09");
+}
+
+#[test]
 fn missing_arguments_and_worker_failures_do_not_publish() {
     let invalid = Command::new(DRIVER).output().unwrap();
     assert!(!invalid.status.success());

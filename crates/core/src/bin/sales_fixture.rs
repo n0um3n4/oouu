@@ -1,10 +1,13 @@
 //! Drive the bundled deterministic workflow using a selected fixture worker.
 
 use std::error::Error;
+use std::ffi::OsString;
 use std::io::{self, Write};
 use std::path::{Path, absolute};
 use std::time::{Duration, Instant};
 
+#[path = "sales_fixture/workbook_summary.rs"]
+mod workbook_summary;
 #[path = "sales_fixture/worker.rs"]
 mod worker;
 
@@ -83,7 +86,8 @@ fn validate_preview(bytes: &[u8]) -> Result<(), Box<dyn Error>> {
 fn main() -> Result<(), Box<dyn Error>> {
     const USAGE: &str = "usage: sales_fixture <python-path> [artifact-directory]\n\
         or: sales_fixture isolated <slot-socket> [artifact-directory]\n\
-        or: sales_fixture cancel <artifact-directory> <run-id>";
+        or: sales_fixture cancel <artifact-directory> <run-id>\n\
+        or: sales_fixture summarize-xlsx <python-path | isolated slot-socket>";
     let mut arguments = std::env::args_os().skip(1);
     let python = arguments.next().ok_or(USAGE)?;
     if python == "history" || python == "replay-run" {
@@ -178,37 +182,30 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         return replay_preview(Path::new(&directory), hash.parse::<ArtifactId>()?);
     }
-    let worker = if python == "isolated" {
-        #[cfg(unix)]
-        {
-            let socket = arguments
-                .next()
-                .ok_or("isolated requires a worker socket")?;
-            Transport::UnixSlot(absolute(socket)?)
-        }
-        #[cfg(not(unix))]
-        return Err("isolated sales worker slots require Unix sockets".into());
-    } else {
-        let python = if python != "confirmed" {
-            python
-        } else {
-            let interpreter = arguments
-                .next()
-                .ok_or("confirmed requires a Python interpreter")?;
-            let column = arguments
-                .next()
-                .ok_or("confirmed requires an operator-selected column")?;
-            if column != "amount" {
-                return Err(
-                    "the synthetic sales fixture only supports the confirmed amount column".into(),
-                );
-            }
-            interpreter
-        };
-        if Path::new(&python).file_name() == Some(python.as_os_str()) {
+    if python == "summarize-xlsx" {
+        let worker = select_transport(arguments.next().ok_or(USAGE)?, &mut arguments, USAGE)?;
+        if arguments.next().is_some() {
             return Err(USAGE.into());
         }
-        Transport::Python(absolute(python)?)
+        let summary = workbook_summary::summarize(io::stdin().lock(), &worker)?;
+        io::stdout().lock().write_all(&summary)?;
+        return Ok(());
+    }
+    let worker = if python == "confirmed" {
+        let interpreter = arguments
+            .next()
+            .ok_or("confirmed requires a Python interpreter")?;
+        let column = arguments
+            .next()
+            .ok_or("confirmed requires an operator-selected column")?;
+        if column != "amount" {
+            return Err(
+                "the synthetic sales fixture only supports the confirmed amount column".into(),
+            );
+        }
+        python_transport(interpreter, USAGE)?
+    } else {
+        select_transport(python, &mut arguments, USAGE)?
     };
     let artifact_directory = arguments.next();
     if arguments.next().is_some() {
@@ -221,6 +218,35 @@ fn main() -> Result<(), Box<dyn Error>> {
     };
     io::stdout().lock().write_all(&report)?;
     Ok(())
+}
+
+fn select_transport(
+    target: OsString,
+    arguments: &mut impl Iterator<Item = OsString>,
+    usage: &'static str,
+) -> Result<Transport, Box<dyn Error>> {
+    if target != "isolated" {
+        return python_transport(target, usage);
+    }
+    let socket = arguments
+        .next()
+        .ok_or("isolated requires a worker socket")?;
+    #[cfg(unix)]
+    {
+        Ok(Transport::UnixSlot(absolute(socket)?))
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = socket;
+        Err("isolated sales worker slots require Unix sockets".into())
+    }
+}
+
+fn python_transport(target: OsString, usage: &'static str) -> Result<Transport, Box<dyn Error>> {
+    if Path::new(&target).file_name() == Some(target.as_os_str()) {
+        return Err(usage.into());
+    }
+    Ok(Transport::Python(absolute(target)?))
 }
 
 fn replay_preview(directory: &Path, artifact: ArtifactId) -> Result<(), Box<dyn Error>> {

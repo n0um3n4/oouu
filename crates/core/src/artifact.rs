@@ -27,7 +27,8 @@ impl ArtifactId {
         Self(bytes)
     }
 
-    fn of(bytes: &[u8]) -> Self {
+    /// Return the SHA-256 address of these bytes.
+    pub fn of(bytes: &[u8]) -> Self {
         Self::from_sha256(Sha256::digest(bytes).into())
     }
 }
