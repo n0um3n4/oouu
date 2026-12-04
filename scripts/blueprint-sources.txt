@@ -48,6 +48,7 @@ crates/core/src/demos/volunteers.rs
 crates/core/src/fixture.rs
 crates/core/src/hardware.rs
 crates/core/src/journal.rs
+crates/core/src/journal/backup.rs
 crates/core/src/journal/history.rs
 crates/core/src/journal/queue.rs
 crates/core/src/lib.rs

@@ -1,13 +1,128 @@
 use std::path::Path;
 
 use oouu_core::artifact::ArtifactStore;
+use oouu_core::demos::Demo;
+use oouu_core::journal::backup::copy_state;
 use oouu_core::journal::history::{RunHistory, RunStatus};
+use oouu_core::journal::queue::{Enqueue, RequestKey, enqueue};
 use oouu_core::journal::{
     CancellationRequest, JournalError, RunCompletion, RunJournal, RunOutcome, StepOutcome,
     request_cancellation,
 };
 use oouu_core::workflow::StepId;
 use rusqlite::Connection;
+
+#[test]
+fn backups_capture_committed_wal_state_and_only_referenced_blobs() {
+    let source = tempfile::tempdir().unwrap();
+    let backups = tempfile::tempdir().unwrap();
+    let database = source.path().join("runs.sqlite3");
+    let mut owner = RunJournal::open(&database).unwrap();
+    let reader = Connection::open(&database).unwrap();
+    reader.execute_batch("BEGIN").unwrap();
+    let count = || {
+        reader
+            .query_row("SELECT count(*) FROM runs", [], |row| row.get::<_, i64>(0))
+            .unwrap()
+    };
+    assert_eq!(count(), 0);
+
+    let artifacts = ArtifactStore::open(source.path()).unwrap();
+    let kept = artifacts.publish(b"verified preview").unwrap();
+    let orphan = artifacts.publish(b"unreferenced preview").unwrap();
+    owner
+        .begin("sales", b"workflow")
+        .unwrap()
+        .finish(RunOutcome::Succeeded(kept.id))
+        .unwrap();
+    let demo = Demo::find("family-week").unwrap();
+    let key = RequestKey::parse("0123456789abcdef0123456789abcdef").unwrap();
+    assert_eq!(
+        enqueue(&database, demo, &key).unwrap(),
+        Enqueue::Accepted(2)
+    );
+    drop(owner);
+    assert_eq!(count(), 0);
+    assert!(
+        source
+            .path()
+            .join("runs.sqlite3-wal")
+            .metadata()
+            .unwrap()
+            .len()
+            > 0
+    );
+
+    let copied = copy_state(source.path(), backups.path()).unwrap();
+    let mut files = std::fs::read_dir(&copied)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect::<Vec<_>>();
+    files.sort();
+    assert_eq!(
+        files,
+        [format!("{}.blob", kept.id), "runs.sqlite3".to_owned()]
+    );
+    let copied_store = ArtifactStore::open(&copied).unwrap();
+    assert_eq!(copied_store.read(kept.id).unwrap(), b"verified preview");
+    assert!(copied_store.read(orphan.id).is_err());
+    let history = RunHistory::open(&copied.join("runs.sqlite3")).unwrap();
+    assert_eq!(
+        history.get(1).unwrap().unwrap().status,
+        RunStatus::Succeeded(kept.id)
+    );
+    assert_eq!(history.get(2).unwrap().unwrap().status, RunStatus::Queued);
+    assert_eq!(
+        enqueue(&copied.join("runs.sqlite3"), demo, &key).unwrap(),
+        Enqueue::Accepted(2)
+    );
+}
+
+#[test]
+fn refuses_active_writers_corrupt_outputs_and_foreign_key_violations() {
+    let source = tempfile::tempdir().unwrap();
+    let output = tempfile::tempdir().unwrap();
+    let database = source.path().join("runs.sqlite3");
+    let mut owner = RunJournal::open(&database).unwrap();
+    let artifact = ArtifactStore::open(source.path())
+        .unwrap()
+        .publish(b"original")
+        .unwrap();
+    owner
+        .begin("sales", b"workflow")
+        .unwrap()
+        .finish(RunOutcome::Succeeded(artifact.id))
+        .unwrap();
+    assert!(matches!(
+        copy_state(source.path(), output.path()),
+        Err(JournalError::WriterActive)
+    ));
+    drop(owner);
+    let blob = source.path().join(format!("{}.blob", artifact.id));
+    std::fs::write(&blob, b"tampered").unwrap();
+    assert!(
+        matches!(copy_state(source.path(), output.path()), Err(JournalError::Io(error)) if error.kind() == std::io::ErrorKind::InvalidData)
+    );
+    std::fs::write(&blob, b"original").unwrap();
+
+    let bad = Connection::open(database).unwrap();
+    bad.execute_batch(
+        "PRAGMA foreign_keys = OFF;
+        INSERT INTO run_events(run_id, sequence, state) VALUES (50, 1, 'running');",
+    )
+    .unwrap();
+    assert!(matches!(
+        copy_state(source.path(), output.path()),
+        Err(JournalError::InvalidRecord)
+    ));
+    bad.execute_batch("DELETE FROM run_events WHERE run_id = 50; PRAGMA user_version = 100;")
+        .unwrap();
+    assert!(matches!(
+        copy_state(source.path(), output.path()),
+        Err(JournalError::UnsupportedSchema(100))
+    ));
+    assert_eq!(std::fs::read_dir(output.path()).unwrap().count(), 0);
+}
 
 #[test]
 fn reopens_the_projection_and_sequence_with_the_stored_artifact_reference() {
@@ -155,6 +270,24 @@ fn upgrades_version_one_rows_and_retains_existing_terminal_events() {
          PRAGMA user_version = 1;",
     )
     .unwrap();
+    let backups = tempfile::tempdir().unwrap();
+    let old_copy = copy_state(directory.path(), backups.path())
+        .unwrap()
+        .join("runs.sqlite3");
+    let backup = Connection::open(&old_copy).unwrap();
+    let version: i64 = backup
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .unwrap();
+    assert_eq!(version, 1);
+    assert_eq!(
+        RunHistory::open(&old_copy)
+            .unwrap()
+            .get(1)
+            .unwrap()
+            .unwrap()
+            .status,
+        RunStatus::Failed
+    );
     let mut journal = RunJournal::open(&database).unwrap();
     assert_eq!(journal.recover_interrupted().unwrap(), 0);
     let event: (String, Option<String>) = conn

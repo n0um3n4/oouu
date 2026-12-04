@@ -15,6 +15,7 @@ use oouu_core::artifact::{ArtifactId, ArtifactStore};
 use oouu_core::fixture::{
     CompiledFixture, REVIEWED_SALES_PREVIEW as REVIEWED_PREVIEW, compile_json,
 };
+use oouu_core::journal::backup::copy_state;
 use oouu_core::journal::history::{RunHistory, RunStatus};
 use oouu_core::journal::{
     CancellationRequest, RunCompletion, RunJournal, RunOutcome, RunningRun, StepOutcome,
@@ -88,9 +89,22 @@ fn main() -> Result<(), Box<dyn Error>> {
     const USAGE: &str = "usage: sales_fixture <python-path> [artifact-directory]\n\
         or: sales_fixture isolated <slot-socket> [artifact-directory]\n\
         or: sales_fixture cancel <artifact-directory> <run-id>\n\
+        or: sales_fixture copy-state <artifact-directory> <output-parent>\n\
         or: sales_fixture <summarize-csv | summarize-xlsx> <python-path | isolated slot-socket>";
     let mut arguments = std::env::args_os().skip(1);
     let python = arguments.next().ok_or(USAGE)?;
+    if python == "copy-state" {
+        const COPY_USAGE: &str =
+            "usage: sales_fixture copy-state <artifact-directory> <output-parent>";
+        let source = arguments.next().ok_or(COPY_USAGE)?;
+        let output = arguments.next().ok_or(COPY_USAGE)?;
+        if arguments.next().is_some() {
+            return Err(COPY_USAGE.into());
+        }
+        let copied = copy_state(Path::new(&source), Path::new(&output))?;
+        println!("{}", copied.display());
+        return Ok(());
+    }
     if python == "history" || python == "replay-run" {
         let directory = arguments
             .next()

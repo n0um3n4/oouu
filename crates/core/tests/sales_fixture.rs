@@ -551,6 +551,49 @@ fn replays_the_saved_preview_in_a_new_process_and_rejects_tampering() {
 }
 
 #[test]
+fn copies_a_sales_history_and_replays_it_from_a_recovery_directory() {
+    let source = tempfile::tempdir().unwrap();
+    let output = tempfile::tempdir().unwrap();
+    let saved = Command::new(DRIVER)
+        .arg("/usr/bin/python3")
+        .arg(source.path())
+        .output()
+        .unwrap();
+    assert!(saved.status.success());
+    let duplicate = |path: &Path| {
+        let result = Command::new(DRIVER)
+            .arg("copy-state")
+            .arg(path)
+            .arg(output.path())
+            .output()
+            .unwrap();
+        assert!(result.status.success(), "{:?}", result);
+        PathBuf::from(String::from_utf8(result.stdout).unwrap().trim_end())
+    };
+    let backup = duplicate(source.path());
+    let restored = duplicate(&backup);
+    assert_ne!(backup, restored);
+    let preview = Command::new(DRIVER)
+        .arg("replay-run")
+        .arg(restored)
+        .arg("1")
+        .output()
+        .unwrap();
+    assert!(preview.status.success());
+    assert_eq!(preview.stdout, saved.stdout);
+    let refused = Command::new(DRIVER)
+        .arg("copy-state")
+        .arg(source.path())
+        .arg(output.path())
+        .arg("surplus")
+        .output()
+        .unwrap();
+    assert!(!refused.status.success());
+    assert!(refused.stdout.is_empty());
+    assert_eq!(std::fs::read_dir(output.path()).unwrap().count(), 2);
+}
+
+#[test]
 fn recovery_cli_refuses_active_writers_and_recovers_abandoned_runs() {
     use oouu_core::journal::RunJournal;
 

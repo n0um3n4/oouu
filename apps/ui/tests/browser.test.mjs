@@ -185,6 +185,20 @@ test("Chromium pairs, reviews, cancels and safely recovers from errors", { timeo
   await demoCode.press("Enter");
   await demoPage.getByLabel("Bundled example").selectOption("repair-quotes");
   const startButton = demoPage.getByRole("button", { name: "Run example" });
+  const refreshDemos = demoPage.getByRole("button", { name: "Refresh runs" });
+  const viewDemo = async (id) => {
+    const saved = demoPage.getByRole("button", { name: `View preview for run ${id}` });
+    const deadline = performance.now() + 5000;
+    while (!(await saved.isVisible())) {
+      if (performance.now() >= deadline) {
+        assert.fail(`Run ${id} did not complete. Run history is ${await demoPage.locator("#runs").innerText()}`);
+      }
+      await delay(50);
+      await refreshDemos.click();
+      await demoPage.locator("#run-controls:enabled").waitFor();
+    }
+    await saved.click();
+  };
   const startRoute = `${demo.origin}/api/demos/repair-quotes/run`;
   await demoPage.route(startRoute, async (route) => {
     const accepted = await route.fetch();
@@ -196,8 +210,7 @@ test("Chromium pairs, reviews, cancels and safely recovers from errors", { timeo
   await demoPage.unroute(startRoute);
   await startButton.click();
   await demoPage.getByText("Run 1 accepted. Refresh runs to see its status.").waitFor();
-  await demoPage.getByRole("button", { name: "Refresh runs" }).click();
-  await demoPage.getByRole("button", { name: "View preview for run 1" }).click();
+  await viewDemo(1);
   await demoPage.getByRole("heading", { name: "Compare repair quotes" }).waitFor();
   await demoPage.getByText("Unspecified", { exact: true }).waitFor();
   await demoPage.getByText("Source files and SHA-256 digests", { exact: true }).click();
@@ -214,19 +227,16 @@ test("Chromium pairs, reviews, cancels and safely recovers from errors", { timeo
     await demoPage.getByLabel("Bundled example").selectOption(choice.id);
     await startButton.click();
     await demoPage.getByText(`Run ${id} accepted. Refresh runs to see its status.`).waitFor();
-    const saved = demoPage.getByRole("button", { name: `View preview for run ${id}` });
-    const deadline = performance.now() + 5000;
-    while (!(await saved.isVisible())) {
-      assert.ok(performance.now() < deadline, `run ${id} did not complete`);
-      await demoPage.getByRole("button", { name: "Refresh runs" }).click();
-    }
-    await saved.click();
+    await viewDemo(id);
     await demoPage.getByRole("heading", { name: choice.title }).waitFor();
   }
   assert.equal(await demoPage.locator("#runs > li").count(), 7);
   await collectApplicationCoverage(demoPage, demo.origin, report);
   await demo.stop();
-  const restarted = await demoLauncher(t, python, stateDirectory);
+  const restored = execFileSync(fixture, ["copy-state", stateDirectory, directory], {
+    cwd: root, encoding: "utf8", timeout: 10_000,
+  }).trimEnd();
+  const restarted = await demoLauncher(t, python, restored);
   const reopened = await context.newPage();
   reopened.setDefaultTimeout(5000);
   await reopened.goto(restarted.origin);

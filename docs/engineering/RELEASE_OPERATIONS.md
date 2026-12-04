@@ -56,6 +56,8 @@ Persist control state and artifact metadata in a named local volume or a documen
 
 Back up SQLite through a supported consistent mechanism and include required artifact references, schemas and encryption-key recovery instructions. Copying only a live main database file can omit uncheckpointed WAL state. SQLite's backup API is designed to create consistent database snapshots. [O2]
 
+For the developer preview, stop the launcher and use `sales_fixture copy-state` to save the journal and verified reports to a fresh private directory. Copy that backup into a separate directory for recovery, then pair a new browser session and check the restored history. A restored bundled-demo session can resume pending demo requests recorded in the snapshot. [Preview backup commands](../../README.md#local-browser-preview)
+
 Before update: stop new dispatch, record active work, complete or safely interrupt bounded operations, classify unknown external effects, check free space, take a verified backup and validate the migration path. Apply schema changes atomically where possible; migrations must be restartable and tested from every supported prior version.
 
 Rollback can restore software only when its data schema and protocol remain compatible. Otherwise restore a verified backup through an explicit recovery operation. Never run an older binary against a newer schema and hope it works. Approved sends must not be replayed merely because application files were rolled back.

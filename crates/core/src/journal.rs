@@ -11,6 +11,7 @@ use sha2::{Digest, Sha256};
 
 use crate::artifact::ArtifactId;
 use crate::workflow::StepId;
+pub mod backup;
 pub mod history;
 pub mod queue;
 
@@ -45,6 +46,12 @@ impl fmt::Display for JournalError {
 }
 
 impl std::error::Error for JournalError {}
+
+impl From<io::Error> for JournalError {
+    fn from(error: io::Error) -> Self {
+        Self::Io(error)
+    }
+}
 
 impl From<rusqlite::Error> for JournalError {
     fn from(error: rusqlite::Error) -> Self {

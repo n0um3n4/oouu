@@ -143,6 +143,15 @@ make browser-preview-assets
 python3 -m scripts.launch_preview --demos-only --state-dir "$HOME/oouu-demo-state"
 ```
 
+To back up saved runs, stop the preview and copy its state into a fresh directory under an existing backup folder. The command prints the path after verifying the journal and its referenced reports. Run the same command on that backup to recover into a separate directory, then pass the recovered path to the launcher.
+
+```sh
+cargo build --locked -p oouu-core --bin sales_fixture
+backup=$(target/debug/sales_fixture copy-state "$HOME/oouu-demo-state" /path/to/backups)
+restored=$(target/debug/sales_fixture copy-state "$backup" /path/to/recovery)
+python3 -m scripts.launch_preview --demos-only --state-dir "$restored"
+```
+
 On a local Linux Docker and Compose host, install the locked UI dependencies with Node 22.22.2 and run the developer preview.
 
 ```bash
