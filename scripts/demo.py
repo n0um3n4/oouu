@@ -8,7 +8,7 @@ from pathlib import Path
 import socket
 import stat
 import sys
-from time import monotonic
+from time import monotonic, sleep
 from typing import BinaryIO
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -82,26 +82,25 @@ def read_request(connection: socket.socket, deadline: float) -> BytesIO:
     raise SystemExit("sales worker request exceeds frame limit")
 
 
-def serve_worker(path: Path, *, timeout: float = 15) -> None:
-    """Accept one request on the private slot supplied by the launcher."""
+def run_worker_slot(path: Path, *, timeout: float = 15) -> None:
+    """Handle one request on the trusted caller's private slot socket."""
     mode = path.parent.lstat().st_mode
     if not stat.S_ISDIR(mode) or mode & 0o077:
         raise SystemExit("sales worker socket requires a private slot directory")
     deadline = monotonic() + timeout
-    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
-        listener.bind(str(path))
-        try:
-            path.chmod(0o600)
-            listener.listen(1)
-            listener.settimeout(remaining_time(deadline))
-            connection, _ = listener.accept()
-            with connection:
-                request = read_request(connection, deadline)
-                payload = (worker_response(request) + "\n").encode("utf-8")
-                connection.settimeout(remaining_time(deadline))
-                connection.sendall(payload)
-        finally:
-            path.unlink()
+    while True:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
+            connection.settimeout(remaining_time(deadline))
+            try:
+                connection.connect(str(path))
+            except (FileNotFoundError, ConnectionRefusedError):
+                sleep(min(0.01, remaining_time(deadline)))
+                continue
+            request = read_request(connection, deadline)
+            payload = (worker_response(request) + "\n").encode("utf-8")
+            connection.settimeout(remaining_time(deadline))
+            connection.sendall(payload)
+            return
 
 
 def main() -> None:
@@ -110,7 +109,7 @@ def main() -> None:
         print(worker_response(sys.stdin.buffer))
         return
     if len(args) == 2 and args[0] == "--socket":
-        serve_worker(Path(args[1]))
+        run_worker_slot(Path(args[1]))
         return
     if args == ["--stdin"]:
         data = sys.stdin.buffer.read(MAX_SOURCE_BYTES + 1)
