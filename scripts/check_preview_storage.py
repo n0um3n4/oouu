@@ -56,6 +56,16 @@ def qualify_state_preflight(state: Path, *, full: bool) -> None:
     assert sorted(state.iterdir()) == existing
 
 
+def qualify_full_startup(state: Path) -> None:
+    with TemporaryDirectory(prefix=".startup-check-", dir=state) as directory:
+        result = subprocess.run(
+            [ROOT / "target/debug/oouu-api", "0", directory, "--run-demos"],
+            cwd=ROOT, capture_output=True, text=True, timeout=5,
+        )
+        assert result.returncode == 1 and not result.stdout, (result.returncode, result.stderr)
+        assert "Free space on the filesystem where OOUU saves state" in result.stderr, result.stderr
+
+
 def preview_request(
     origin: str, method: str, path: str, headers: dict[str, str], body: bytes | None = None,
 ) -> tuple[int, dict]:
@@ -88,6 +98,7 @@ def qualify_api(state: Path, origin: str, code: str, broker: socket) -> None:
     padding = state / "synthetic-padding"
     fill_filesystem(padding)
     qualify_state_preflight(state, full=True)
+    qualify_full_startup(state)
     status, refusal = request("POST", route, request_headers)
     assert status == 507, (status, refusal)
     assert refusal == {"error": "Free space on the drive where OOUU saves runs, then try again."}

@@ -147,6 +147,8 @@ python3 -m scripts.launch_preview --demos-only --state-dir "$HOME/oouu-demo-stat
 
 Run `python3 -m scripts.launch_preview --preflight --demos-only --state-dir "$HOME/oouu-demo-state"` to check loopback access and commit a disposable SQLite transaction on the selected filesystem before building the preview. Add `--imports` to check the local Docker worker prerequisites. Omit `--demos-only` and `--state-dir` to check the Compose preview's host prerequisites. A new state path is checked in its parent directory and appears only when the preview launches.
 
+If the preview cannot start because the state directory is full or already in use, the launcher gives recovery instructions before showing a pairing code. It also explains when the saved journal needs a compatible app version or a verified state copy.
+
 To back up saved runs, stop the preview and copy its state into a fresh directory under an existing backup folder. The command prints the path after verifying the journal and its referenced reports. Run the same command on that backup to recover into a separate directory, then pass the recovered path to the launcher.
 
 ```sh

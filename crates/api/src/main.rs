@@ -11,6 +11,7 @@ use std::error::Error;
 use std::io::{self, Read};
 use std::net::Ipv4Addr;
 use std::path::Path;
+use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -28,7 +29,7 @@ use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper::{HeaderMap, Method, Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
-use oouu_core::journal::RunJournal;
+use oouu_core::journal::{JournalError, RunJournal};
 use sales_import::{ImportRequest, SalesImports};
 use session::Session;
 use tokio::net::TcpListener;
@@ -50,7 +51,17 @@ struct LocalService {
 }
 
 #[tokio::main(flavor = "current_thread")]
-async fn main() -> Result<(), Box<dyn Error>> {
+async fn main() -> ExitCode {
+    match run_preview().await {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("{}", preview_error(error.as_ref()));
+            ExitCode::FAILURE
+        }
+    }
+}
+
+async fn run_preview() -> Result<(), Box<dyn Error>> {
     let mut arguments = std::env::args_os().skip(1).peekable();
     let port = match arguments.next() {
         Some(port) => port.to_str().ok_or("invalid port")?.parse()?,
@@ -82,7 +93,11 @@ async fn main() -> Result<(), Box<dyn Error>> {
         .as_ref()
         .map(|path| Assets::open(Path::new(path)))
         .transpose()?;
-    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await?;
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port))
+        .await
+        .map_err(|error| {
+            format!("Could not listen on 127.0.0.1:{port}. Check loopback access or choose another port. {error}")
+        })?;
     let authority = listener.local_addr()?.to_string();
     let origin = format!("http://{authority}");
     let (session, pairing_code) = Session::new(Instant::now())?;
@@ -128,6 +143,48 @@ async fn main() -> Result<(), Box<dyn Error>> {
     }
     result?;
     Ok(())
+}
+
+fn preview_error(error: &(dyn Error + 'static)) -> String {
+    match error.downcast_ref::<JournalError>() {
+        Some(journal) if journal.is_storage_exhausted() => {
+            "Free space on the filesystem where OOUU saves state, then start the preview again.".into()
+        }
+        Some(JournalError::WriterActive) => {
+            "Another OOUU preview is using this state directory. Close it or choose a different directory.".into()
+        }
+        Some(JournalError::UnsupportedSchema(version)) => format!(
+            "This state directory uses journal schema {version}. Choose a compatible OOUU version or a different directory."
+        ),
+        Some(JournalError::WalUnavailable) => {
+            "Choose a local state directory that supports SQLite WAL.".into()
+        }
+        Some(JournalError::InvalidRecord) => {
+            "OOUU could not verify the saved state. Restore a verified state copy or choose a new directory.".into()
+        }
+        Some(JournalError::Sql(_) | JournalError::Io(_)) => {
+            format!("Could not open or update OOUU state. Check the state directory and its permissions. {error}")
+        }
+        _ => error.to_string(),
+    }
+}
+
+#[test]
+fn preview_explains_storage_and_verification_failures() {
+    for (error, advice) in [
+        (
+            JournalError::from(io::Error::from(io::ErrorKind::StorageFull)),
+            "Free space",
+        ),
+        (
+            JournalError::from(io::Error::from(io::ErrorKind::PermissionDenied)),
+            "permissions",
+        ),
+        (JournalError::WalUnavailable, "supports SQLite WAL"),
+        (JournalError::InvalidRecord, "Restore a verified state copy"),
+    ] {
+        assert!(preview_error(&error).contains(advice));
+    }
 }
 
 fn retained_journal_path(root: &Path) -> io::Result<std::path::PathBuf> {

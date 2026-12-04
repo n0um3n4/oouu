@@ -7,7 +7,6 @@ import json
 import os
 from pathlib import Path
 import socket
-import sqlite3
 import stat
 import subprocess
 import sys
@@ -42,6 +41,10 @@ def private_state_directory(directory: Path) -> Path:
 
 def probe_state(directory: Path | None) -> dict[str, str | int]:
     require_posix_state()
+    try:
+        import sqlite3
+    except ImportError:
+        raise SystemExit("Use a Python build with SQLite support to run the preview preflight.") from None
     try:
         if directory is not None:
             directory = directory.absolute()

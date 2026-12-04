@@ -694,6 +694,58 @@ fn invalid_arguments_fail_before_binding() {
 }
 
 #[test]
+fn startup_reports_an_occupied_loopback_port_before_pairing() {
+    let listener = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let site = listener.local_addr().unwrap();
+    let result = Command::new(env!("CARGO_BIN_EXE_oouu-api"))
+        .arg(site.port().to_string())
+        .output()
+        .unwrap();
+    assert_eq!(result.status.code(), Some(1));
+    assert!(result.stdout.is_empty());
+    let error = String::from_utf8(result.stderr).unwrap();
+    assert!(error.contains(&format!("Could not listen on {site}")));
+    assert!(error.contains("choose another port"));
+}
+
+#[test]
+fn startup_reports_a_busy_or_incompatible_journal_before_pairing() {
+    let directory = tempfile::tempdir().unwrap();
+    let state = directory.path().join("runs.sqlite3");
+    let owner = RunJournal::open(&state).unwrap();
+    let startup_error = || {
+        let result = Command::new(env!("CARGO_BIN_EXE_oouu-api"))
+            .arg("0")
+            .arg(directory.path())
+            .arg("--run-demos")
+            .output()
+            .unwrap();
+        assert_eq!(result.status.code(), Some(1));
+        assert!(result.stdout.is_empty());
+        String::from_utf8(result.stderr).unwrap()
+    };
+    assert!(startup_error().contains("Another OOUU preview is using this state directory"));
+    drop(owner);
+    let preview = Preview::start(Some(directory.path()), None, true);
+    assert!(
+        preview
+            .request("GET", "/health", "")
+            .starts_with("HTTP/1.1 200 ")
+    );
+    preview.stop();
+
+    let database = rusqlite::Connection::open(&state).unwrap();
+    database.pragma_update(None, "user_version", 99).unwrap();
+    assert!(startup_error().contains("journal schema 99"));
+    assert_eq!(
+        database
+            .pragma_query_value(None, "user_version", |row| row.get::<_, u32>(0))
+            .unwrap(),
+        99
+    );
+}
+
+#[test]
 fn cancellation_is_durable_and_requires_an_authenticated_same_origin_post() {
     let directory = tempfile::tempdir().unwrap();
     let database = directory.path().join("runs.sqlite3");

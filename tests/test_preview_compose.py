@@ -294,7 +294,8 @@ class PreviewComposeTests(unittest.TestCase):
 
                 run.side_effect = None
                 entrypoint = launcher.ROOT / "scripts/launch_preview.py"
-                with patch.object(sys, "argv", [str(entrypoint)]), patch.object(check, "ROOT", root), \
+                with patch.dict(sys.modules, {"sqlite3": None}), \
+                     patch.object(sys, "argv", [str(entrypoint)]), patch.object(check, "ROOT", root), \
                      patch.object(check, "completed_artifacts", return_value=nullcontext(artifacts)):
                     with self.assertRaises(SystemExit) as exit_status:
                         run_path(str(entrypoint), run_name="__main__")
@@ -423,12 +424,15 @@ class PreviewComposeTests(unittest.TestCase):
             full = sqlite3.OperationalError("synthetic full during write")
             full.sqlite_errorcode = sqlite3.SQLITE_FULL
             for error, message in [(full, "Free space"), (sqlite3.OperationalError("synthetic I/O"), "writable local directory")]:
-                with patch.object(launcher.sqlite3, "connect", side_effect=error), \
+                with patch.object(sqlite3, "connect", side_effect=error), \
                      self.assertRaisesRegex(SystemExit, message):
                     launcher.probe_state(root)
             database = sqlite3.connect(":memory:")
-            with patch.object(launcher.sqlite3, "connect", return_value=database), \
+            with patch.object(sqlite3, "connect", return_value=database), \
                  self.assertRaisesRegex(SystemExit, "supports SQLite WAL"):
+                launcher.probe_state(root)
+            with patch.dict(sys.modules, {"sqlite3": None}), \
+                 self.assertRaisesRegex(SystemExit, "Python build with SQLite support"):
                 launcher.probe_state(root)
             with patch.object(launcher.socket, "socket", side_effect=PermissionError), \
                  self.assertRaisesRegex(SystemExit, "loopback interface"):
