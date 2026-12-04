@@ -8,7 +8,7 @@ use oouu_core::demos::{CATALOG, Demo};
 use oouu_core::fixture::REVIEWED_SALES_PREVIEW;
 use oouu_core::journal::history::{RunHistory, RunRecord, RunStatus};
 use oouu_core::journal::queue::{DemoRequest, Enqueue, RequestKey};
-use oouu_core::journal::{CancellationRequest, request_cancellation};
+use oouu_core::journal::{CancellationRequest, JournalError, request_cancellation};
 use serde_json::{Value, json};
 use tokio::sync::Semaphore;
 use tokio::sync::mpsc::Sender;
@@ -132,7 +132,7 @@ impl History {
                     StatusCode::CONFLICT,
                     r#"{"error":"run is no longer active"}"#,
                 ),
-                Err(_) => unavailable(),
+                Err(error) => write_failed(error),
             },
         }
     }
@@ -186,7 +186,7 @@ impl History {
                 StatusCode::CONFLICT,
                 r#"{"error":"this run cannot be retried"}"#,
             ),
-            Err(_) => unavailable(),
+            Err(error) => write_failed(error),
         }
     }
 
@@ -220,6 +220,17 @@ pub(crate) fn unavailable() -> Reply {
         StatusCode::SERVICE_UNAVAILABLE,
         r#"{"error":"run history unavailable"}"#,
     )
+}
+
+fn write_failed(error: JournalError) -> Reply {
+    if error.is_storage_exhausted() {
+        reply(
+            StatusCode::INSUFFICIENT_STORAGE,
+            r#"{"error":"Free space on the drive where OOUU saves runs, then try again."}"#,
+        )
+    } else {
+        unavailable()
+    }
 }
 
 fn run_json(run: RunRecord, retry_enabled: bool) -> Value {
@@ -304,5 +315,25 @@ mod tests {
             br#"{"schema_version":1,"template":"repair-quotes","result":[]}"#,
             "repair-quotes"
         ));
+    }
+
+    #[test]
+    fn only_storage_capacity_errors_request_more_space() {
+        for kind in [io::ErrorKind::StorageFull, io::ErrorKind::QuotaExceeded] {
+            let error = JournalError::from(io::Error::from(kind));
+            assert_eq!(
+                write_failed(error).status(),
+                StatusCode::INSUFFICIENT_STORAGE
+            );
+        }
+        for error in [
+            JournalError::WriterActive,
+            io::Error::from(io::ErrorKind::PermissionDenied).into(),
+        ] {
+            assert_eq!(
+                write_failed(error).status(),
+                StatusCode::SERVICE_UNAVAILABLE
+            );
+        }
     }
 }

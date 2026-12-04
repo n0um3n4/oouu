@@ -96,6 +96,8 @@ The recorded sales fixture and bundled-demo dispatcher durably claim workflow le
 
 Run history offers an explicit retry for interrupted bundled demos whose workflow and inputs still match. The retry queues one linked follow-up and preserves the original attempts. Chromium recovered the accepted follow-up after a lost response and reopened its verified preview and parent link from restored state. General retry classification and policy remain part of durable execution. [Preview validation](../quality/VALIDATION_REPORT.md)
 
+Journal admission returns an actionable error when a full disk prevents a demo request from committing. A Linux check filled a private filesystem, verified that the refused request left no history entry, and submitted the same key after freeing space. Chromium verified the message and preserved the request key. [Preview validation](../quality/VALIDATION_REPORT.md)
+
 State copies preserve the committed SQLite journal and the content-addressed reports required for replay. A restored directory can launch a fresh paired session. The tests verified committed WAL state, refused a damaged report, and reopened the restored demo history in Chromium.
 
 Before an invited Linux x86-64 CPU pilot, qualify a model on a reviewed task corpus and verify production model and data worker scheduling, cancellation, recovery and resource admission. The pilot also needs guided setup, accessibility and backup recovery on a clean supported host. Signed distribution, upgrade and rollback evidence, additional platform qualification and observed pilot use remain release work.

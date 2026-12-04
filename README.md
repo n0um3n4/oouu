@@ -167,6 +167,8 @@ To review an existing fixture journal, build with `npm --prefix apps/ui run buil
 
 To keep demo history between sessions, supply a private local artifact directory and append `--run-demos` to that service command. On startup the dispatcher marks abandoned runs as interrupted and processes demos still queued. Select **Retry** beside an interrupted bundled workflow to queue a new run with the same template and inputs. The new entry shows its original run in history. Each interrupted run can have one follow-up.
 
+If the journal runs out of storage while saving your request, free space on the state directory's drive and try the same action again. On Linux with user and mount namespaces enabled, `make preview-storage-check` fills a disposable 1 MiB filesystem and verifies that the same demo request produces one saved result after space is freed.
+
 Run `npm --prefix apps/ui exec --offline -- playwright install chromium` once to provision the test browser, then run `make ui-preview-check` for contract and Chromium tests. Guided consumer setup, recovery of production model workers, and qualified model selection remain release work.
 
 ### Import a sales file

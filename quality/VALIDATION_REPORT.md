@@ -4,22 +4,23 @@
 
 | Check | Observed result |
 | --- | --- |
-| `make rust-check` | 131 tests passed. Formatting and Clippy checks passed. |
-| `make rust-coverage` | Stable instrumentation measured 4,460 of 4,600 lines (96.96%) across the workspace. |
-| `make rust-branch-coverage` | Core measured 3,302 of 3,410 lines (96.83%) and 418 of 458 branches (91.27%). API measured 1,158 of 1,190 lines (97.31%) and 161 of 178 branches (90.45%). |
+| `make rust-check` | 133 tests passed. Formatting and Clippy checks passed. |
+| `make rust-coverage` | Stable instrumentation measured 4,531 of 4,672 lines (96.98%) across the workspace. The first run timed out in the launcher shutdown test. The full rerun passed. |
+| `make rust-branch-coverage` | Core measured 3,356 of 3,465 lines (96.85%) and 418 of 458 branches (91.27%). API measured 1,175 of 1,207 lines (97.35%) and 163 of 180 branches (90.56%). |
 | `make fixture-worker-coverage` | 208 Python tests passed. The worker covered 435 of 435 lines and 140 of 140 branches. The Docker harness covered 470 of 471 lines and 107 of 108 branches. The sales launcher covered 90 of 90 lines and 12 of 12 branches. The browser import broker covered 70 of 70 lines and 8 of 8 branches. The import lease covered 132 of 132 lines and 24 of 24 branches. The CPU harness covered 185 of 189 lines and 44 of 48 branches. |
 | `make fixture-worker-check` | Docker verified the configured limits before starting the worker. The isolation probe and exact CSV and XLSX results passed. Docker reported an OOM kill after the synthetic allocation began in a disposable 32 MiB container. |
-| `make ui-preview-check` | Contract unit tests measured 100% lines and branches. Chromium measured 96.93% of application lines and 97.47% of application branches. |
+| `make ui-preview-check` | Contract unit tests measured 100% lines and branches. Chromium measured 96.96% of application lines and 97.54% of application branches. |
 | `make browser-imports-check` | Killing the launcher closed the loopback service on Linux x86-64 with Docker 28.5.2+dfsg4. Restarting with the same private state directory reaped the abandoned container by its full ID. Chromium displayed the interrupted receipt and ran a new import. A second restart reopened the verified MXN 3.50 CSV summary after removal of the selected file. The XLSX summary totaled MXN 0.09, and the cached-formula workbook was rejected. |
 | `make demos` | Reports from all seven bundled examples contained the expected inputs and source digests. |
 | `make sales-import` | On Linux x86-64, a single-use offline worker and Rust verifier produced exact totals of MXN 3.50 for the selected synthetic CSV and MXN 0.09 for the selected synthetic XLSX. A cached-formula workbook was rejected before returning a summary. |
 | `make preview-preflight` | The local engine reported support for the preview's memory, swap, CPU and process limits. Its reported capacity covered the 128 MiB worker envelope and the 256 MiB Compose envelope. The Compose plugin reported version 5.1.3. |
+| `make preview-storage-check` | A private 1 MiB Linux filesystem returned `ENOSPC`. The paired API refused queue admission with HTTP 507 and left no run or report. After space was freed, replaying the same request key returned one run with a verified repair-quotes report. |
 | `sales_fixture copy-state` | Recovered committed WAL rows, verified reports and the latest import receipt into a fresh directory. The tests refused an active writer, a corrupt blob, a corrupt import summary and an invalid journal. |
 | `make compose-preview-check` | Both services passed resource and reservation checks before startup and exited successfully with networking disabled on Linux x86-64 with Docker Engine 28.5.2+dfsg4 and Compose 5.1.3. After project removal, a fresh core container obtained its own reservation and replayed the saved preview. |
 | `make model-candidate-benchmark` | A Linux CPU evaluation ran 20 synthetic cases in an isolated network namespace. It completed in 34.9 seconds and graded 13 of 20 correct, including 5 of 8 held-out cases. [Recorded benchmark](linux-model-candidate-benchmark.json) |
 | `make model-candidate-benchmark` with the 1.5B profile | The reference candidate reproduced 17 of 20 correct and 7 of 8 held-out on the same corpus in two offline runs. The recorded command took 57.2 seconds and measured 1,813,712 KiB peak RSS for the largest child process. [Reference benchmark](linux-model-reference-benchmark.json) |
 | Git review policy | Eight unit and end-to-end tests passed with 100% line and branch coverage. |
-| Source packaging | The archive passed ZIP integrity, allowlist, length and SHA-256 checks for 220 files. |
+| Source packaging | The archive passed ZIP integrity, allowlist, length and SHA-256 checks for 221 files. |
 
 Chromium paired with the loopback service, displayed the exact synthetic MXN total and unsent draft, showed an error when Rust rejected an altered artifact, and requested cancellation of a stalled fixture worker. It also ran all seven examples, retried an accepted request after losing its response, and reopened the original history and source digest in a fresh browser session from a state copy. The pairing and review screens passed automated accessibility checks, including the review screen at a narrow viewport.
 

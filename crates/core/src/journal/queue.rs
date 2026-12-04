@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use rusqlite::{OptionalExtension, Transaction, TransactionBehavior, params};
+use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 
 use super::leases::RunLease;
 use crate::artifact::ArtifactStore;
@@ -56,7 +56,14 @@ pub enum DemoRequest {
 impl DemoRequest {
     /// Bind the request key to its template or retry source and enqueue the workflow.
     pub fn enqueue(self, path: &Path, key: &RequestKey) -> Result<Enqueue, JournalError> {
-        let mut connection = open_control(path)?;
+        self.enqueue_with_connection(&mut open_control(path)?, key)
+    }
+
+    fn enqueue_with_connection(
+        self,
+        connection: &mut Connection,
+        key: &RequestKey,
+    ) -> Result<Enqueue, JournalError> {
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let version = transaction.pragma_query_value(None, "user_version", |row| row.get(0))?;
         let oldest = match self {
@@ -228,10 +235,53 @@ impl ClaimedDemo<'_> {
 
 #[cfg(test)]
 mod tests {
-    use rusqlite::Connection;
-
     use super::*;
     use crate::journal::history::{RunHistory, RunStatus};
+
+    #[test]
+    fn a_full_journal_rolls_back_admission_and_preserves_the_request_key() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("runs.sqlite3");
+        let mut owner = RunJournal::open(&path).unwrap();
+        owner
+            .connection
+            .execute_batch(
+                "CREATE TABLE padding (bytes BLOB);
+             CREATE TRIGGER grow_on_enqueue BEFORE INSERT ON demo_jobs
+             BEGIN INSERT INTO padding VALUES (zeroblob(131072)); END;",
+            )
+            .unwrap();
+        let pages: i64 = owner
+            .connection
+            .pragma_query_value(None, "page_count", |row| row.get(0))
+            .unwrap();
+        owner
+            .connection
+            .pragma_update(None, "max_page_count", pages)
+            .unwrap();
+
+        let demo = Demo::find("repair-quotes").unwrap();
+        let key = RequestKey::parse("00000000000000000000000000000001").unwrap();
+        let error = DemoRequest::Start(demo)
+            .enqueue_with_connection(&mut owner.connection, &key)
+            .unwrap_err();
+        assert!(error.is_storage_exhausted(), "{error}");
+        let history = RunHistory::open(&path).unwrap();
+        assert!(history.recent().unwrap().is_empty());
+        let events: i64 = owner
+            .connection
+            .query_row("SELECT count(*) FROM run_events", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(events, 0);
+
+        owner
+            .connection
+            .execute_batch("DROP TRIGGER grow_on_enqueue")
+            .unwrap();
+        assert_eq!(enqueue(&path, demo, &key).unwrap(), Enqueue::Accepted(1));
+        assert_eq!(enqueue(&path, demo, &key).unwrap(), Enqueue::Accepted(1));
+        assert_eq!(history.recent().unwrap().len(), 1);
+    }
 
     #[test]
     fn abandoned_claim_is_interrupted_without_consuming_the_next_request() {

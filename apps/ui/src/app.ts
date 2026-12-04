@@ -138,6 +138,8 @@ async function perform(action: () => Promise<void>, failure: string) {
       notice.textContent = startedPaired
         ? "Session ended. Restart OOUU for a new pairing code."
         : "Pairing code was rejected. Check the terminal or restart OOUU for a new code.";
+    } else if (error instanceof RequestFailed && error.status === 507) {
+      notice.textContent = "Free space on the drive where OOUU saves runs, then try again.";
     } else {
       notice.textContent = failure;
     }

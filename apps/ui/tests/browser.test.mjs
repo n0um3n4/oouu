@@ -285,7 +285,17 @@ test("Chromium pairs, reviews, cancels and safely recovers from errors", { timeo
     await (await waitForAction(`View preview for run ${id}`)).click();
   };
   const startRoute = `${demo.origin}/api/demos/repair-quotes/run`;
+  let refusedKey;
   await demoPage.route(startRoute, async (route) => {
+    refusedKey = route.request().headers()["idempotency-key"];
+    assert.match(refusedKey, /^[a-f0-9]{32}$/);
+    await route.fulfill({ status: 507 });
+  });
+  await startButton.click();
+  await demoPage.getByText("Free space on the drive where OOUU saves runs, then try again.").waitFor();
+  await demoPage.unroute(startRoute);
+  await demoPage.route(startRoute, async (route) => {
+    assert.equal(route.request().headers()["idempotency-key"], refusedKey);
     const accepted = await route.fetch();
     assert.equal(accepted.status(), 202);
     await route.abort();

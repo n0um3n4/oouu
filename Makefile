@@ -7,7 +7,7 @@ PYTHON ?= $(if $(wildcard .venv/bin/python),.venv/bin/python,python3)
         fixture-worker-check fixture-worker-coverage compose-preview-check ui-preview-check \
         compose-browser-preview demos browser-demos browser-imports browser-import-assets browser-imports-check \
         browser-preview-assets rust-branch-coverage \
-        model-candidate-benchmark sales-import preview-preflight
+        model-candidate-benchmark sales-import preview-preflight preview-storage-check
 
 help: ## Show implemented blueprint commands and future-runtime boundaries.
 	@printf '%s\n' 'Implemented: bootstrap test validate docs-check lint check demo coverage package clean' \
@@ -18,6 +18,7 @@ help: ## Show implemented blueprint commands and future-runtime boundaries.
 	  'Start the browser import preview on local Linux Docker: browser-imports' \
 	  'Check Chromium imports with the real offline Docker worker: browser-imports-check' \
 	  'Check the local engine, resource limits and Compose plugin: preview-preflight' \
+	  'Check browser API recovery on a full Linux filesystem: preview-storage-check' \
 	  'Measure the pinned Linux CPU candidate: model-candidate-benchmark' \
 	  'Future implementation gates: runtime-check worker-check ui-check benchmark docker-check' \
 	  'The Rust fixture driver runs the bundled sales demo. Product runtime gates remain separate.'
@@ -105,6 +106,10 @@ compose-preview-check: ## Run the bundled offline fixture in a temporary Compose
 
 preview-preflight: ## Check offline Linux preview prerequisites before building images.
 	@"$(PYTHON)" -m scripts.check_preview_compose --preflight compose
+
+preview-storage-check: ## Exercise a full preview journal on a private Linux tmpfs.
+	cargo build --locked --target-dir target --bin oouu-api
+	"$(PYTHON)" -m scripts.check_preview_storage
 
 browser-preview-assets: ## Build the Rust service and bundled TypeScript interface.
 	cargo build --locked --target-dir target --bin oouu-api
