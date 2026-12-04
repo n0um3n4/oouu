@@ -11,7 +11,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use history::{History, Query};
+use history::{History, RunOperation};
 use http_body_util::Full;
 use hyper::body::Bytes;
 use hyper::header::{
@@ -110,6 +110,13 @@ impl LocalService {
         if (request.method() == Method::POST || headers.contains_key(ORIGIN)) && !same_origin {
             return json(StatusCode::FORBIDDEN, r#"{"error":"invalid origin"}"#);
         }
+        if request.method() == Method::POST
+            && (headers.contains_key(TRANSFER_ENCODING)
+                || (headers.contains_key(CONTENT_LENGTH)
+                    && !single_header_is(headers, CONTENT_LENGTH, "0")))
+        {
+            return json(StatusCode::BAD_REQUEST, r#"{"error":"unexpected body"}"#);
+        }
         if request.method() == Method::GET && request.uri() == "/health" {
             return json(StatusCode::OK, r#"{"status":"ok"}"#);
         }
@@ -117,12 +124,6 @@ impl LocalService {
         let path = request.uri().path_and_query().map(|value| value.as_str());
         match (request.method(), path) {
             (&Method::POST, Some("/api/session")) => {
-                if headers.contains_key(TRANSFER_ENCODING)
-                    || (headers.contains_key(CONTENT_LENGTH)
-                        && !single_header_is(headers, CONTENT_LENGTH, "0"))
-                {
-                    return json(StatusCode::BAD_REQUEST, r#"{"error":"unexpected body"}"#);
-                }
                 match bearer(headers).and_then(|candidate| self.session.redeem(candidate, now)) {
                     // The token alphabet is ASCII Base64url.
                     Some(token) => json(StatusCode::OK, format!(r#"{{"token":"{token}"}}"#)),
@@ -136,15 +137,15 @@ impl LocalService {
                     unauthorized()
                 }
             }
-            (&Method::GET, Some(path)) => {
-                let Some(query) = Query::parse(path) else {
+            (method, Some(path)) => {
+                let Some(operation) = RunOperation::parse(method, path) else {
                     return not_found();
                 };
                 if !bearer(headers).is_some_and(|token| self.session.authorizes(token, now)) {
                     return unauthorized();
                 }
                 match &self.history {
-                    Some(history) => history.execute(query).await,
+                    Some(history) => history.execute(operation).await,
                     None => history::unavailable(),
                 }
             }

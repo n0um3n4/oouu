@@ -241,3 +241,49 @@ fn invalid_arguments_fail_before_binding() {
         assert!(result.stdout.is_empty());
     }
 }
+
+#[test]
+fn cancellation_is_durable_and_requires_an_authenticated_same_origin_post() {
+    let directory = tempfile::tempdir().unwrap();
+    let database = directory.path().join("runs.sqlite3");
+    let mut journal = RunJournal::open(&database).unwrap();
+    let run = journal.begin("public-fixture", b"fixture").unwrap();
+    let preview = Preview::launch(Some(directory.path()));
+    let origin = format!("Origin: {}\r\n", preview.origin);
+    let token = preview.pair();
+    let authorized = format!("{origin}{token}");
+    let path = "/api/runs/1/cancel";
+    for (method, headers, expected) in [
+        ("POST", token, 403),
+        ("POST", origin, 401),
+        ("GET", authorized.clone(), 404),
+        (
+            "POST",
+            format!("{authorized}Transfer-Encoding: chunked\r\n"),
+            400,
+        ),
+    ] {
+        assert!(
+            preview
+                .request(method, path, &headers)
+                .starts_with(&format!("HTTP/1.1 {expected} "))
+        );
+    }
+    assert!(!run.cancellation_requested().unwrap());
+    for _ in 0..2 {
+        let response = preview.request("POST", path, &authorized);
+        assert!(response.starts_with("HTTP/1.1 202 "));
+        assert_eq!(body(&response), r#"{"status":"cancelling"}"#);
+    }
+    assert!(run.cancellation_requested().unwrap());
+    assert_eq!(
+        run.finish(RunOutcome::Failed).unwrap(),
+        oouu_core::journal::RunCompletion::Cancelled(1)
+    );
+    assert!(
+        preview
+            .request("POST", path, &authorized)
+            .starts_with("HTTP/1.1 409 ")
+    );
+    preview.stop();
+}

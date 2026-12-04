@@ -2,10 +2,11 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use hyper::StatusCode;
+use hyper::{Method, StatusCode};
 use oouu_core::artifact::ArtifactStore;
 use oouu_core::fixture::REVIEWED_SALES_PREVIEW;
 use oouu_core::journal::history::{RunHistory, RunRecord, RunStatus};
+use oouu_core::journal::{CancellationRequest, request_cancellation};
 use serde_json::{Value, json};
 use tokio::sync::Semaphore;
 
@@ -14,21 +15,27 @@ use crate::{Reply, json as reply};
 #[derive(Clone, Copy)]
 pub(crate) struct RunId(i64);
 
-pub(crate) enum Query {
+pub(crate) enum RunOperation {
     Recent,
     Preview(RunId),
+    Cancel(RunId),
 }
 
-impl Query {
-    pub(crate) fn parse(path: &str) -> Option<Self> {
-        if path == "/api/runs" {
+impl RunOperation {
+    pub(crate) fn parse(method: &Method, path: &str) -> Option<Self> {
+        if method == Method::GET && path == "/api/runs" {
             return Some(Self::Recent);
         }
-        let id = path.strip_prefix("/api/runs/")?.strip_suffix("/preview")?;
+        let (id, suffix) = path.strip_prefix("/api/runs/")?.split_once('/')?;
         if id.starts_with('0') || !id.bytes().all(|byte| byte.is_ascii_digit()) {
             return None;
         }
-        Some(Self::Preview(RunId(id.parse().ok()?)))
+        let id = RunId(id.parse().ok()?);
+        match (method, suffix) {
+            (&Method::GET, "preview") => Some(Self::Preview(id)),
+            (&Method::POST, "cancel") => Some(Self::Cancel(id)),
+            _ => None,
+        }
     }
 }
 
@@ -48,7 +55,7 @@ impl History {
         })
     }
 
-    pub(crate) async fn execute(self: &Arc<Self>, query: Query) -> Reply {
+    pub(crate) async fn execute(self: &Arc<Self>, operation: RunOperation) -> Reply {
         let Ok(permit) = self.jobs.clone().try_acquire_owned() else {
             return unavailable();
         };
@@ -56,27 +63,35 @@ impl History {
         tokio::task::spawn_blocking(move || {
             // Keep the slot reserved if the HTTP connection times out.
             let _permit = permit;
-            history.read(query)
+            history.perform(operation)
         })
         .await
         .unwrap_or_else(|_| unavailable())
     }
 
-    fn read(&self, query: Query) -> Reply {
-        let Ok(history) = RunHistory::open(&self.journal) else {
-            return unavailable();
-        };
-        match query {
-            Query::Recent => match history.recent() {
+    fn perform(&self, operation: RunOperation) -> Reply {
+        let open = || RunHistory::open(&self.journal);
+        match operation {
+            RunOperation::Recent => match open().and_then(|history| history.recent()) {
                 Ok(runs) => {
                     let rows: Vec<_> = runs.into_iter().map(run_json).collect();
                     reply(StatusCode::OK, json!({ "runs": rows }).to_string())
                 }
                 Err(_) => unavailable(),
             },
-            Query::Preview(RunId(id)) => match history.get(id) {
+            RunOperation::Preview(RunId(id)) => match open().and_then(|history| history.get(id)) {
                 Ok(Some(run)) => self.preview(run.status),
                 Ok(None) => reply(StatusCode::NOT_FOUND, r#"{"error":"run not found"}"#),
+                Err(_) => unavailable(),
+            },
+            RunOperation::Cancel(RunId(id)) => match request_cancellation(&self.journal, id) {
+                Ok(CancellationRequest::Accepted) => {
+                    reply(StatusCode::ACCEPTED, r#"{"status":"cancelling"}"#)
+                }
+                Ok(CancellationRequest::NotRunning) => reply(
+                    StatusCode::CONFLICT,
+                    r#"{"error":"run is no longer active"}"#,
+                ),
                 Err(_) => unavailable(),
             },
         }
@@ -127,7 +142,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let history = Arc::new(History::open(root.path()).unwrap());
         let _occupied = history.jobs.try_acquire_many(2).unwrap();
-        let response = history.execute(Query::Recent).await;
+        let response = history.execute(RunOperation::Recent).await;
         assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
     }
 }
