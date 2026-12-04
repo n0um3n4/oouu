@@ -1,7 +1,6 @@
 """Serve one bounded spreadsheet import at a time from the trusted launcher."""
 
 from pathlib import Path
-import signal
 import socket
 import subprocess
 from tempfile import TemporaryDirectory
@@ -57,7 +56,10 @@ def launch_imports(root: Path, command: list[str | Path]) -> int:
         endpoint.chmod(0o600)
         listener.listen(1)
         listener.settimeout(0.2)
-        app = subprocess.Popen([*command, "--import-socket", endpoint], cwd=root)
+        app = subprocess.Popen(
+            [*command, "--import-socket", endpoint, "--watch-launcher"],
+            cwd=root, stdin=subprocess.PIPE,
+        )
         try:
             while app.poll() is None:
                 try:
@@ -70,8 +72,8 @@ def launch_imports(root: Path, command: list[str | Path]) -> int:
                         break
             return app.wait()
         finally:
+            app.stdin.close()
             if app.poll() is None:
-                app.send_signal(signal.SIGINT)
                 try:
                     app.wait(timeout=5)
                 except subprocess.TimeoutExpired:

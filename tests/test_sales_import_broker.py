@@ -1,7 +1,6 @@
 """Verify the trusted bridge, bounded frames, and process cleanup."""
 
 from pathlib import Path
-import signal
 import socket
 import subprocess
 from tempfile import TemporaryDirectory
@@ -56,15 +55,17 @@ class BrowserImportBrokerTests(unittest.TestCase):
 
     def assert_private_socket_launch(self, expected: bytes) -> None:
         app = Mock(spec=subprocess.Popen)
+        app.stdin = Mock()
         app.poll.side_effect = [None, 0, 0]
         app.wait.return_value = 0
         endpoint = None
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
-            def start(argv, *, cwd):
+            def start(argv, *, cwd, stdin):
                 nonlocal endpoint
-                endpoint = argv[-1]
-                self.assertEqual(argv[:-1], ["preview", "--import-socket"])
+                endpoint = argv[-2]
+                self.assertEqual(argv, ["preview", "--import-socket", endpoint, "--watch-launcher"])
                 self.assertEqual(cwd, self.root)
+                self.assertEqual(stdin, subprocess.PIPE)
                 self.assertEqual(endpoint.parent.stat().st_mode & 0o777, 0o700)
                 self.assertEqual(endpoint.stat().st_mode & 0o777, 0o600)
                 client.connect(str(endpoint))
@@ -79,10 +80,11 @@ class BrowserImportBrokerTests(unittest.TestCase):
             with client.makefile("rb") as response:
                 self.assertEqual(response.read(), expected)
         self.assertFalse(endpoint.parent.exists())
-        app.send_signal.assert_not_called()
+        app.stdin.close.assert_called_once_with()
 
     def test_launcher_stops_an_idle_session_and_reaps_a_nonresponsive_app(self) -> None:
         app = Mock(spec=subprocess.Popen)
+        app.stdin = Mock()
         with patch.object(broker, "sales_driver"), patch.object(broker, "require_local_docker"), \
              patch.object(broker, "prepare_worker", return_value=self.worker), \
              patch.object(broker.subprocess, "Popen", return_value=app):
@@ -94,5 +96,5 @@ class BrowserImportBrokerTests(unittest.TestCase):
             app.wait.side_effect = [KeyboardInterrupt, subprocess.TimeoutExpired("preview", 5), 0]
             with self.assertRaises(KeyboardInterrupt):
                 broker.launch_imports(self.root, ["preview"])
-        app.send_signal.assert_called_once_with(signal.SIGINT)
+        self.assertEqual(app.stdin.close.call_count, 2)
         app.kill.assert_called_once()

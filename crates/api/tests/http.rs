@@ -276,6 +276,42 @@ fn read_only_browser_mode_cannot_register_demo_jobs() {
     preview.stop();
 }
 
+#[test]
+fn closing_the_launcher_pipe_releases_the_preview_and_its_journal() {
+    let directory = tempfile::tempdir().unwrap();
+    for flags in [
+        &["--run-demos", "--watch-launcher"][..],
+        &["--watch-launcher"],
+    ] {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_oouu-api"));
+        command
+            .arg("0")
+            .arg(directory.path())
+            .args(flags)
+            .stdin(Stdio::piped());
+        let mut preview = Preview::spawn(command);
+        assert!(
+            preview
+                .request("GET", "/health", "")
+                .starts_with("HTTP/1.1 200 ")
+        );
+        drop(preview.child.stdin.take().unwrap());
+        let deadline = Instant::now() + Duration::from_secs(3);
+        loop {
+            if let Some(status) = preview.child.try_wait().unwrap() {
+                assert!(status.success());
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "preview held the journal after launcher exit"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(RunJournal::open(&directory.path().join("runs.sqlite3")).is_ok());
+    }
+}
+
 fn body(response: &str) -> &str {
     response.split_once("\r\n\r\n").unwrap().1
 }

@@ -8,7 +8,7 @@ mod session;
 
 use std::convert::Infallible;
 use std::error::Error;
-use std::io;
+use std::io::{self, Read};
 use std::net::Ipv4Addr;
 use std::path::Path;
 use std::sync::Arc;
@@ -31,7 +31,7 @@ use hyper_util::rt::TokioIo;
 use sales_import::{ImportRequest, SalesImports};
 use session::Session;
 use tokio::net::TcpListener;
-use tokio::sync::Semaphore;
+use tokio::sync::{Semaphore, oneshot};
 use tokio::time::timeout;
 
 const MAX_CONNECTIONS: usize = 16;
@@ -56,8 +56,10 @@ async fn main() -> Result<(), Box<dyn Error>> {
         None => 8787,
     };
     let directory = arguments.next();
-    const USAGE: &str = "usage: oouu-api [port] [artifact-directory] [ui-directory] [--run-demos] [--import-socket PATH]";
-    let ui = arguments.next_if(|arg| arg != "--run-demos" && arg != "--import-socket");
+    const USAGE: &str = "usage: oouu-api [port] [artifact-directory] [ui-directory] [--run-demos] [--import-socket PATH] [--watch-launcher]";
+    let ui = arguments.next_if(|arg| {
+        arg != "--run-demos" && arg != "--import-socket" && arg != "--watch-launcher"
+    });
     let demos = arguments.next_if(|arg| arg == "--run-demos").is_some();
     let imports = if arguments.next_if(|arg| arg == "--import-socket").is_some() {
         Some(SalesImports::open(Path::new(
@@ -66,6 +68,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     } else {
         None
     };
+    let watch_launcher = arguments.next_if(|arg| arg == "--watch-launcher").is_some();
     if arguments.next().is_some() {
         return Err(USAGE.into());
     }
@@ -98,11 +101,26 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let result = tokio::select! {
         result = serve(listener, service) => result,
         result = tokio::signal::ctrl_c() => result,
+        result = launcher_closed(watch_launcher) => result,
     };
     if let Some(worker) = worker {
         worker.shutdown().await?;
     }
     result?;
+    Ok(())
+}
+
+async fn launcher_closed(watch: bool) -> io::Result<()> {
+    if !watch {
+        return std::future::pending().await;
+    }
+    let (ended, event) = oneshot::channel();
+    // A dedicated thread can block on the private pipe without holding the async runtime open.
+    std::thread::Builder::new().spawn(move || {
+        let _ = io::stdin().read(&mut [0]);
+        let _ = ended.send(());
+    })?;
+    let _ = event.await;
     Ok(())
 }
 
