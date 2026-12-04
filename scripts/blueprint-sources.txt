@@ -36,6 +36,7 @@ crates/core/src/bin/workflow_demo.rs
 crates/core/src/demos.rs
 crates/core/src/demos/money.rs
 crates/core/src/demos/quotes.rs
+crates/core/src/demos/spending.rs
 crates/core/src/fixture.rs
 crates/core/src/hardware.rs
 crates/core/src/journal.rs
@@ -101,6 +102,8 @@ docs/rfcs/RFC-007.md
 docs/rfcs/RFC-008.md
 examples/evals/sales-column-mapping.v1.json
 examples/demos/repair-quotes.txt
+examples/demos/spending-export-a.csv
+examples/demos/spending-export-b.csv
 examples/demos/workflow.json
 examples/model_manifest.fixture.json
 examples/model_residency.fixture.json

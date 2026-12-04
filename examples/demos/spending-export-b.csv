@@ -1,0 +1,7 @@
+transaction_id,date,merchant,category,currency,amount
+nov-grocery,2026-11-02,Corner Market,Groceries,MXN,100.20
+nov-conflict,2026-11-08,Repair Shop,Household,MXN,75.00
+nov-refund,2026-11-09,Corner Market,Groceries,MXN,-10.10
+nov-fare,2026-11-10,City Bus,Transport,MXN,0.30
+nov-book,2026-11-12,River Bookshop,,MXN,40.00
+nov-service,2026-11-14,Example Subscription,Services,USD,9.99

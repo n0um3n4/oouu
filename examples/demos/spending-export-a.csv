@@ -1,0 +1,5 @@
+transaction_id,date,merchant,category,currency,amount
+oct-grocery,2026-10-04,Corner Market,Groceries,MXN,120.10
+oct-bill,2026-10-11,Neighborhood Utilities,Bills,MXN,400.00
+nov-grocery,2026-11-02,Corner Market,Groceries,MXN,100.20
+nov-conflict,2026-11-08,Repair Shop,Household,MXN,57.00

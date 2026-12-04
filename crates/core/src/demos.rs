@@ -2,6 +2,7 @@
 
 mod money;
 mod quotes;
+mod spending;
 
 use std::io;
 use std::time::{Duration, Instant};
@@ -20,26 +21,54 @@ const TOOLS: [&str; 3] = ["demo.read", "demo.verify", "demo.present"];
 pub struct Demo {
     pub id: &'static str,
     pub title: &'static str,
-    source: &'static str,
-    input: &'static str,
-    execute: fn(&str) -> io::Result<Value>,
+    inputs: &'static [Source<'static>],
+    execute: fn(&[Source<'_>]) -> io::Result<Value>,
 }
 
-pub const CATALOG: &[Demo] = &[Demo {
-    id: "repair-quotes",
-    title: "Compare repair quotes",
-    source: "repair-quotes.txt",
-    input: include_str!("../../../examples/demos/repair-quotes.txt"),
-    execute: run::<quotes::Quotes>,
-}];
+struct Source<'input> {
+    name: &'input str,
+    text: &'input str,
+}
+
+pub const CATALOG: &[Demo] = &[
+    Demo {
+        id: "repair-quotes",
+        title: "Compare repair quotes",
+        inputs: &[Source {
+            name: "repair-quotes.txt",
+            text: include_str!("../../../examples/demos/repair-quotes.txt"),
+        }],
+        execute: run::<quotes::Quotes>,
+    },
+    Demo {
+        id: "monthly-spending",
+        title: "Review monthly spending",
+        inputs: &[
+            Source {
+                name: "spending-export-a.csv",
+                text: include_str!("../../../examples/demos/spending-export-a.csv"),
+            },
+            Source {
+                name: "spending-export-b.csv",
+                text: include_str!("../../../examples/demos/spending-export-b.csv"),
+            },
+        ],
+        execute: run::<spending::Spending>,
+    },
+];
+
+#[derive(Debug, Serialize)]
+pub struct SourceDigest {
+    pub name: &'static str,
+    pub sha256: String,
+}
 
 #[derive(Debug, Serialize)]
 pub struct DemoReport {
     pub schema_version: u8,
     pub template: &'static str,
     pub title: &'static str,
-    pub source: &'static str,
-    pub source_sha256: String,
+    pub sources: Vec<SourceDigest>,
     pub workflow_sha256: String,
     pub stages: [&'static str; 3],
     pub result: Value,
@@ -55,11 +84,17 @@ impl Demo {
             schema_version: 1,
             template: self.id,
             title: self.title,
-            source: self.source,
-            source_sha256: ArtifactId::of(self.input.as_bytes()).to_string(),
+            sources: self
+                .inputs
+                .iter()
+                .map(|input| SourceDigest {
+                    name: input.name,
+                    sha256: ArtifactId::of(input.text.as_bytes()).to_string(),
+                })
+                .collect(),
             workflow_sha256: ArtifactId::of(PLAN).to_string(),
             stages: TOOLS,
-            result: (self.execute)(self.input)?,
+            result: (self.execute)(self.inputs)?,
         })
     }
 }
@@ -68,13 +103,16 @@ trait Task {
     type Read<'input>;
     type Verified<'input>;
 
-    fn read(input: &str) -> io::Result<Self::Read<'_>>;
+    fn read<'a>(inputs: &[Source<'a>]) -> io::Result<Self::Read<'a>>;
     fn verify(input: Self::Read<'_>) -> io::Result<Self::Verified<'_>>;
     fn present(input: Self::Verified<'_>) -> Value;
 }
 
-fn run<T: Task>(input: &str) -> io::Result<Value> {
-    if input.len() > MAX_FIXTURE_BYTES {
+fn run<T: Task>(inputs: &[Source<'_>]) -> io::Result<Value> {
+    if inputs
+        .iter()
+        .any(|input| input.text.len() > MAX_FIXTURE_BYTES)
+    {
         return Err(invalid("demo input exceeds 64 KiB"));
     }
     let compiled = compile_json(PLAN).map_err(|error| io::Error::other(format!("{error:?}")))?;
@@ -82,7 +120,7 @@ fn run<T: Task>(input: &str) -> io::Result<Value> {
         .map_err(|error| io::Error::other(format!("{error:?}")))?;
     let deadline =
         Instant::now() + Duration::from_secs(u64::from(compiled.plan().timeout_seconds().get()));
-    let (state, parsed) = stage(plan.start(), TOOLS[0], deadline, || T::read(input))?;
+    let (state, parsed) = stage(plan.start(), TOOLS[0], deadline, || T::read(inputs))?;
     let (state, checked) = stage(state, TOOLS[1], deadline, || T::verify(parsed))?;
     let (state, report) = stage(state, TOOLS[2], deadline, || Ok(T::present(checked)))?;
     match state {
@@ -145,8 +183,15 @@ mod tests {
 
     #[test]
     fn shared_runner_rejects_invalid_input_and_expired_work() {
-        assert!(run::<quotes::Quotes>(&"x".repeat(MAX_FIXTURE_BYTES + 1)).is_err());
-        assert!(run::<quotes::Quotes>("missing quote fields").is_err());
+        let input = |text| {
+            [Source {
+                name: "fixture",
+                text,
+            }]
+        };
+        let oversized = "x".repeat(MAX_FIXTURE_BYTES + 1);
+        assert!(run::<quotes::Quotes>(&input(&oversized)).is_err());
+        assert!(run::<quotes::Quotes>(&input("missing quote fields")).is_err());
         let compiled = compile_json(PLAN).unwrap();
         let start = || ToolPlan::admit(&compiled, &TOOLS).unwrap().start();
         let future = Instant::now() + Duration::from_secs(5);

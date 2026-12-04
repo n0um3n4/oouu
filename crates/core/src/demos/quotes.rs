@@ -4,7 +4,7 @@ use std::io;
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use super::{Task, invalid, money};
+use super::{Source, Task, invalid, money};
 
 pub(super) struct Quotes;
 
@@ -24,9 +24,13 @@ impl Task for Quotes {
     type Read<'input> = Vec<Quote<'input>>;
     type Verified<'input> = (Vec<Quote<'input>>, Vec<String>);
 
-    fn read(input: &str) -> io::Result<Self::Read<'_>> {
+    fn read<'a>(inputs: &[Source<'a>]) -> io::Result<Self::Read<'a>> {
+        let [source] = inputs else {
+            return Err(invalid("comparison expects one pasted document"));
+        };
         let mut first_line = 1;
-        input
+        source
+            .text
             .trim_end()
             .split("\n\n")
             .map(|block| {

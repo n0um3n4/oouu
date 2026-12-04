@@ -32,6 +32,28 @@ fn quote_comparison_preserves_evidence_and_surfaces_questions() {
 }
 
 #[test]
+fn spending_reconciles_signed_amounts_and_overlapping_exports() {
+    let output = Command::new(DRIVER)
+        .arg("monthly-spending")
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["sources"].as_array().unwrap().len(), 2);
+    let months = &report["result"]["months"];
+    assert_eq!(months[0]["net_minor"], "52010");
+    assert_eq!(months[1]["net_minor"], "13040");
+    assert_eq!(months[1]["change"]["minor"], "-38970");
+    assert_eq!(months[2]["currency"], "USD");
+    assert_eq!(months[2]["net_minor"], "999");
+    let review = &report["result"]["review"];
+    assert_eq!(review[0]["reason"], "missing_category");
+    assert_eq!(review[1]["reason"], "conflicting_exports");
+    assert_eq!(review[2]["reason"], "overlapping_export");
+    assert_eq!(review[2]["sources"][1]["line"], 2);
+}
+
+#[test]
 fn command_lists_runs_and_rejects_unknown_templates() {
     let list = Command::new(DRIVER).output().unwrap();
     assert!(
