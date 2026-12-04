@@ -23,6 +23,7 @@ crates/api/src/assets.rs
 crates/api/src/demo_worker.rs
 crates/api/src/history.rs
 crates/api/src/main.rs
+crates/api/src/sales_import.rs
 crates/api/src/session.rs
 crates/api/tests/http.rs
 crates/core/Cargo.toml

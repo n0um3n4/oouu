@@ -16,6 +16,10 @@ const QUEUE_LIMIT: i64 = 16;
 pub struct RequestKey(String);
 
 impl RequestKey {
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
     pub fn parse(text: &str) -> Option<Self> {
         (text.len() == 32
             && text

@@ -3,6 +3,7 @@
 mod assets;
 mod demo_worker;
 mod history;
+mod sales_import;
 mod session;
 
 use std::convert::Infallible;
@@ -17,7 +18,7 @@ use assets::Assets;
 use demo_worker::DemoWorker;
 use history::{History, RunOperation};
 use http_body_util::Full;
-use hyper::body::Bytes;
+use hyper::body::{Body, Bytes};
 use hyper::header::{
     AUTHORIZATION, CACHE_CONTROL, CONTENT_LENGTH, CONTENT_SECURITY_POLICY, CONTENT_TYPE, HOST,
     HeaderName, HeaderValue, ORIGIN, REFERRER_POLICY, TRANSFER_ENCODING, WWW_AUTHENTICATE,
@@ -27,6 +28,7 @@ use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper::{HeaderMap, Method, Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
+use sales_import::{ImportRequest, SalesImports};
 use session::Session;
 use tokio::net::TcpListener;
 use tokio::sync::Semaphore;
@@ -43,24 +45,26 @@ struct LocalService {
     session: Session,
     history: Option<Arc<History>>,
     assets: Option<Assets>,
+    imports: Option<Arc<SalesImports>>,
 }
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), Box<dyn Error>> {
-    let mut arguments = std::env::args_os().skip(1);
+    let mut arguments = std::env::args_os().skip(1).peekable();
     let port = match arguments.next() {
         Some(port) => port.to_str().ok_or("invalid port")?.parse()?,
         None => 8787,
     };
     let directory = arguments.next();
-    const USAGE: &str = "usage: oouu-api [port] [artifact-directory] [ui-directory] [--run-demos]";
-    let (ui, demos) = match arguments.next() {
-        Some(flag) if flag == "--run-demos" => (None, true),
-        ui => match arguments.next() {
-            None => (ui, false),
-            Some(flag) if flag == "--run-demos" => (ui, true),
-            _ => return Err(USAGE.into()),
-        },
+    const USAGE: &str = "usage: oouu-api [port] [artifact-directory] [ui-directory] [--run-demos] [--import-socket PATH]";
+    let ui = arguments.next_if(|arg| arg != "--run-demos" && arg != "--import-socket");
+    let demos = arguments.next_if(|arg| arg == "--run-demos").is_some();
+    let imports = if arguments.next_if(|arg| arg == "--import-socket").is_some() {
+        Some(SalesImports::open(Path::new(
+            &arguments.next().ok_or(USAGE)?,
+        ))?)
+    } else {
+        None
     };
     if arguments.next().is_some() {
         return Err(USAGE.into());
@@ -89,6 +93,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         session,
         history,
         assets,
+        imports,
     });
     let result = tokio::select! {
         result = serve(listener, service) => result,
@@ -127,7 +132,11 @@ async fn serve(listener: TcpListener, service: Arc<LocalService>) -> io::Result<
 }
 
 impl LocalService {
-    async fn handle<B>(&self, request: Request<B>) -> Reply {
+    async fn handle<B>(&self, request: Request<B>) -> Reply
+    where
+        B: Body<Data = Bytes>,
+        B::Error: Into<Box<dyn Error + Send + Sync>>,
+    {
         let headers = request.headers();
         if !single_header_is(headers, HOST, &self.authority) || request.uri().authority().is_some()
         {
@@ -136,6 +145,24 @@ impl LocalService {
         let same_origin = single_header_is(headers, ORIGIN, &self.origin);
         if (request.method() == Method::POST || headers.contains_key(ORIGIN)) && !same_origin {
             return json(StatusCode::FORBIDDEN, r#"{"error":"invalid origin"}"#);
+        }
+        let now = Instant::now();
+        let path = request.uri().path_and_query().map(|value| value.as_str());
+        if let Some(action) = path.and_then(|path| ImportRequest::parse(request.method(), path)) {
+            if !bearer(headers).is_some_and(|token| self.session.authorizes(token, now)) {
+                return unauthorized();
+            }
+            return match (action, &self.imports) {
+                (ImportRequest::Availability, imports) => json(
+                    StatusCode::OK,
+                    serde_json::json!({ "enabled": imports.is_some() }).to_string(),
+                ),
+                (ImportRequest::Receipt(id), Some(imports)) => imports.receipt(id),
+                (ImportRequest::Upload(format), Some(imports)) => {
+                    imports.upload(format, request).await
+                }
+                _ => not_found(),
+            };
         }
         if request.method() == Method::POST
             && (headers.contains_key(TRANSFER_ENCODING)
@@ -147,8 +174,6 @@ impl LocalService {
         if request.method() == Method::GET && request.uri() == "/health" {
             return json(StatusCode::OK, r#"{"status":"ok"}"#);
         }
-        let now = Instant::now();
-        let path = request.uri().path_and_query().map(|value| value.as_str());
         if request.method() == Method::GET
             && let Some((assets, path)) = self.assets.as_ref().zip(path)
             && let Some(response) = assets.get(path)
@@ -269,6 +294,7 @@ mod tests {
             session: Session::new(Instant::now()).unwrap().0,
             history: None,
             assets: None,
+            imports: None,
         };
         for (uri, hosts, expected) in [
             ("/health", vec![authority], StatusCode::OK),
@@ -287,7 +313,10 @@ mod tests {
                 request = request.header(HOST, host);
             }
             assert_eq!(
-                service.handle(request.body(()).unwrap()).await.status(),
+                service
+                    .handle(request.body(Full::new(Bytes::new())).unwrap())
+                    .await
+                    .status(),
                 expected
             );
         }

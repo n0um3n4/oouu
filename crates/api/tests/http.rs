@@ -104,6 +104,98 @@ impl Preview {
     }
 }
 
+#[tokio::test]
+async fn imports_only_the_paired_snapshot_with_bounded_admission() {
+    use oouu_core::artifact::ArtifactId;
+    use std::os::unix::fs::PermissionsExt;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let directory = tempfile::Builder::new()
+        .permissions(std::fs::Permissions::from_mode(0o700))
+        .tempdir()
+        .unwrap();
+    let socket = directory.path().join("import.sock");
+    let broker = tokio::net::UnixListener::bind(&socket).unwrap();
+    std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let mut api = Command::new(env!("CARGO_BIN_EXE_oouu-api"));
+    api.arg("0")
+        .arg(directory.path())
+        .arg("--import-socket")
+        .arg(socket);
+    let preview = Preview::spawn(api);
+    let auth = preview.pair();
+    let origin = format!("Origin: {}\r\n", preview.origin);
+    let key = "0123456789abcdef0123456789abcdef";
+    let data = b"order_id,currency,amount\none,MXN,0.09\n";
+    let route = "/api/sales-import";
+    let upload = "/api/sales-import/csv";
+    let headers = format!("Content-Type: application/octet-stream\r\nIdempotency-Key: {key}\r\n");
+    let send = |prefix: &str, details: &str, source: &[u8]| {
+        preview.request_body("POST", upload, &format!("{prefix}{details}"), source)
+    };
+    assert!(
+        preview
+            .request("GET", route, "")
+            .starts_with("HTTP/1.1 401 ")
+    );
+    assert_eq!(
+        body(&preview.request("GET", route, &auth)),
+        r#"{"enabled":true}"#
+    );
+    assert!(send(&auth, &headers, b"").starts_with("HTTP/1.1 403 "));
+    assert!(send(&origin, &headers, b"").starts_with("HTTP/1.1 401 "));
+    let authorized = format!("{auth}{origin}");
+    for (input, expected) in [
+        ("".into(), 400),
+        (format!("Idempotency-Key: {key}\r\n"), 415),
+        (headers.clone(), 400),
+        (format!("{headers}Content-Length: 1048577\r\n"), 413),
+    ] {
+        assert!(send(&authorized, &input, b"").starts_with(&format!("HTTP/1.1 {expected} ")));
+    }
+
+    let details = format!("{headers}Content-Length: {}\r\n", data.len());
+    let accepted = send(&authorized, &details, data);
+    assert!(accepted.starts_with("HTTP/1.1 202 "));
+    let (mut peer, _) = tokio::time::timeout(Duration::from_secs(3), broker.accept())
+        .await
+        .unwrap()
+        .unwrap();
+    let mut frame = Vec::new();
+    tokio::time::timeout(Duration::from_secs(3), peer.read_to_end(&mut frame))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(frame, [b"sales.csv.v1\n".as_slice(), data].concat());
+    let receipt = format!("{route}/{key}");
+    assert_eq!(
+        body(&preview.request("GET", &receipt, &auth)),
+        r#"{"status":"running"}"#
+    );
+    assert!(send(&authorized, &details, data).starts_with("HTTP/1.1 409 "));
+    let summary =
+        serde_json::json!({"source_sha256": ArtifactId::of(data).to_string(), "total": "0.09"});
+    peer.write_all(format!("ok\n{summary}").as_bytes())
+        .await
+        .unwrap();
+    drop(peer);
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        let response = preview.request("GET", &receipt, &auth);
+        let state: Value = serde_json::from_str(body(&response)).unwrap();
+        if state["status"] == "complete" {
+            assert_eq!(state["summary"], summary);
+            break;
+        }
+        assert_eq!(state["status"], "running");
+        assert!(Instant::now() < deadline);
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(body(&send(&authorized, &details, data)), body(&accepted));
+    assert!(send(&authorized, &details, &vec![b'x'; data.len()]).starts_with("HTTP/1.1 409 "));
+    preview.stop();
+}
+
 #[test]
 fn paired_requests_dispatch_bundled_work_with_idempotent_retry() {
     let directory = tempfile::tempdir().unwrap();
