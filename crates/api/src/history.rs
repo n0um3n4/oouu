@@ -7,7 +7,7 @@ use oouu_core::artifact::ArtifactStore;
 use oouu_core::demos::{CATALOG, Demo};
 use oouu_core::fixture::REVIEWED_SALES_PREVIEW;
 use oouu_core::journal::history::{RunHistory, RunRecord, RunStatus};
-use oouu_core::journal::queue::{Enqueue, RequestKey, enqueue};
+use oouu_core::journal::queue::{DemoRequest, Enqueue, RequestKey};
 use oouu_core::journal::{CancellationRequest, request_cancellation};
 use serde_json::{Value, json};
 use tokio::sync::Semaphore;
@@ -20,7 +20,7 @@ pub(crate) struct RunId(i64);
 
 pub(crate) enum RunOperation {
     Catalog,
-    StartDemo(Demo, Option<RequestKey>),
+    EnqueueDemo(DemoRequest, Option<RequestKey>),
     Recent,
     Preview(RunId),
     DemoReport(RunId),
@@ -37,8 +37,8 @@ impl RunOperation {
                 .strip_prefix("/api/demos/")
                 .and_then(|path| path.strip_suffix("/run"))
         {
-            return Some(Self::StartDemo(
-                Demo::find(id)?,
+            return Some(Self::EnqueueDemo(
+                DemoRequest::Start(Demo::find(id)?),
                 key.and_then(RequestKey::parse),
             ));
         }
@@ -54,6 +54,10 @@ impl RunOperation {
             (&Method::GET, "preview") => Some(Self::Preview(id)),
             (&Method::GET, "result") => Some(Self::DemoReport(id)),
             (&Method::POST, "cancel") => Some(Self::Cancel(id)),
+            (&Method::POST, "retry") => Some(Self::EnqueueDemo(
+                DemoRequest::Retry(id.0),
+                key.and_then(RequestKey::parse),
+            )),
             _ => None,
         }
     }
@@ -95,10 +99,14 @@ impl History {
         let open = || RunHistory::open(&self.journal);
         match operation {
             RunOperation::Catalog => self.catalog(),
-            RunOperation::StartDemo(demo, key) => self.start(demo, key),
+            RunOperation::EnqueueDemo(request, key) => self.enqueue_demo(request, key),
             RunOperation::Recent => match open().and_then(|history| history.recent()) {
                 Ok(runs) => {
-                    let rows: Vec<_> = runs.into_iter().map(run_json).collect();
+                    let retry_enabled = self.dispatcher().is_some();
+                    let rows: Vec<_> = runs
+                        .into_iter()
+                        .map(|run| run_json(run, retry_enabled))
+                        .collect();
                     reply(StatusCode::OK, json!({ "runs": rows }).to_string())
                 }
                 Err(_) => unavailable(),
@@ -141,8 +149,12 @@ impl History {
         reply(StatusCode::OK, json!({"demos": demos}).to_string())
     }
 
-    fn start(&self, demo: Demo, key: Option<RequestKey>) -> Reply {
-        let Some(wake) = self.wake.as_ref().filter(|wake| !wake.is_closed()) else {
+    fn dispatcher(&self) -> Option<&Sender<()>> {
+        self.wake.as_ref().filter(|wake| !wake.is_closed())
+    }
+
+    fn enqueue_demo(&self, request: DemoRequest, key: Option<RequestKey>) -> Reply {
+        let Some(wake) = self.dispatcher() else {
             return reply(
                 StatusCode::SERVICE_UNAVAILABLE,
                 r#"{"error":"demo dispatcher unavailable"}"#,
@@ -154,7 +166,7 @@ impl History {
                 r#"{"error":"invalid idempotency key"}"#,
             );
         };
-        match enqueue(&self.journal, demo, &key) {
+        match request.enqueue(&self.journal, &key) {
             Ok(Enqueue::Accepted(id)) => {
                 let _ = wake.try_send(());
                 reply(
@@ -164,7 +176,7 @@ impl History {
             }
             Ok(Enqueue::Conflict) => reply(
                 StatusCode::CONFLICT,
-                r#"{"error":"request key belongs to another demo"}"#,
+                r#"{"error":"request key belongs to another workflow request"}"#,
             ),
             Ok(Enqueue::Full) => reply(
                 StatusCode::TOO_MANY_REQUESTS,
@@ -210,7 +222,7 @@ pub(crate) fn unavailable() -> Reply {
     )
 }
 
-fn run_json(run: RunRecord) -> Value {
+fn run_json(run: RunRecord, retry_enabled: bool) -> Value {
     let status = match run.status {
         RunStatus::Queued => "queued",
         RunStatus::Running => "running",
@@ -226,7 +238,14 @@ fn run_json(run: RunRecord) -> Value {
     } else {
         "sales"
     };
-    json!({ "id": run.id.to_string(), "workflow_id": run.workflow_id, "status": status, "report": report })
+    json!({
+        "id": run.id.to_string(),
+        "workflow_id": run.workflow_id,
+        "status": status,
+        "report": report,
+        "retryable": retry_enabled && run.retryable,
+        "retry_of": run.retry_of.map(|id| id.to_string()),
+    })
 }
 
 #[cfg(test)]
@@ -257,12 +276,19 @@ mod tests {
             } else {
                 StatusCode::TOO_MANY_REQUESTS
             };
-            assert_eq!(history.start(demo, Some(key)).status(), expected);
+            assert_eq!(
+                history
+                    .enqueue_demo(DemoRequest::Start(demo), Some(key))
+                    .status(),
+                expected,
+            );
         }
         drop(inbox);
         assert_eq!(history.catalog().status(), StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(
-            history.start(demo, None).status(),
+            history
+                .enqueue_demo(DemoRequest::Start(demo), None)
+                .status(),
             StatusCode::SERVICE_UNAVAILABLE
         );
     }

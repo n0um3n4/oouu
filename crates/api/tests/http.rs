@@ -11,8 +11,9 @@ use oouu_core::demos::Demo;
 use oouu_core::fixture::REVIEWED_SALES_PREVIEW;
 use oouu_core::journal::imports::{ImportCompletion, ImportIdentity, ImportStatus};
 use oouu_core::journal::queue::{RequestKey, enqueue};
-use oouu_core::journal::{RunJournal, RunOutcome, request_cancellation};
+use oouu_core::journal::{RunCompletion, RunJournal, RunOutcome, request_cancellation};
 use oouu_core::sales_summary::SalesFormat;
+use rusqlite::Connection;
 use serde_json::Value;
 
 struct Preview {
@@ -247,6 +248,97 @@ fn paired_requests_dispatch_bundled_work_with_idempotent_retry() {
     let runs: Value =
         serde_json::from_str(body(&preview.request("GET", "/api/runs", &auth))).unwrap();
     assert_eq!(runs["runs"].as_array().unwrap().len(), 1);
+    preview.stop();
+}
+
+#[test]
+fn interrupted_demo_retry_requires_pairing_and_runs_the_linked_follow_up_once() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("runs.sqlite3");
+    let store = ArtifactStore::open(directory.path()).unwrap();
+    let mut owner = RunJournal::open(&path).unwrap();
+    let demo = Demo::find("repair-quotes").unwrap();
+    let original_key = RequestKey::parse(&"a".repeat(32)).unwrap();
+    enqueue(&path, demo, &original_key).unwrap();
+    let db = Connection::open(&path).unwrap();
+    db.execute_batch(
+        "CREATE TRIGGER expire_demo AFTER INSERT ON run_leases
+         BEGIN UPDATE run_leases SET expires_at_ms = 0 WHERE generation = NEW.generation; END;",
+    )
+    .unwrap();
+    assert_eq!(
+        owner.dispatch_next_demo(&store).unwrap(),
+        Some(RunCompletion::Interrupted(1))
+    );
+    db.execute_batch("DROP TRIGGER expire_demo").unwrap();
+    drop(owner);
+
+    let route = "/api/runs/1/retry";
+    let key = format!("Idempotency-Key: {}\r\n", "b".repeat(32));
+    let readonly = Preview::launch(Some(directory.path()), None);
+    let auth = readonly.pair();
+    let headers = format!("Origin: {}\r\n{auth}{key}", readonly.origin);
+    assert!(
+        readonly
+            .request("POST", route, &headers)
+            .starts_with("HTTP/1.1 503 ")
+    );
+    let runs: Value =
+        serde_json::from_str(body(&readonly.request("GET", "/api/runs", &auth))).unwrap();
+    assert_eq!(runs["runs"][0]["status"], "interrupted");
+    assert_eq!(runs["runs"][0]["retryable"], false);
+    readonly.stop();
+
+    let preview = Preview::start(Some(directory.path()), None, true);
+    let auth = preview.pair();
+    let origin = format!("Origin: {}\r\n", preview.origin);
+    let runs: Value =
+        serde_json::from_str(body(&preview.request("GET", "/api/runs", &auth))).unwrap();
+    assert_eq!(runs["runs"][0]["retryable"], true);
+    let post = |headers: &str, status| {
+        let response = preview.request("POST", route, headers);
+        assert!(
+            response.starts_with(&format!("HTTP/1.1 {status} ")),
+            "{response}"
+        );
+        response
+    };
+    post(&format!("{origin}{key}"), 401);
+    post(&format!("{auth}{key}"), 403);
+    post(&format!("{origin}{auth}"), 400);
+    let authorized = format!("{origin}{auth}{key}");
+    assert!(
+        preview
+            .request("GET", route, &auth)
+            .starts_with("HTTP/1.1 404 ")
+    );
+    let accepted = post(&authorized, 202);
+    assert_eq!(body(&accepted), r#"{"id":"2"}"#);
+    assert_eq!(body(&post(&authorized, 202)), body(&accepted));
+    post(
+        &format!("{origin}{auth}Idempotency-Key: {}\r\n", "c".repeat(32)),
+        409,
+    );
+
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        let reply = preview.request("GET", "/api/runs/2/result", &auth);
+        if reply.starts_with("HTTP/1.1 200 ") {
+            let report: Value = serde_json::from_str(body(&reply)).unwrap();
+            assert_eq!(report["template"], "repair-quotes");
+            break;
+        }
+        assert!(reply.starts_with("HTTP/1.1 409 ") && Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let runs: Value =
+        serde_json::from_str(body(&preview.request("GET", "/api/runs", &auth))).unwrap();
+    let rows = runs["runs"].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0]["retry_of"], "1");
+    assert_eq!(rows[0]["status"], "succeeded");
+    assert_eq!(rows[1]["status"], "interrupted");
+    assert_eq!(rows[1]["retryable"], false);
     preview.stop();
 }
 

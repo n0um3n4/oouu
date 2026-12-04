@@ -33,6 +33,8 @@ A worker lease has an expiry and a monotonically increasing fencing token. The r
 
 The recorded sales fixture and bundled-demo dispatcher acquire their run leases in the SQLite transaction that records execution start. The compiled workflow timeout bounds the lease and the worker wait. A step or terminal commit verifies the current generation and deadline. After a restart, the exclusive journal owner retires abandoned leases and leaves unclaimed demos queued. [Journal decision](adrs/ADR-004.md)
 
+The paired API exposes retry eligibility and the parent ID in run history. A same-origin `POST /api/runs/{id}/retry` requires an idempotency key and an active bundled-demo dispatcher. It queues a new run when the interrupted source still matches the approved bundled inputs and has no follow-up. The key remains bound to the accepted retry. Its response carries the new run ID. [Journal decision](adrs/ADR-004.md)
+
 ## 4. Tool invocation
 
 The runtime issues `call_id`, `run_id`, `step_id`, `attempt_id`, `tool_id`, `tool_version`, validated `arguments`, `input_artifact_refs`, `capability_ref`, `deadline`, `resource_budget`, and, for effects, a durable `operation_key`. The model supplies only the allowed tool name and arguments; identity, capability, budget, and operation keys are runtime-owned.
