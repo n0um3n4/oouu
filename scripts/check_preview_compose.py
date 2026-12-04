@@ -36,7 +36,7 @@ class LocalDocker:
 
 def require_local_docker() -> LocalDocker:
     if sys.platform != "linux" or (uid := os.geteuid()) == 0:
-        raise SystemExit("the Compose preview check requires a non-root Linux Docker user")
+        raise SystemExit("the offline preview requires a non-root Linux Docker user")
     host = os.environ.get("DOCKER_HOST")
     if not host or os.environ.get("DOCKER_CONTEXT"):
         host = subprocess.check_output(
@@ -44,7 +44,7 @@ def require_local_docker() -> LocalDocker:
             text=True, timeout=5,
         ).strip()
     if not host.startswith("unix:///"):
-        raise SystemExit("the Compose preview check requires a local Docker Unix socket")
+        raise SystemExit("the offline preview requires a local Docker Unix socket")
     return LocalDocker(f"{uid}:{os.getegid()}", host)
 
 

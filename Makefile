@@ -6,13 +6,14 @@ PYTHON ?= $(if $(wildcard .venv/bin/python),.venv/bin/python,python3)
         runtime-check rust-check rust-coverage rust-demo worker-check ui-check benchmark docker-check \
         fixture-worker-check fixture-worker-coverage compose-preview-check ui-preview-check \
         compose-browser-preview demos browser-demos browser-preview-assets rust-branch-coverage \
-        model-candidate-benchmark
+        model-candidate-benchmark sales-import
 
 help: ## Show implemented blueprint commands and future-runtime boundaries.
 	@printf '%s\n' 'Implemented: bootstrap test validate docs-check lint check demo coverage package clean' \
 	  'Preview checks: rust-check rust-coverage rust-branch-coverage rust-demo fixture-worker-check fixture-worker-coverage compose-preview-check ui-preview-check' \
 	  'Launch the isolated sales preview in a browser: compose-browser-preview' \
 	  'Run the bundled everyday workflow examples: demos or browser-demos' \
+	  'Summarize a selected CSV or XLSX in one offline worker: sales-import' \
 	  'Measure the pinned Linux CPU candidate: model-candidate-benchmark' \
 	  'Future implementation gates: runtime-check worker-check ui-check benchmark docker-check' \
 	  'The Rust fixture driver runs the bundled sales demo. Product runtime gates remain separate.'
@@ -41,6 +42,12 @@ demo: ## Compute exact totals from included synthetic CSV; no model or email.
 
 rust-demo: ## Run the deterministic sales fixture through the Rust driver.
 	cargo run --quiet --locked -p oouu-core --bin sales_fixture -- "$$(command -v "$(PYTHON)")"
+
+sales-import: ## Summarize one explicitly selected CSV or XLSX in a local Docker worker.
+	@cargo build --quiet --locked -p oouu-core --bin sales_fixture --target-dir target
+	@"$(PYTHON)" -m scripts.summarize_local_sales \
+	  "$${OOUU_SALES_FORMAT:?Set OOUU_SALES_FORMAT to csv or xlsx}" \
+	  "$${OOUU_SALES_INPUT:?Set OOUU_SALES_INPUT to the selected file}"
 
 demos: ## Print the bundled everyday workflow reports as JSON.
 	@cargo run --quiet --locked -p oouu-core --bin workflow_demo -- --all

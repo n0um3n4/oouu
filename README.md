@@ -99,6 +99,14 @@ Run `make fixture-worker-check` as a non-root user on a Linux Docker host. It ch
 
 Use `sales_fixture summarize-csv isolated <socket-path>` or `sales_fixture summarize-xlsx isolated <socket-path>` with selected bytes on standard input and a pre-provisioned worker. The preview accepts up to 1 MiB and 1,000 data rows with the fixed `order_id,currency,amount` header. CSV uses UTF-8 and comma delimiters. XLSX requires one visible `Sales` sheet with supported values. Rust checks the result frame, source digest, coordinates, and exact MXN result format before printing the summary. A Python interpreter path is available for synthetic tests.
 
+On a non-root Linux account with a local Docker engine, run the complete import preview with a bundled CSV.
+
+```sh
+OOUU_SALES_FORMAT=csv OOUU_SALES_INPUT=examples/sales-previous.fixture.csv make sales-import
+```
+
+Set `OOUU_SALES_INPUT` to one selected local file and `OOUU_SALES_FORMAT` to `csv` or `xlsx`. The launcher captures a stable byte snapshot, supplies it through a private socket, and prints the verified JSON after worker cleanup. The original file stays outside the container. The command keeps the snapshot in memory and makes summary retention an explicit choice by the caller.
+
 Run `make compose-preview-check` on a local Linux Docker host with Compose to build the two pinned images and run the fixture with networking disabled in both containers. The check replays the saved preview from a fresh core container and removes its temporary project. See the [Linux Compose preview result](quality/linux-compose-preview-smoke.json).
 
 ## Everyday workflow demos

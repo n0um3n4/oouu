@@ -1,0 +1,121 @@
+"""Exercise selected-file handling and the isolated summary launcher."""
+
+from contextlib import contextmanager, redirect_stderr
+from io import BytesIO, StringIO
+import os
+from pathlib import Path
+import runpy
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+from scripts import summarize_local_sales as sales
+from scripts.check_preview_compose import LocalDocker
+
+
+class LocalSalesTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.root = Path(self.enterContext(TemporaryDirectory()))
+        self.source = self.root / "selected table.csv"
+        self.fixture = b"order_id,currency,amount\nexample,MXN,-0.01\n"
+        self.source.write_bytes(self.fixture)
+        self.driver = self.root / "target/debug/sales_fixture"
+
+    def test_reads_one_regular_file_with_a_byte_limit(self) -> None:
+        self.assertEqual(sales.read_snapshot(self.source), self.fixture)
+        with self.source.open("wb") as oversized:
+            oversized.truncate(sales.MAX_SOURCE_BYTES + 1)
+        for candidate in (self.source, self.root / "empty.csv"):
+            if candidate != self.source:
+                candidate.touch()
+            with self.subTest(candidate=candidate.name), self.assertRaisesRegex(sales.SnapshotRejected, "1 MiB"):
+                sales.read_snapshot(candidate)
+
+    def test_refuses_links_nonregular_and_missing_files(self) -> None:
+        linked = self.root / "linked.csv"
+        linked.symlink_to(self.source)
+        fifo = self.root / "input.csv"
+        os.mkfifo(fifo)
+        with self.assertRaisesRegex(sales.SnapshotRejected, "regular spreadsheet"):
+            sales.read_snapshot(fifo)
+        for candidate in (linked, self.root / "absent.csv"):
+            with self.subTest(candidate=candidate.name), self.assertRaisesRegex(sales.SnapshotRejected, "readable regular"):
+                sales.read_snapshot(candidate)
+
+    def test_refuses_a_file_changed_during_the_read(self) -> None:
+        before = self.source.stat()
+        after = SimpleNamespace(st_size=before.st_size, st_mtime_ns=before.st_mtime_ns,
+                                st_ctime_ns=before.st_ctime_ns + 1)
+        with patch.object(sales.os, "fstat", side_effect=[before, after]), \
+             self.assertRaisesRegex(sales.SnapshotRejected, "changed while reading"):
+            sales.read_snapshot(self.source)
+
+    def test_dispatches_selected_bytes_and_waits_for_slot_cleanup(self) -> None:
+        self.driver.parent.mkdir(parents=True)
+        self.driver.touch()
+        engine = LocalDocker("1000:1000", "unix:///test/docker.sock")
+        visited = []
+
+        @contextmanager
+        def slot(image, directory, *, env):
+            self.assertEqual(image, "sha256:reviewed")
+            self.assertEqual(env["DOCKER_HOST"], engine.endpoint)
+            self.assertEqual(directory.stat().st_mode & 0o777, 0o700)
+            visited.append(directory)
+            yield directory / "job.sock"
+
+        with patch.object(sales, "require_local_docker", return_value=engine), \
+             patch.object(sales, "build_image", return_value="sha256:reviewed") as build, \
+             patch.object(sales, "isolated_worker_slot", side_effect=slot), \
+             patch.object(sales.subprocess, "check_output", return_value=b"verified output") as run:
+            for format in sales.Format:
+                self.assertEqual(sales.summarize(format, self.source, self.root), b"verified output")
+                self.assertFalse(visited[-1].exists())
+                run.assert_called_with(
+                    [self.driver, f"summarize-{format}", "isolated", visited[-1] / "job.sock"],
+                    input=self.fixture, stderr=subprocess.DEVNULL, timeout=20, env={},
+                )
+            self.assertEqual(build.call_args.kwargs["env"]["DOCKER_HOST"], engine.endpoint)
+            run.side_effect = subprocess.CalledProcessError(1, [str(self.driver)])
+            with self.assertRaisesRegex(sales.SnapshotRejected, "Could not verify the XLSX"):
+                sales.summarize(sales.Format.XLSX, self.source, self.root)
+            self.assertFalse(visited[-1].exists())
+
+    def test_checks_assets_and_file_before_building_the_worker(self) -> None:
+        with patch.object(sales, "require_local_docker") as engine, patch.object(sales, "build_image") as build:
+            with self.assertRaisesRegex(SystemExit, "make sales-import"):
+                sales.summarize(sales.Format.CSV, self.source, self.root)
+            engine.assert_not_called()
+            self.driver.parent.mkdir(parents=True)
+            self.driver.touch()
+            with self.assertRaises(sales.SnapshotRejected):
+                sales.summarize(sales.Format.CSV, self.root / "missing", self.root)
+            build.assert_not_called()
+
+    def test_cli_preserves_binary_summary_and_reports_distinct_failures(self) -> None:
+        output = SimpleNamespace(buffer=BytesIO())
+        with patch.object(sys, "argv", [sales.__file__, "csv", str(self.source)]), \
+             patch.object(sys, "stdout", output), patch.object(sales, "summarize", return_value=b"reviewed") as run:
+            sales.main()
+            run.assert_called_once_with(sales.Format.CSV, self.source)
+            self.assertEqual(output.buffer.getvalue(), b"reviewed")
+            for error, status, detail in [
+                (sales.SnapshotRejected("invalid snapshot"), 2, "invalid snapshot"),
+                (subprocess.TimeoutExpired("docker", 5), 1, "could not finish"),
+            ]:
+                run.side_effect = error
+                with redirect_stderr(StringIO()) as stderr, self.assertRaises(SystemExit) as exit_status:
+                    sales.main()
+                self.assertEqual(exit_status.exception.code, status)
+                self.assertIn(detail, stderr.getvalue())
+
+    def test_module_help_does_not_open_a_file_or_connect_to_docker(self) -> None:
+        output = StringIO()
+        with patch.object(sys, "argv", [sales.__file__, "--help"]), patch.object(sys, "stdout", output), \
+             self.assertRaises(SystemExit) as exit_status:
+            runpy.run_path(sales.__file__, run_name="__main__")
+        self.assertEqual(exit_status.exception.code, 0)
+        self.assertIn("{csv,xlsx}", output.getvalue())

@@ -126,7 +126,9 @@ def run_worker(image: str, input_bytes: bytes, *, probe: bool = False) -> subpro
 
 
 @contextmanager
-def isolated_worker_slot(image: str, slot: Path) -> Iterator[Path]:
+def isolated_worker_slot(
+    image: str, slot: Path, *, env: dict[str, str] | None = None,
+) -> Iterator[Path]:
     uid, gid = os.geteuid(), os.getegid()
     if uid == 0:
         raise SystemExit("run the isolated workflow check as a non-root Docker user")
@@ -134,12 +136,13 @@ def isolated_worker_slot(image: str, slot: Path) -> Iterator[Path]:
     slot = slot.resolve()
     endpoint = slot / "job.sock"
     options = [
-        "--user", f"{uid}:{gid}", "--mount", f"type=bind,src={slot},dst=/ipc,readonly",
+        "--user", f"{uid}:{gid}", "--log-driver", "none",
+        "--mount", f"type=bind,src={slot},dst=/ipc,readonly",
         image, "--socket", "/ipc/job.sock",
     ]
-    with prepared_container(name, options):
+    with prepared_container(name, options, env=env):
         mounts = json.loads(subprocess.check_output(
-            ["docker", "inspect", "--format", "{{json .Mounts}}", name], timeout=5,
+            ["docker", "inspect", "--format", "{{json .Mounts}}", name], timeout=5, env=env,
         ))
         observed = [(entry["Type"], entry["Source"], entry["Destination"], entry["RW"])
                     for entry in mounts]
@@ -147,10 +150,12 @@ def isolated_worker_slot(image: str, slot: Path) -> Iterator[Path]:
             raise AssertionError("worker slot must be the only mount and read-only")
         subprocess.run(
             ["docker", "start", name], capture_output=True,
-            timeout=CONTAINER_OPERATION_TIMEOUT, check=True,
+            timeout=CONTAINER_OPERATION_TIMEOUT, check=True, env=env,
         )
         yield endpoint
-        status = subprocess.check_output(["docker", "wait", name], timeout=CONTAINER_OPERATION_TIMEOUT)
+        status = subprocess.check_output(
+            ["docker", "wait", name], timeout=CONTAINER_OPERATION_TIMEOUT, env=env,
+        )
         if status.strip() != b"0" or endpoint.exists():
             raise AssertionError("isolated worker did not finish cleanly")
 

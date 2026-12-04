@@ -87,6 +87,7 @@ def main() -> None:
                  "Docker fixture qualification harness"),
                 (("scripts/benchmark_sales_mapping.py", "scripts/evaluate_sales_mapping.py",
                   "scripts/smoke_local_model.py"), "local CPU candidate evaluation harness"),
+                (("scripts/summarize_local_sales.py",), "isolated spreadsheet launcher"),
             )
         ]
         print(json.dumps(results, indent=2))

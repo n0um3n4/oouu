@@ -33,6 +33,7 @@ Contributors need Python 3.12+ and GNU Make for blueprint work. End users of the
 | `make worker-check`, `make ui-check` | Report missing production worker and consumer UI capabilities. |
 | `make model-candidate-benchmark` | Measure the pinned synthetic Linux CPU candidate in a fresh network namespace. Supply both pinned public asset paths through the environment. |
 | `make benchmark`, `make docker-check` | Report pending full workflow and hardware-tier benchmarks or the release Compose stack. |
+| `make sales-import` | Summarize a selected local CSV or XLSX in a single-use offline worker on Linux. Set `OOUU_SALES_INPUT` and `OOUU_SALES_FORMAT`. |
 
 `requirements-dev.txt` pins the directly used Python tools. A future product release must additionally produce reviewed transitive dependency locks and integrity information for all build/runtime environments. The blueprint's direct pins are not represented as a completed supply-chain lock.
 

@@ -178,6 +178,7 @@ class FixtureContainerTests(unittest.TestCase):
                 self.assertTrue(mount.startswith(prefix) and mount.endswith(suffix))
                 commands["slot"] = Path(mount[len(prefix):-len(suffix)]).resolve()
                 self.assertEqual(args[args.index("--network") + 1], "none")
+                self.assertEqual(args[args.index("--log-driver") + 1], "none")
                 self.assertEqual(args[args.index("--user") + 1], "1000:1000")
                 commands["name"] = args[args.index("--name") + 1]
             elif args[1] == "start":
