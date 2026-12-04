@@ -170,11 +170,33 @@ fn command_lists_runs_and_rejects_unknown_templates() {
     let all = Command::new(DRIVER).arg("--all").output().unwrap();
     assert!(all.status.success());
     let reports: Vec<Value> = serde_json::from_slice(&all.stdout).unwrap();
-    assert!(
-        reports
-            .iter()
-            .any(|report| report["template"] == "repair-quotes")
+    let templates: Vec<_> = reports
+        .iter()
+        .map(|report| report["template"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        templates,
+        [
+            "repair-quotes",
+            "monthly-spending",
+            "family-week",
+            "returns-and-warranties",
+            "job-application",
+            "pantry-meal-plan",
+            "volunteer-roster",
+        ]
     );
+    for report in reports {
+        assert_eq!(
+            report["stages"],
+            serde_json::json!(["demo.read", "demo.verify", "demo.present"])
+        );
+        let sources = report["sources"].as_array().unwrap();
+        assert!(!sources.is_empty());
+        for source in sources {
+            assert_eq!(source["sha256"].as_str().unwrap().len(), 64);
+        }
+    }
     for arguments in [&["unknown"][..], &["--all", "extra"]] {
         let bad = Command::new(DRIVER).args(arguments).output().unwrap();
         assert!(!bad.status.success());

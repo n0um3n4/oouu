@@ -88,6 +88,8 @@ The [Linux Compose fixture check](../quality/linux-compose-preview-smoke.json) r
 
 The fixture CLI records cancellation requests in SQLite, stops in-flight worker waits, and exposes pending and completed cancellation in run history. Recovery preserves a committed cancellation request after a crash. Production worker leases and retries remain open.
 
+The [everyday demo catalogue](../README.md#everyday-workflow-demos) exercises seven deterministic applications of the typed read, verify, and present stages on bundled synthetic inputs. Each report preserves source identities. Live-model quality and user-supplied imports have their own acceptance gates.
+
 ## 5. Workstream sequencing
 
 ### Build a complete thin workflow first

@@ -41,7 +41,7 @@ rust-demo: ## Run the deterministic sales fixture through the Rust driver.
 	cargo run --quiet --locked -p oouu-core --bin sales_fixture -- "$$(command -v "$(PYTHON)")"
 
 demos: ## Print the bundled everyday workflow reports as JSON.
-	cargo run --quiet --locked -p oouu-core --bin workflow_demo -- --all
+	@cargo run --quiet --locked -p oouu-core --bin workflow_demo -- --all
 
 coverage: ## Measure spec-harness lines/branches, separate from future framework coverage.
 	"$(PYTHON)" -m coverage erase

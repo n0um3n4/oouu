@@ -101,7 +101,19 @@ cargo run --quiet --locked -p oouu-core --bin workflow_demo -- --list
 cargo run --quiet --locked -p oouu-core --bin workflow_demo -- repair-quotes
 ```
 
-Each example runs the same typed read, verify, and present workflow with deterministic code and bundled synthetic inputs. Reports record the workflow and input digests. The repair quote comparison flags differences in scope, unlisted disposal, and an inconsistent total. The spreadsheet-to-draft example has its own `make rust-demo` command.
+Each example runs the same typed read, verify, and present workflow with deterministic code and bundled synthetic inputs. The JSON reports record the workflow digest and a digest for every input.
+
+| Demo ID | What to look for |
+| --- | --- |
+| `repair-quotes` | Differences in repair scope, unlisted disposal, and an inconsistent total |
+| `monthly-spending` | Exact totals by month and currency, refunds, and overlapping or conflicting statement rows |
+| `family-week` | A merged agenda with conflicting events and times that need confirmation |
+| `returns-and-warranties` | Deadline checks against a fixed snapshot date, source receipts, and missing policy terms |
+| `job-application` | A draft grounded in supplied experience, with unsupported requirements marked for review |
+| `pantry-meal-plan` | A seven-day menu, pantry quantities used, and a consolidated shopping list |
+| `volunteer-roster` | Uncovered shifts, double bookings, and an unsent reminder |
+
+The spreadsheet-to-draft example has its own `make rust-demo` command.
 
 ## Local browser preview
 
