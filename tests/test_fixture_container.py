@@ -13,6 +13,7 @@ from unittest.mock import patch
 
 from scripts import build_preview_core as core
 from scripts import check_fixture_container as check
+from scripts.sales_xlsx_fixture import fixture_workbook
 
 
 class FixtureContainerTests(unittest.TestCase):
@@ -92,7 +93,7 @@ class FixtureContainerTests(unittest.TestCase):
             "source_sha256": sha256(check.SUMMARY_INPUT).hexdigest(), "source_lines": [2, 3],
             "csv_contract": "synthetic-sales-csv-v1", "rows": 2, "currency": "MXN", "total": "0.09",
         }).encode(), b"")
-        workbook = check.archive_parts(check.fixture_parts().items())
+        workbook = fixture_workbook()
         xlsx_fields = {
             "source_sha256": sha256(workbook).hexdigest(), "worksheet": "Sales", "source_rows": [2, 3],
             "xlsx_contract": "synthetic-sales-xlsx-v1", "rows": 2, "currency": "MXN", "total": "0.09",

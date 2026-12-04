@@ -17,8 +17,7 @@ from uuid import uuid4
 ROOT = Path(__file__).resolve().parents[1]
 if not __package__:
     sys.path.insert(0, str(ROOT))
-from scripts.sales_xlsx_fixture import archive_parts, fixture_parts  # noqa: E402
-from tools.xlsx_package import WORKSHEET  # noqa: E402
+from scripts.sales_xlsx_fixture import fixture_workbook  # noqa: E402
 
 WORKER_DOCKERFILE = "deploy/worker.Dockerfile"
 CONTAINER_OPERATION_TIMEOUT = 90
@@ -213,15 +212,13 @@ def qualify(driver: Path, root: Path = ROOT) -> dict[str, str]:
         "csv_contract": "synthetic-sales-csv-v1", "rows": 2, "currency": "MXN", "total": "0.09",
     })
 
-    parts = fixture_parts()
-    workbook = archive_parts(parts.items())
+    workbook = fixture_workbook()
     xlsx_expected = {
         "source_sha256": sha256(workbook).hexdigest(), "worksheet": "Sales", "source_rows": [2, 3],
         "xlsx_contract": "synthetic-sales-xlsx-v1", "rows": 2, "currency": "MXN", "total": "0.09",
     }
     check_summary(run_worker(image, XLSX_REQUEST + workbook), XLSX_RESPONSE, xlsx_expected)
-    parts[WORKSHEET] = parts[WORKSHEET].replace(b"<v>0.10</v>", b"<f>1/10</f><v>0.10</v>")
-    formula = run_worker(image, XLSX_REQUEST + archive_parts(parts.items()))
+    formula = run_worker(image, XLSX_REQUEST + fixture_workbook(cached_formula=True))
     if formula.returncode != 1 or formula.stdout or b"formula cells are unsupported" not in formula.stderr:
         raise AssertionError("container worker did not reject an XLSX formula cache")
 

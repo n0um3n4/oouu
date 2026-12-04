@@ -1,0 +1,45 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { createInterface } from "node:readline";
+import { fileURLToPath } from "node:url";
+
+export const root = fileURLToPath(new URL("../../../", import.meta.url));
+
+export function start(t, file, args, signal = "SIGTERM") {
+  const child = spawn(file, args, { cwd: root, stdio: ["ignore", "pipe", "inherit"] });
+  const exited = once(child, "exit");
+  t.after(async () => {
+    if (child.exitCode === null && child.signalCode === null) {
+      child.kill(signal);
+    }
+    await exited;
+  });
+  return { child, exited };
+}
+
+export async function readPreviewSession(child, fromLauncher = false) {
+  const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+  if (fromLauncher) {
+    assert.ok((await lines.next()).value?.startsWith("Open the loopback URL"), "Expected launcher instructions");
+  }
+  const origin = (await lines.next()).value;
+  assert.ok(/^http:\/\/127\.0\.0\.1:[0-9]+$/.test(origin), "Expected a loopback URL");
+  const code = (await lines.next()).value?.match(/^Pairing code ([a-zA-Z0-9_-]{43})$/)?.[1];
+  assert.ok(code, "Expected a pairing code");
+  return { origin, code };
+}
+
+export async function demoLauncher(t, python, stateDirectory, options = []) {
+  const { child, exited } = start(t, python, [
+    "-B", "-m", "scripts.launch_preview", "--demos-only", "--state-dir", stateDirectory, ...options,
+  ], "SIGINT");
+  const session = await readPreviewSession(child, true);
+  return {
+    ...session,
+    async stop() {
+      assert.ok(child.kill("SIGINT"));
+      assert.deepEqual(await exited, [130, null]);
+    },
+  };
+}

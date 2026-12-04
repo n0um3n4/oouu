@@ -5,7 +5,8 @@ PYTHON ?= $(if $(wildcard .venv/bin/python),.venv/bin/python,python3)
 .PHONY: help bootstrap test test-spec validate docs-check lint check demo coverage package clean \
         runtime-check rust-check rust-coverage rust-demo worker-check ui-check benchmark docker-check \
         fixture-worker-check fixture-worker-coverage compose-preview-check ui-preview-check \
-        compose-browser-preview demos browser-demos browser-imports browser-preview-assets rust-branch-coverage \
+        compose-browser-preview demos browser-demos browser-imports browser-import-assets browser-imports-check \
+        browser-preview-assets rust-branch-coverage \
         model-candidate-benchmark sales-import preview-preflight
 
 help: ## Show implemented blueprint commands and future-runtime boundaries.
@@ -15,6 +16,7 @@ help: ## Show implemented blueprint commands and future-runtime boundaries.
 	  'Run the bundled everyday workflow examples: demos or browser-demos' \
 	  'Summarize a selected CSV or XLSX in one offline worker: sales-import' \
 	  'Start the browser import preview on local Linux Docker: browser-imports' \
+	  'Check Chromium imports with the real offline Docker worker: browser-imports-check' \
 	  'Check the local engine, resource limits and Compose plugin: preview-preflight' \
 	  'Measure the pinned Linux CPU candidate: model-candidate-benchmark' \
 	  'Future implementation gates: runtime-check worker-check ui-check benchmark docker-check' \
@@ -111,9 +113,14 @@ browser-preview-assets: ## Build the Rust service and bundled TypeScript interfa
 browser-demos: browser-preview-assets ## Open an authenticated browser session for the bundled demos.
 	"$(PYTHON)" -m scripts.launch_preview --demos-only
 
-browser-imports: browser-preview-assets ## Open the paired preview with isolated spreadsheet imports.
+browser-import-assets: browser-preview-assets
 	cargo build --locked --target-dir target --bin sales_fixture
+
+browser-imports: browser-import-assets ## Open the paired preview with isolated spreadsheet imports.
 	"$(PYTHON)" -m scripts.launch_preview --demos-only --imports
+
+browser-imports-check: browser-import-assets ## Check Chromium file selection through the offline Docker worker.
+	OOUU_TEST_PYTHON="$$("$(PYTHON)" -c 'import sys; print(sys.executable)')" npm --prefix apps/ui run test:e2e:imports
 
 compose-browser-preview: browser-preview-assets ## Run the offline sales fixture and enable bundled demos.
 	"$(PYTHON)" -m scripts.launch_preview

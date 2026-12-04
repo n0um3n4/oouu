@@ -6,7 +6,8 @@
   "scripts": {
     "build": "tsc --project tsconfig.json && node build-assets.mjs",
     "test": "node --test --experimental-test-coverage --test-coverage-include=dist/contract.js --test-coverage-lines=90 --test-coverage-branches=90 tests/contract.test.mjs",
-    "test:e2e": "node --test tests/browser.test.mjs"
+    "test:e2e": "node --test tests/browser.test.mjs",
+    "test:e2e:imports": "node --test tests/browser-imports.test.mjs"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",

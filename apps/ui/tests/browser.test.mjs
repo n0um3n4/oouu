@@ -1,65 +1,26 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createConnection, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createInterface } from "node:readline";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import { fileURLToPath } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
 import coverage from "istanbul-lib-coverage";
 import { chromium } from "playwright";
 import v8ToIstanbul from "v8-to-istanbul";
+import { demoLauncher, readPreviewSession, root, start } from "./browser-preview.mjs";
 
-const root = fileURLToPath(new URL("../../../", import.meta.url));
 const dist = join(root, "apps", "ui", "dist");
 const fixture = join(root, "target", "debug", "sales_fixture");
 const api = join(root, "target", "debug", "oouu-api");
 
-function start(t, file, args, signal = "SIGTERM") {
-  const child = spawn(file, args, { cwd: root, stdio: ["ignore", "pipe", "inherit"] });
-  const exited = once(child, "exit");
-  t.after(async () => {
-    if (child.exitCode === null && child.signalCode === null) {
-      child.kill(signal);
-    }
-    await exited;
-  });
-  return { child, exited };
-}
-
 async function previewServer(t, directory, options = []) {
   const { child } = start(t, api, ["0", directory, dist, ...options]);
-  const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
-  const origin = (await lines.next()).value;
-  assert.match(origin, /^http:\/\/127\.0\.0\.1:[0-9]+$/);
-  const code = (await lines.next()).value?.slice("Pairing code ".length);
-  assert.equal(code?.length, 43);
-  return { origin, code };
-}
-
-async function demoLauncher(t, python, stateDirectory) {
-  const { child, exited } = start(t, python, [
-    "-m", "scripts.launch_preview", "--demos-only", "--state-dir", stateDirectory,
-  ], "SIGINT");
-  const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
-  assert.match((await lines.next()).value, /^Open the loopback URL/);
-  const origin = (await lines.next()).value;
-  assert.match(origin, /^http:\/\/127\.0\.0\.1:[0-9]+$/);
-  const code = (await lines.next()).value?.slice("Pairing code ".length);
-  assert.equal(code?.length, 43);
-  return {
-    origin,
-    code,
-    async stop() {
-      assert.ok(child.kill("SIGINT"));
-      assert.deepEqual(await exited, [130, null]);
-    },
-  };
+  return readPreviewSession(child);
 }
 
 async function stallRun(t, directory) {

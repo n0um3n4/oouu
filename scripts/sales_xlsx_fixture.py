@@ -1,5 +1,7 @@
-"""Generate a small synthetic XLSX package for worker tests."""
+"""Write a synthetic sales workbook to standard output."""
 
+import argparse
+import sys
 from io import BytesIO
 from typing import Iterable
 from xml.sax.saxutils import escape
@@ -64,6 +66,13 @@ def archive_parts(parts: Iterable[tuple[str, bytes]]) -> bytes:
     return buffer.getvalue()
 
 
+def fixture_workbook(*, cached_formula: bool = False) -> bytes:
+    parts = fixture_parts()
+    if cached_formula:
+        parts[WORKSHEET] = parts[WORKSHEET].replace(b"<v>0.10</v>", b"<f>1/10</f><v>0.10</v>")
+    return archive_parts(parts.items())
+
+
 def add_shared_strings(parts: dict[str, bytes], values: Iterable[str]) -> None:
     items = "".join(f"<si><t>{escape(value)}</t></si>" for value in values)
     _add_workbook_part(parts, SHARED_STRINGS, "sharedStrings", f'<sst xmlns="{MAIN}">{items}</sst>')
@@ -85,3 +94,9 @@ def _add_workbook_part(parts: dict[str, bytes], name: str, kind: str, contents: 
     parts[WORKBOOK_RELATIONSHIPS] = parts[WORKBOOK_RELATIONSHIPS].replace(
         b"</Relationships>", link.encode() + b"</Relationships>",
     )
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--cached-formula", action="store_true", help="generate the unsupported formula example")
+    sys.stdout.buffer.write(fixture_workbook(cached_formula=parser.parse_args().cached_formula))
