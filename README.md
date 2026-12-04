@@ -80,9 +80,11 @@ Run `cargo run --quiet --locked -p oouu-core --bin model_candidate` to print the
 
 A recorded [Linux CPU smoke result](quality/linux-cpu-smoke.json) covers one synthetic completion. Reproduce it with `python3 scripts/smoke_local_model.py BACKEND_ARCHIVE MODEL_GGUF` using the pinned [llama.cpp release](https://github.com/ggml-org/llama.cpp/releases/tag/b12972) and [catalog artifact](models/catalog/qwen2.5-0.5b-q4-k-m.json). This is feasibility evidence. Model qualification requires the task corpus, measured resource limits, and isolation checks.
 
-The CPU evaluation stages verified copies of the backend archive and model in a private temporary directory before loading them. Set `TMPDIR` to a local directory with room for the model, archive, and unpacked backend if the default temporary filesystem is too small. Each completion runs in a private network namespace with only loopback and allows up to 64 KiB of stdout and 256 KiB of diagnostics within its 40-second deadline. Linux stops an active completion if its evaluator dies. A forced evaluator exit can leave its temporary directory on disk.
+The CPU evaluation stages verified copies of the backend archive and model in a private temporary workspace before loading them. Set `TMPDIR` to a local directory with room for the model, archive, and unpacked backend if the default temporary filesystem is too small. Each completion runs in a private network namespace with only loopback and allows up to 64 KiB of stdout and 256 KiB of diagnostics within its 40-second deadline. Linux stops an active completion if its evaluator dies.
 
-Run `make cpu-isolation-check` to exercise network isolation and evaluator termination with synthetic data. CPU evaluation uses `unshare` and `setpriv` from util-linux. The check also uses Linux process file descriptors to observe the completion's exit.
+On the next evaluation using the same temporary location, the evaluator recovers abandoned workspaces in its private `oouu-cpu-staging-v1-<uid>` directory before staging new copies. The evaluator and its completions hold a lease while they use a workspace.
+
+Run `make cpu-isolation-check` to exercise network isolation, evaluator termination, and workspace recovery with synthetic data. CPU evaluation uses `unshare` and `setpriv` from util-linux. The check also uses Linux process file descriptors to observe the completion's exit.
 
 The [offline smoke evidence](quality/linux-offline-smoke.json) repeats the CPU completion and the deterministic sales demo independently in a fresh Linux network namespace. To repeat the deterministic sales demo in an isolated namespace, run `unshare --map-current-user --net target/debug/sales_fixture` with the Python interpreter path as its argument.
 

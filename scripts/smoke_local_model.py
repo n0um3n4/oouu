@@ -3,7 +3,7 @@
 
 import argparse
 from collections.abc import Iterator
-from contextlib import contextmanager, suppress
+from contextlib import ExitStack, contextmanager, suppress
 from dataclasses import dataclass
 from enum import StrEnum
 from errno import EDQUOT, ENOSPC
@@ -20,11 +20,13 @@ import stat
 import subprocess
 import sys
 import tarfile
-from tempfile import TemporaryDirectory
 from time import monotonic
 
-
 ROOT = Path(__file__).resolve().parents[1]
+if not __package__:
+    sys.path.insert(0, str(ROOT))
+from scripts.cpu_workspace import CpuWorkspace, cpu_workspace  # noqa: E402
+
 CATALOG = ROOT / "models" / "catalog"
 BACKEND = "llama.cpp b12972"
 BACKEND_BYTES = 23_771_043
@@ -118,12 +120,14 @@ def first_answer(stdout: str) -> str:
     return match.group(1).lower()
 
 
-def run_completion(command: list[str], *, directory: Path, environment: dict[str, str]) -> str:
+def run_completion(
+    command: list[str], *, directory: Path, environment: dict[str, str], pass_fds: tuple[int, ...] = (),
+) -> str:
     deadline = monotonic() + COMPLETION_TIMEOUT_SECONDS
     output = bytearray()
     diagnostics = bytearray()
     with subprocess.Popen(
-        command, cwd=directory, env=environment, start_new_session=True,
+        command, cwd=directory, env=environment, start_new_session=True, pass_fds=pass_fds,
         stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0,
     ) as process:
         try:
@@ -159,7 +163,7 @@ def run_completion(command: list[str], *, directory: Path, environment: dict[str
 @dataclass(frozen=True)
 class LocalCpuBackend:
     executable: Path
-    directory: Path
+    workspace: CpuWorkspace
     model: Path
     manifest: dict[str, object]
     launch_tools: CpuLaunchTools
@@ -172,10 +176,12 @@ class LocalCpuBackend:
         ]
         if grammar is not None:
             command.extend(["--grammar", grammar])
+        directory = self.workspace.path
         try:
             return run_completion(
-                self.launch_tools.command(command), directory=self.directory,
-                environment={"HOME": str(self.directory), "LANG": "C", "HF_HUB_OFFLINE": "1"},
+                self.launch_tools.command(command), directory=directory,
+                environment={"HOME": str(directory), "LANG": "C", "HF_HUB_OFFLINE": "1"},
+                pass_fds=(self.workspace.lease_fd,),
             )
         except subprocess.CalledProcessError as error:
             raise ValueError(
@@ -193,12 +199,13 @@ def local_cpu_backend(
     launch_tools = CpuLaunchTools.from_host()
     manifest = json.loads((CATALOG / f"{candidate.value}.json").read_text(encoding="utf-8"))
 
-    with TemporaryDirectory(prefix="oouu-cpu-smoke-") as directory:
-        sandbox = Path(directory)
-        backend = sandbox / "backend"
-        archive_copy = sandbox / "backend.tar.gz"
-        model_copy = sandbox / "model.gguf"
+    with ExitStack() as stage:
         try:
+            workspace = stage.enter_context(cpu_workspace())
+            sandbox = workspace.path
+            backend = sandbox / "backend"
+            archive_copy = sandbox / "backend.tar.gz"
+            model_copy = sandbox / "model.gguf"
             stage_artifact(archive, archive_copy, BACKEND_BYTES, BACKEND_SHA256)
             stage_artifact(model, model_copy, manifest["size_bytes"], manifest["sha256"])
             with tarfile.open(archive_copy) as bundle:
@@ -213,7 +220,7 @@ def local_cpu_backend(
         executables = list(backend.rglob("llama-completion"))
         if len(executables) != 1:
             raise ValueError("pinned archive must contain one llama-completion binary")
-        yield LocalCpuBackend(executables[0], sandbox, model_copy, manifest, launch_tools)
+        yield LocalCpuBackend(executables[0], workspace, model_copy, manifest, launch_tools)
 
 
 def smoke(archive: Path, model: Path) -> dict[str, object]:

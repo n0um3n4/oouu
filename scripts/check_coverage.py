@@ -86,7 +86,7 @@ def main() -> None:
                   "scripts/check_preview_compose.py", "scripts/launch_preview.py", "scripts/preview_memory.py",
                   "scripts/preview_reservations.py"),
                  "Docker fixture qualification harness"),
-                (("scripts/benchmark_sales_mapping.py", "scripts/evaluate_sales_mapping.py",
+                (("scripts/benchmark_sales_mapping.py", "scripts/cpu_workspace.py", "scripts/evaluate_sales_mapping.py",
                   "scripts/smoke_local_model.py"), "local CPU candidate evaluation harness"),
                 (("scripts/summarize_local_sales.py",), "isolated spreadsheet launcher"),
                 (("scripts/sales_import_broker.py",), "browser import broker"),

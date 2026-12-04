@@ -19,7 +19,7 @@ help: ## Show implemented blueprint commands and future-runtime boundaries.
 	  'Check Chromium imports with the real offline Docker worker: browser-imports-check' \
 	  'Check the local engine, resource limits and Compose plugin: preview-preflight' \
 	  'Check browser API recovery on a full Linux filesystem: preview-storage-check' \
-	  'Check CPU evaluation isolation and termination: cpu-isolation-check' \
+	  'Check CPU evaluation isolation and recovery: cpu-isolation-check' \
 	  'Measure the pinned Linux CPU candidate: model-candidate-benchmark' \
 	  'Future implementation gates: runtime-check worker-check ui-check benchmark docker-check' \
 	  'The Rust fixture driver runs the bundled sales demo. Product runtime gates remain separate.'
@@ -146,7 +146,7 @@ ui-check:
 	@printf '%s\n' 'BLOCKED: production UI requires guided setup, task launch, and model selection. Use make ui-preview-check for the run review interface.'
 	@exit 2
 
-cpu-isolation-check: ## Verify CPU network isolation and completion lifetime on Linux.
+cpu-isolation-check: ## Verify CPU network isolation, completion lifetime, and workspace recovery on Linux.
 	"$(PYTHON)" -m scripts.check_cpu_isolation
 
 model-candidate-benchmark: ## Measure the pinned CPU candidate with off-device networking unavailable.

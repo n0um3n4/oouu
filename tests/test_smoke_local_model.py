@@ -19,6 +19,8 @@ from scripts import smoke_local_model as smoke
 
 class LocalModelSmokeTests(unittest.TestCase):
     def setUp(self) -> None:
+        temp_root = self.enterContext(TemporaryDirectory())
+        self.enterContext(patch.dict(os.environ, {"TMPDIR": temp_root}))
         self.which = self.enterContext(
             patch.object(smoke, "which", side_effect=lambda name, **_: f"/usr/bin/{name}")
         )
@@ -90,6 +92,8 @@ class LocalModelSmokeTests(unittest.TestCase):
                 call("unshare", path=os.defpath), call("setpriv", path=os.defpath),
             ])
             self.assertEqual(Path(command[command.index("-m") + 1]).name, "model.gguf")
+            (lease_fd,) = run.call_args.kwargs["pass_fds"]
+            self.assertIsInstance(lease_fd, int)
             self.assertEqual(run.call_args.kwargs["environment"]["HF_HUB_OFFLINE"], "1")
             self.assertEqual(result["stdout_limit_bytes"], smoke.MAX_COMPLETION_BYTES)
             self.assertEqual(result["stderr_limit_bytes"], smoke.MAX_DIAGNOSTIC_BYTES)
@@ -120,11 +124,12 @@ class LocalModelSmokeTests(unittest.TestCase):
         stage.assert_not_called()
 
     def test_failed_isolation_never_retries_on_the_host_network(self) -> None:
-        backend = smoke.LocalCpuBackend(Path("llama-completion"), smoke.ROOT, Path("model.gguf"),
-                                       {}, smoke.CpuLaunchTools.from_host())
         failure = subprocess.CalledProcessError(1, ["unshare"])
-        with (patch.object(smoke, "run_completion", side_effect=failure) as run,
+        with (smoke.cpu_workspace() as workspace,
+              patch.object(smoke, "run_completion", side_effect=failure) as run,
               self.assertRaisesRegex(ValueError, "user and network namespaces")):
+            backend = smoke.LocalCpuBackend(Path("llama-completion"), workspace, Path("model.gguf"),
+                                            {}, smoke.CpuLaunchTools.from_host())
             backend.complete(smoke.PROMPT)
         self.assertEqual(run.call_count, 1)
 
@@ -159,8 +164,8 @@ class LocalModelSmokeTests(unittest.TestCase):
                     self.assertEqual(backend.model.read_bytes(), b"synthetic weights")
                     self.assertEqual(archive.read_bytes(), b"unverified replacement")
                     self.assertEqual(model.read_bytes(), b"unverified replacement")
-                    self.assertFalse((backend.directory / "backend.tar.gz").exists())
-                self.assertFalse(backend.directory.exists())
+                    self.assertFalse((backend.workspace.path / "backend.tar.gz").exists())
+                self.assertFalse(backend.workspace.path.exists())
 
     def test_backend_explains_exhausted_temporary_storage(self) -> None:
         for error, kind, message in [
@@ -170,6 +175,9 @@ class LocalModelSmokeTests(unittest.TestCase):
             with patch.object(smoke, "stage_artifact", side_effect=error), \
                  self.assertRaisesRegex(kind, message):
                 smoke.smoke(Path("backend.tar.gz"), Path("public.gguf"))
+        with (patch.object(smoke, "cpu_workspace", side_effect=OSError(ENOSPC, "synthetic allocation limit")),
+              self.assertRaisesRegex(ValueError, "Free temporary space")):
+            smoke.smoke(Path("backend.tar.gz"), Path("public.gguf"))
 
     def run_backend(self, code: str, directory: Path = smoke.ROOT) -> str:
         return smoke.run_completion([sys.executable, "-c", code], directory=directory, environment={})
@@ -233,3 +241,8 @@ time.sleep(10)
              patch("builtins.print") as output:
             smoke.main()
         self.assertEqual(json.loads(output.call_args.args[0]), {"status": "passed"})
+
+    def test_direct_script_can_be_launched_outside_the_repository(self) -> None:
+        result = subprocess.run([sys.executable, str(smoke.ROOT / "scripts/smoke_local_model.py"), "--help"],
+                                cwd=os.environ["TMPDIR"], capture_output=True, text=True, timeout=5, check=True)
+        self.assertIn("backend_archive", result.stdout)
