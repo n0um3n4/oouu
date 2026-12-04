@@ -1,25 +1,37 @@
 //! Loopback HTTP entry point for the developer preview.
 
+mod session;
+
 use std::convert::Infallible;
 use std::error::Error;
 use std::io;
 use std::net::Ipv4Addr;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use http_body_util::Full;
 use hyper::body::Bytes;
-use hyper::header::{CACHE_CONTROL, CONTENT_TYPE, HOST, HeaderValue};
+use hyper::header::{
+    AUTHORIZATION, CACHE_CONTROL, CONTENT_LENGTH, CONTENT_TYPE, HOST, HeaderName, HeaderValue,
+    ORIGIN, TRANSFER_ENCODING, WWW_AUTHENTICATE, X_CONTENT_TYPE_OPTIONS,
+};
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
-use hyper::{Method, Request, Response, StatusCode};
+use hyper::{HeaderMap, Method, Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
+use session::Session;
 use tokio::net::TcpListener;
 use tokio::sync::Semaphore;
 use tokio::time::timeout;
 
 const MAX_CONNECTIONS: usize = 16;
 const REQUEST_DEADLINE: Duration = Duration::from_secs(5);
+
+struct LocalService {
+    authority: String,
+    origin: String,
+    session: Session,
+}
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), Box<dyn Error>> {
@@ -30,27 +42,35 @@ async fn main() -> Result<(), Box<dyn Error>> {
         _ => return Err("usage: oouu-api [port]".into()),
     };
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await?;
-    let authority = Arc::new(listener.local_addr()?.to_string());
-    println!("http://{authority}");
+    let authority = listener.local_addr()?.to_string();
+    let origin = format!("http://{authority}");
+    let (session, pairing_code) = Session::new(Instant::now())?;
+    println!("{origin}");
+    println!("Pairing code {pairing_code}");
+    let service = Arc::new(LocalService {
+        authority,
+        origin,
+        session,
+    });
     tokio::select! {
-        result = serve(listener, authority) => result?,
+        result = serve(listener, service) => result?,
         result = tokio::signal::ctrl_c() => result?,
     }
     Ok(())
 }
 
-async fn serve(listener: TcpListener, authority: Arc<String>) -> io::Result<()> {
+async fn serve(listener: TcpListener, service: Arc<LocalService>) -> io::Result<()> {
     let connections = Arc::new(Semaphore::new(MAX_CONNECTIONS));
     loop {
         let (stream, _) = listener.accept().await?;
         let Ok(permit) = connections.clone().try_acquire_owned() else {
             continue;
         };
-        let authority = authority.clone();
+        let service = service.clone();
         tokio::spawn(async move {
             let _permit = permit;
             let service = service_fn(move |request| {
-                let response = health(request, &authority);
+                let response = service.handle(request);
                 async { Ok::<_, Infallible>(response) }
             });
             let mut http = http1::Builder::new();
@@ -64,20 +84,82 @@ async fn serve(listener: TcpListener, authority: Arc<String>) -> io::Result<()> 
     }
 }
 
-fn health<B>(request: Request<B>, authority: &str) -> Response<Full<Bytes>> {
-    let host = request.headers().get_all(HOST);
-    let mut hosts = host.iter();
-    let (status, body) = if hosts.next().is_none_or(|value| value != authority)
-        || hosts.next().is_some()
-        || request.uri().authority().is_some()
-    {
-        (StatusCode::FORBIDDEN, r#"{"error":"invalid host"}"#)
-    } else if request.method() == Method::GET && request.uri() == "/health" {
-        (StatusCode::OK, r#"{"status":"ok"}"#)
-    } else {
-        (StatusCode::NOT_FOUND, r#"{"error":"not found"}"#)
-    };
-    let mut response = Response::new(Full::new(Bytes::from_static(body.as_bytes())));
+impl LocalService {
+    fn handle<B>(&self, request: Request<B>) -> Response<Full<Bytes>> {
+        let headers = request.headers();
+        if !single_header_is(headers, HOST, &self.authority) || request.uri().authority().is_some()
+        {
+            return json(StatusCode::FORBIDDEN, r#"{"error":"invalid host"}"#);
+        }
+        let same_origin = single_header_is(headers, ORIGIN, &self.origin);
+        if (request.method() == Method::POST || headers.contains_key(ORIGIN)) && !same_origin {
+            return json(StatusCode::FORBIDDEN, r#"{"error":"invalid origin"}"#);
+        }
+        if request.method() == Method::GET && request.uri() == "/health" {
+            return json(StatusCode::OK, r#"{"status":"ok"}"#);
+        }
+        let now = Instant::now();
+        match (
+            request.method(),
+            request.uri().path_and_query().map(|value| value.as_str()),
+        ) {
+            (&Method::POST, Some("/api/session")) => {
+                if headers.contains_key(TRANSFER_ENCODING)
+                    || (headers.contains_key(CONTENT_LENGTH)
+                        && !single_header_is(headers, CONTENT_LENGTH, "0"))
+                {
+                    return json(StatusCode::BAD_REQUEST, r#"{"error":"unexpected body"}"#);
+                }
+                match bearer(headers).and_then(|candidate| self.session.redeem(candidate, now)) {
+                    // The token alphabet is ASCII Base64url.
+                    Some(token) => json(StatusCode::OK, format!(r#"{{"token":"{token}"}}"#)),
+                    None => unauthorized(),
+                }
+            }
+            (&Method::GET, Some("/api/session")) => {
+                if bearer(headers).is_some_and(|token| self.session.authorizes(token, now)) {
+                    json(StatusCode::OK, r#"{"status":"paired"}"#)
+                } else {
+                    unauthorized()
+                }
+            }
+            _ => json(StatusCode::NOT_FOUND, r#"{"error":"not found"}"#),
+        }
+    }
+}
+
+fn single_header_is(headers: &HeaderMap, name: HeaderName, expected: &str) -> bool {
+    single_header(headers, name).is_some_and(|value| value == expected)
+}
+
+fn single_header(headers: &HeaderMap, name: HeaderName) -> Option<&HeaderValue> {
+    let all = headers.get_all(name);
+    let mut values = all.iter();
+    let first = values.next()?;
+    values.next().is_none().then_some(first)
+}
+
+fn bearer(headers: &HeaderMap) -> Option<&str> {
+    let (scheme, token) = single_header(headers, AUTHORIZATION)?
+        .to_str()
+        .ok()?
+        .split_once(' ')?;
+    scheme.eq_ignore_ascii_case("Bearer").then_some(token)
+}
+
+fn unauthorized() -> Response<Full<Bytes>> {
+    let mut response = json(
+        StatusCode::UNAUTHORIZED,
+        r#"{"error":"authorization required"}"#,
+    );
+    response
+        .headers_mut()
+        .insert(WWW_AUTHENTICATE, HeaderValue::from_static("Bearer"));
+    response
+}
+
+fn json(status: StatusCode, body: impl Into<Bytes>) -> Response<Full<Bytes>> {
+    let mut response = Response::new(Full::new(body.into()));
     *response.status_mut() = status;
     response
         .headers_mut()
@@ -85,6 +167,9 @@ fn health<B>(request: Request<B>, authority: &str) -> Response<Full<Bytes>> {
     response
         .headers_mut()
         .insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
+        .headers_mut()
+        .insert(X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
     response
 }
 
@@ -95,6 +180,11 @@ mod tests {
     #[test]
     fn only_accepts_a_single_loopback_authority() {
         let authority = "127.0.0.1:8787";
+        let service = LocalService {
+            authority: authority.into(),
+            origin: format!("http://{authority}"),
+            session: Session::new(Instant::now()).unwrap().0,
+        };
         for (uri, hosts, expected) in [
             ("/health", vec![authority], StatusCode::OK),
             ("/unknown", vec![authority], StatusCode::NOT_FOUND),
@@ -111,10 +201,7 @@ mod tests {
             for host in hosts {
                 request = request.header(HOST, host);
             }
-            assert_eq!(
-                health(request.body(()).unwrap(), authority).status(),
-                expected
-            );
+            assert_eq!(service.handle(request.body(()).unwrap()).status(), expected);
         }
     }
 }
