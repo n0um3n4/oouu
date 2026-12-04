@@ -18,6 +18,9 @@ use oouu_core::tool_run::{RunState, ToolCall, ToolPlan};
 const WORKFLOW: &[u8] =
     include_bytes!("../../../../examples/spreadsheet_report_deterministic.json");
 const SALES: &[u8] = include_bytes!("../../../../examples/sales.fixture.csv");
+const REQUEST_HEADER: &[u8] = b"{\"schema_version\":1,\"operation\":\"sales.preview\"}\n";
+const RESPONSE_HEADER: &[u8] = b"{\"schema_version\":1,\"result\":\"sales.preview\"}\n";
+const REVIEWED_PREVIEW: &[u8] = include_bytes!("../../../../quality/demo-result.json");
 const TOOLS: &[&str] = &[
     "files.select_fixture",
     "tables.summarize_fixture",
@@ -67,17 +70,24 @@ fn invoke_python(
     command
         .args(["-I", "-B"])
         .arg(script)
-        .arg("--stdin")
+        .arg("--worker")
         .env_clear();
-    let output = worker::capture(command, snapshot, deadline)?;
-    validate_preview(&output)?;
-    Ok(output)
+    let request = [REQUEST_HEADER, snapshot].concat();
+    let output = worker::capture(command, &request, deadline)?;
+    decode_worker_preview(&output).map(<[u8]>::to_vec)
+}
+
+fn decode_worker_preview(bytes: &[u8]) -> Result<&[u8], Box<dyn Error>> {
+    let preview = bytes
+        .strip_prefix(RESPONSE_HEADER)
+        .ok_or("invalid sales worker response header")?;
+    validate_preview(preview)?;
+    Ok(preview)
 }
 
 fn validate_preview(bytes: &[u8]) -> Result<(), Box<dyn Error>> {
-    let preview: serde_json::Value = serde_json::from_slice(bytes)?;
-    if preview["draft"]["state"] != "DRAFT" || preview["email"] != "not_sent" {
-        return Err("sales fixture tool returned an invalid draft state".into());
+    if bytes != REVIEWED_PREVIEW {
+        return Err("sales preview does not match the reviewed fixture".into());
     }
     Ok(())
 }
@@ -263,6 +273,25 @@ mod tests {
     use super::*;
     use oouu_core::workflow::StepId;
     use serde_json::Value;
+
+    #[test]
+    fn accepts_only_the_versioned_reviewed_worker_preview() {
+        let valid = [RESPONSE_HEADER, REVIEWED_PREVIEW].concat();
+        assert_eq!(decode_worker_preview(&valid).unwrap(), REVIEWED_PREVIEW);
+        assert!(decode_worker_preview(REVIEWED_PREVIEW).is_err());
+        let wrong_version = [
+            b"{\"schema_version\":2,\"result\":\"sales.preview\"}\n".as_slice(),
+            REVIEWED_PREVIEW,
+        ]
+        .concat();
+        assert!(decode_worker_preview(&wrong_version).is_err());
+        let forged = [
+            RESPONSE_HEADER,
+            br#"{"draft":{"state":"DRAFT"},"email":"not_sent"}"#,
+        ]
+        .concat();
+        assert!(decode_worker_preview(&forged).is_err());
+    }
 
     #[test]
     fn refuses_unexpected_selection_arguments_without_opening_a_worker() {

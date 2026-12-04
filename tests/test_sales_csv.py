@@ -109,6 +109,21 @@ class SalesCsvTests(unittest.TestCase):
                 [*command, "--stdin"], cwd=root, input=before, capture_output=True, check=True,
             )
             self.assertEqual(json.loads(piped.stdout), report)
+
+            framed = subprocess.run(
+                [*command, "--worker"], cwd=root,
+                input=b'{"schema_version":1,"operation":"sales.preview"}\n' + before,
+                capture_output=True, check=True,
+            )
+            header, payload = framed.stdout.split(b"\n", 1)
+            self.assertEqual(json.loads(header), {"schema_version": 1, "result": "sales.preview"})
+            self.assertEqual(payload.decode("utf-8"), stored)
+            bad_frame = subprocess.run(
+                [*command, "--worker"], cwd=root, input=before, capture_output=True, check=False,
+            )
+            self.assertEqual(bad_frame.stdout, b"")
+            self.assertEqual(bad_frame.returncode, 1)
+            self.assertIn(b"invalid sales worker request header", bad_frame.stderr)
             self.assertEqual((root / "quality" / "demo-result.json").read_text(encoding="utf-8"), stored)
             invalid = subprocess.run(
                 [*command, "--unexpected"], cwd=root, capture_output=True, text=True, check=False,
