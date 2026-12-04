@@ -33,6 +33,7 @@ class SalesMappingBenchmarkTests(unittest.TestCase):
         self.evaluate.assert_called_once_with(self.archive, self.model, candidate=candidate.CpuCandidate.SMALL)
         self.assertEqual(report["measurements"], {"elapsed_ms": 19, "max_waited_child_rss_kib": 1024})
         self.assertEqual(report["conditions"]["network_interfaces"], ["lo"])
+        self.assertEqual(report["conditions"]["completion_network_namespace"], "private")
         self.assertEqual(report["conditions"]["stdout_limit_bytes"], 64 * 1024)
         self.assertEqual(report["conditions"]["stderr_limit_bytes"], 256 * 1024)
         self.assertEqual(report["host"]["logical_cpus_available"], 2)

@@ -18,6 +18,9 @@ from scripts import smoke_local_model as smoke
 
 
 class LocalModelSmokeTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.which = self.enterContext(patch.object(smoke, "which", return_value="/usr/bin/unshare"))
+
     def test_checks_pinned_size_and_hash(self) -> None:
         with TemporaryDirectory() as directory:
             root = Path(directory)
@@ -71,8 +74,11 @@ class LocalModelSmokeTests(unittest.TestCase):
             run.return_value = smoke.PROMPT + " cherry"
             result = smoke.smoke(Path("backend.tar.gz"), Path("public.gguf"))
             self.assertEqual(result["qualification"], "candidate")
+            self.assertEqual(result["completion_network_namespace"], "private")
             self.assertIn("--offline", run.call_args.args[0])
             command = run.call_args.args[0]
+            self.assertEqual(command[:4], ["/usr/bin/unshare", "--map-current-user", "--net", "--"])
+            self.which.assert_called_once_with("unshare", path=os.defpath)
             self.assertEqual(Path(command[command.index("-m") + 1]).name, "model.gguf")
             self.assertEqual(run.call_args.kwargs["environment"]["HF_HUB_OFFLINE"], "1")
             self.assertEqual(result["stdout_limit_bytes"], smoke.MAX_COMPLETION_BYTES)
@@ -92,6 +98,24 @@ class LocalModelSmokeTests(unittest.TestCase):
             archive.return_value.__enter__.return_value.extractall.side_effect = None
             with self.assertRaisesRegex(ValueError, "must contain one"):
                 smoke.smoke(Path("backend.tar.gz"), Path("public.gguf"))
+
+    def test_missing_namespace_launcher_stops_before_staging(self) -> None:
+        self.which.return_value = None
+        with (patch.object(smoke.platform, "system", return_value="Linux"),
+              patch.object(smoke.platform, "machine", return_value="x86_64"),
+              patch.object(smoke, "stage_artifact") as stage,
+              self.assertRaisesRegex(ValueError, "Install util-linux with unshare")):
+            smoke.smoke(Path("backend.tar.gz"), Path("public.gguf"))
+        stage.assert_not_called()
+
+    def test_failed_isolation_never_retries_on_the_host_network(self) -> None:
+        backend = smoke.LocalCpuBackend(Path("llama-completion"), smoke.ROOT, Path("model.gguf"),
+                                       {}, "/usr/bin/unshare")
+        failure = subprocess.CalledProcessError(1, ["unshare"])
+        with (patch.object(smoke, "run_completion", side_effect=failure) as run,
+              self.assertRaisesRegex(ValueError, "user and network namespaces")):
+            backend.complete(smoke.PROMPT)
+        self.assertEqual(run.call_count, 1)
 
     def test_activation_uses_the_verified_snapshots_after_source_replacement(self) -> None:
         with TemporaryDirectory() as directory:

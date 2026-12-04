@@ -14,6 +14,7 @@ from pathlib import Path
 import platform
 import re
 from selectors import DefaultSelector, EVENT_READ
+from shutil import which
 from signal import SIGKILL
 import stat
 import subprocess
@@ -125,20 +126,27 @@ class LocalCpuBackend:
     directory: Path
     model: Path
     manifest: dict[str, object]
+    namespace_launcher: str
 
     def complete(self, prompt: str, *, grammar: str | None = None) -> str:
         command = [
+            self.namespace_launcher, "--map-current-user", "--net", "--",
             str(self.executable), "--offline", "-m", str(self.model.resolve()),
             "-c", str(CONTEXT_TOKENS), "-t", str(THREADS), "-ngl", "0", "--temp", "0",
             "-n", str(GENERATION_LIMIT), "--no-conversation", "-p", prompt,
         ]
         if grammar is not None:
             command.extend(["--grammar", grammar])
-        return run_completion(
-            command, directory=self.directory,
-            environment={"LD_LIBRARY_PATH": str(self.executable.parent), "HOME": str(self.directory),
-                         "LANG": "C", "HF_HUB_OFFLINE": "1"},
-        )
+        try:
+            return run_completion(
+                command, directory=self.directory,
+                environment={"HOME": str(self.directory), "LANG": "C", "HF_HUB_OFFLINE": "1"},
+            )
+        except subprocess.CalledProcessError as error:
+            raise ValueError(
+                f"Isolated CPU completion exited with status {error.returncode}. "
+                "Check Linux user and network namespaces and the pinned backend dependencies."
+            ) from None
 
 
 @contextmanager
@@ -147,6 +155,9 @@ def local_cpu_backend(
 ) -> Iterator[LocalCpuBackend]:
     if (platform.system(), platform.machine()) != ("Linux", "x86_64"):
         raise ValueError("the pinned backend smoke requires Linux x86_64")
+    launcher = which("unshare", path=os.defpath)
+    if launcher is None:
+        raise ValueError("Install util-linux with unshare to run isolated CPU inference")
     manifest = json.loads((CATALOG / f"{candidate.value}.json").read_text(encoding="utf-8"))
 
     with TemporaryDirectory(prefix="oouu-cpu-smoke-") as directory:
@@ -169,7 +180,7 @@ def local_cpu_backend(
         executables = list(backend.rglob("llama-completion"))
         if len(executables) != 1:
             raise ValueError("pinned archive must contain one llama-completion binary")
-        yield LocalCpuBackend(executables[0], sandbox, model_copy, manifest)
+        yield LocalCpuBackend(executables[0], sandbox, model_copy, manifest, launcher)
 
 
 def smoke(archive: Path, model: Path) -> dict[str, object]:
@@ -188,6 +199,7 @@ def smoke(archive: Path, model: Path) -> dict[str, object]:
         "model_revision": manifest["revision"],
         "model_sha256": manifest["sha256"],
         "qualification": manifest["qualification"],
+        "completion_network_namespace": "private",
         "context_tokens": CONTEXT_TOKENS,
         "generation_limit": GENERATION_LIMIT,
         "stdout_limit_bytes": MAX_COMPLETION_BYTES,

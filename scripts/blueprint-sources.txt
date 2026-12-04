@@ -169,6 +169,7 @@ scripts/assist_sales_mapping.py
 scripts/benchmark_sales_mapping.py
 scripts/blueprint-sources.txt
 scripts/build_preview_core.py
+scripts/check_cpu_isolation.py
 scripts/check_coverage.py
 scripts/check_fixture_container.py
 scripts/check_preview_compose.py

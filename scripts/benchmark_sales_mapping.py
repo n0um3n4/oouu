@@ -53,6 +53,7 @@ def benchmark(archive: Path, model: Path, *, candidate: CpuCandidate = CpuCandid
         },
         "conditions": {
             "network_interfaces": interfaces,
+            "completion_network_namespace": "private",
             "process_per_case": True,
             "context_tokens": CONTEXT_TOKENS,
             "generation_limit": GENERATION_LIMIT,
