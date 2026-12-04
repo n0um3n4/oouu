@@ -1,0 +1,12 @@
+[
+  {
+    "id": "community-shifts",
+    "statement": "I scheduled weekly volunteer shifts for a community art group.",
+    "skills": ["scheduling", "volunteer-coordination"]
+  },
+  {
+    "id": "expense-tracking",
+    "statement": "I maintained a shared spreadsheet of supply receipts.",
+    "skills": ["spreadsheets"]
+  }
+]

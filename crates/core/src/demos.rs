@@ -1,6 +1,7 @@
 //! Deterministic role handoffs over small, bundled synthetic inputs.
 
 mod family;
+mod job;
 mod money;
 mod quotes;
 mod returns;
@@ -91,6 +92,21 @@ pub const CATALOG: &[Demo] = &[
             },
         ],
         execute: run::<returns::Returns>,
+    },
+    Demo {
+        id: "job-application",
+        title: "Prepare a job application",
+        inputs: &[
+            Source {
+                name: "sample-experience.json",
+                text: include_str!("../../../examples/demos/sample-experience.json"),
+            },
+            Source {
+                name: "sample-role.json",
+                text: include_str!("../../../examples/demos/sample-role.json"),
+            },
+        ],
+        execute: run::<job::Application>,
     },
 ];
 

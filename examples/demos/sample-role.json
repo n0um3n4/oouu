@@ -1,0 +1,10 @@
+{
+  "title": "Program Assistant",
+  "organization": "Example Community Center",
+  "requirements": [
+    {"description": "Build a weekly rota", "skill": "scheduling"},
+    {"description": "Coordinate volunteers", "skill": "volunteer-coordination"},
+    {"description": "Track supplies in a spreadsheet", "skill": "spreadsheets"},
+    {"description": "Hold a first-aid certificate", "skill": "first-aid-certificate"}
+  ]
+}

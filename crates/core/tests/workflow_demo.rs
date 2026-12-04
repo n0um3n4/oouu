@@ -85,6 +85,29 @@ fn returns_lists_sourced_deadlines_and_marks_unknown_policies() {
 }
 
 #[test]
+fn application_draft_uses_each_grounded_fact_once() {
+    let output = Command::new(DRIVER)
+        .arg("job-application")
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let application = &report["result"];
+    assert_eq!(application["matched"].as_array().unwrap().len(), 3);
+    assert_eq!(application["matched"][0]["fact"]["id"], "community-shifts");
+    assert_eq!(
+        application["requirements_to_review"][0],
+        "Hold a first-aid certificate"
+    );
+    let draft = application["draft"].as_str().unwrap();
+    assert_eq!(
+        draft.matches("I scheduled weekly volunteer shifts").count(),
+        1
+    );
+    assert!(!draft.contains("certificate"));
+}
+
+#[test]
 fn command_lists_runs_and_rejects_unknown_templates() {
     let list = Command::new(DRIVER).output().unwrap();
     assert!(
