@@ -83,7 +83,8 @@ def main() -> None:
             for paths, scope in (
                 (WORKER_FILES, "synthetic sales worker"),
                 (("scripts/build_preview_core.py", "scripts/check_fixture_container.py",
-                  "scripts/check_preview_compose.py", "scripts/launch_preview.py", "scripts/preview_memory.py"),
+                  "scripts/check_preview_compose.py", "scripts/launch_preview.py", "scripts/preview_memory.py",
+                  "scripts/preview_reservations.py"),
                  "Docker fixture qualification harness"),
                 (("scripts/benchmark_sales_mapping.py", "scripts/evaluate_sales_mapping.py",
                   "scripts/smoke_local_model.py"), "local CPU candidate evaluation harness"),

@@ -110,6 +110,19 @@ print("fixture worker isolation verified")
 """
 
 
+def docker_engine_digest(environment: dict[str, str]) -> str:
+    """Identify the selected Docker engine across local socket aliases."""
+    try:
+        identifier = subprocess.check_output(
+            ["docker", "info", "--format", "{{.ID}}"], stderr=subprocess.PIPE, timeout=5, env=environment,
+        ).strip()
+    except (OSError, subprocess.SubprocessError) as error:
+        raise OSError("Start the local Docker engine for this preview and try again.") from error
+    if not 0 < len(identifier) <= 128:
+        raise OSError("Docker did not return a usable engine identity.")
+    return sha256(identifier).hexdigest()
+
+
 def build_image(
     root: Path, *, dockerfile: str = WORKER_DOCKERFILE, files: tuple[str, ...] = WORKER_FILES,
     network: str = "none", timeout: int = 240, env: dict[str, str] | None = None,

@@ -3,7 +3,6 @@
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
-from hashlib import sha256
 from itertools import islice
 import os
 from pathlib import Path
@@ -14,7 +13,8 @@ import sys
 from uuid import uuid4
 
 from scripts.check_fixture_container import (
-    CONTAINER_CLEANUP_TIMEOUT, PREVIEW_LIMITS, RUN_LIMITS, isolated_worker_slot, verify_socket_mount,
+    CONTAINER_CLEANUP_TIMEOUT, PREVIEW_LIMITS, RUN_LIMITS, docker_engine_digest,
+    isolated_worker_slot, verify_socket_mount,
 )
 from scripts.check_preview_compose import LocalDocker
 
@@ -48,14 +48,9 @@ def only_entry(directory: Path) -> Path | None:
 
 def engine_digest(environment: dict[str, str]) -> str:
     try:
-        identifier = subprocess.check_output(
-            ["docker", "info", "--format", "{{.ID}}"], stderr=subprocess.PIPE, timeout=5, env=environment,
-        ).strip()
-    except (OSError, subprocess.SubprocessError) as error:
-        raise LeaseError("Start the local Docker engine for this preview and try again.") from error
-    if not 0 < len(identifier) <= 128:
-        raise LeaseError("Docker did not return an engine identity for the import lease.")
-    return sha256(identifier).hexdigest()
+        return docker_engine_digest(environment)
+    except OSError as error:
+        raise LeaseError(str(error)) from error
 
 
 @dataclass(frozen=True, slots=True)
