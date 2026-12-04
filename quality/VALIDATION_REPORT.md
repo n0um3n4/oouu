@@ -7,6 +7,7 @@
 | `make rust-check` | 66 tests passed. Formatting and Clippy checks passed. |
 | `make rust-coverage` | 96.78% line coverage across the Rust workspace. The API modules range from 95.24% to 100% line coverage. |
 | `make fixture-worker-coverage` | 165 Python tests passed. The synthetic worker measured 100% line and branch coverage. The Docker fixture harness measured 99.56% lines and 98.15% branches. |
+| `make fixture-worker-check` | The isolated worker matched exact CSV and XLSX results, rejected cached formulas, and passed the isolation probe. Rust verified the XLSX evidence and replayed the sales draft through the private socket workflow. |
 | `make ui-preview-check` | Contract unit tests measured 100% lines and branches. Chromium measured 95.78% of application lines and 94.44% of application branches. |
 | `make compose-browser-preview` | On Linux x86-64 with Docker Engine 28.5.2 and Compose 5.1.3, both services ran with networking disabled. A fresh core container replayed the result. Chromium displayed the verified MXN 10.00 total and draft after the Compose project shut down. |
 | Git review policy | Eight unit and end-to-end tests passed with 100% line and branch coverage. |
