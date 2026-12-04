@@ -9,6 +9,37 @@ use std::time::{Duration, Instant};
 const MAX_PREVIEW_BYTES: usize = 64 * 1024;
 const POLL_INTERVAL: Duration = Duration::from_millis(10);
 
+#[derive(Clone, Copy)]
+pub(super) struct WorkerBudget<'run> {
+    deadline: Instant,
+    checkpoint: &'run dyn Fn() -> io::Result<()>,
+}
+
+impl<'run> WorkerBudget<'run> {
+    pub(super) fn new(deadline: Instant, checkpoint: &'run dyn Fn() -> io::Result<()>) -> Self {
+        Self {
+            deadline,
+            checkpoint,
+        }
+    }
+
+    fn remaining(self) -> io::Result<Duration> {
+        (self.checkpoint)()?;
+        let remaining = self.deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "sales fixture deadline expired",
+            ));
+        }
+        Ok(remaining)
+    }
+
+    fn poll_delay(self) -> io::Result<Duration> {
+        Ok(self.remaining()?.min(POLL_INTERVAL))
+    }
+}
+
 #[cfg(unix)]
 #[path = "unix_slot.rs"]
 mod unix_slot;
@@ -20,7 +51,8 @@ pub(super) enum Transport {
 }
 
 impl Transport {
-    pub(super) fn exchange(&self, request: &[u8], deadline: Instant) -> io::Result<Vec<u8>> {
+    pub(super) fn exchange(&self, request: &[u8], budget: WorkerBudget<'_>) -> io::Result<Vec<u8>> {
+        budget.remaining()?;
         match self {
             Self::Python(path) => {
                 let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/demo.py");
@@ -30,15 +62,15 @@ impl Transport {
                     .arg(script)
                     .arg("--worker")
                     .env_clear();
-                capture(command, request, deadline)
+                capture(command, request, budget)
             }
             #[cfg(unix)]
-            Self::UnixSlot(path) => unix_slot::exchange(path, request, deadline),
+            Self::UnixSlot(path) => unix_slot::exchange(path, request, budget),
         }
     }
 }
 
-fn capture(mut command: Command, input: &[u8], deadline: Instant) -> io::Result<Vec<u8>> {
+fn capture(mut command: Command, input: &[u8], budget: WorkerBudget<'_>) -> io::Result<Vec<u8>> {
     let mut child = command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -51,7 +83,7 @@ fn capture(mut command: Command, input: &[u8], deadline: Instant) -> io::Result<
         let reader = scope.spawn(move || read_preview(stdout));
 
         // Reap the child before joining pipe threads on every failure path.
-        let status = match wait_until(&mut child, deadline) {
+        let status = match wait_until(&mut child, budget) {
             Ok(status) => status,
             Err(error) => {
                 let _ = child.kill();
@@ -88,25 +120,20 @@ fn read_preview(reader: impl Read) -> io::Result<Vec<u8>> {
     Ok(output)
 }
 
-fn wait_until(child: &mut Child, deadline: Instant) -> io::Result<ExitStatus> {
+fn wait_until(child: &mut Child, budget: WorkerBudget<'_>) -> io::Result<ExitStatus> {
     loop {
-        let remaining = deadline.saturating_duration_since(Instant::now());
-        if remaining.is_zero() {
-            return Err(io::Error::new(
-                io::ErrorKind::TimedOut,
-                "sales fixture deadline expired",
-            ));
-        }
+        let delay = budget.poll_delay()?;
         if let Some(status) = child.try_wait()? {
             return Ok(status);
         }
-        thread::sleep(remaining.min(POLL_INTERVAL));
+        thread::sleep(delay);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::Cell;
 
     fn python(code: &str) -> Command {
         let mut command = Command::new("/usr/bin/python3");
@@ -117,13 +144,13 @@ mod tests {
     #[test]
     fn returns_only_a_complete_response_within_the_byte_limit() {
         let echo = python("import sys; sys.stdout.buffer.write(sys.stdin.buffer.read())");
-        let deadline = Instant::now() + Duration::from_secs(5);
-        assert_eq!(capture(echo, b"fixture", deadline).unwrap(), b"fixture");
+        let budget = WorkerBudget::new(Instant::now() + Duration::from_secs(5), &|| Ok(()));
+        assert_eq!(capture(echo, b"fixture", budget).unwrap(), b"fixture");
         for size in [MAX_PREVIEW_BYTES, MAX_PREVIEW_BYTES + 1] {
             let command = python(&format!(
                 "import sys; sys.stdout.buffer.write(b'x' * {size})"
             ));
-            let result = capture(command, b"", Instant::now() + Duration::from_secs(5));
+            let result = capture(command, b"", budget);
             if size == MAX_PREVIEW_BYTES {
                 assert_eq!(result.unwrap().len(), size);
             } else {
@@ -136,8 +163,28 @@ mod tests {
     fn deadline_terminates_and_reaps_a_stalled_child() {
         let start = Instant::now();
         let stall = python("import time; time.sleep(10)");
-        let error = capture(stall, b"fixture", start + Duration::from_millis(100)).unwrap_err();
+        let budget = WorkerBudget::new(start + Duration::from_millis(100), &|| Ok(()));
+        let error = capture(stall, b"fixture", budget).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+        assert!(start.elapsed() < Duration::from_secs(5));
+    }
+
+    #[test]
+    fn cancellation_terminates_and_reaps_a_stalled_child() {
+        let checks = Cell::new(0);
+        let checkpoint = || {
+            if checks.replace(checks.get() + 1) >= 2 {
+                return Err(io::Error::other("operator cancelled"));
+            }
+            Ok(())
+        };
+        let start = Instant::now();
+        let budget = WorkerBudget::new(start + Duration::from_secs(5), &checkpoint);
+        let stall = python("import time; time.sleep(10)");
+        assert_eq!(
+            capture(stall, b"", budget).unwrap_err().to_string(),
+            "operator cancelled"
+        );
         assert!(start.elapsed() < Duration::from_secs(5));
     }
 }

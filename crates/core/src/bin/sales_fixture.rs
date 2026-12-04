@@ -13,7 +13,7 @@ use oouu_core::fixture::{CompiledFixture, compile_json};
 use oouu_core::journal::history::{RunHistory, RunStatus};
 use oouu_core::journal::{RunCompletion, RunJournal, RunOutcome, RunningRun, StepOutcome};
 use oouu_core::tool_run::{RunState, ToolCall, ToolPlan};
-use worker::Transport;
+use worker::{Transport, WorkerBudget};
 
 const WORKFLOW: &[u8] =
     include_bytes!("../../../../examples/spreadsheet_report_deterministic.json");
@@ -39,7 +39,7 @@ impl Progress {
         self,
         call: &ToolCall<'_>,
         worker: &Transport,
-        deadline: Instant,
+        budget: WorkerBudget<'_>,
     ) -> Result<Self, Box<dyn Error>> {
         match (self, call.tool) {
             (Self::AwaitSource, "files.select_fixture")
@@ -51,7 +51,7 @@ impl Progress {
             }
             (Self::Selected(snapshot), "tables.summarize_fixture") if call.inputs.is_empty() => {
                 let request = [REQUEST_HEADER, snapshot].concat();
-                let output = worker.exchange(&request, deadline)?;
+                let output = worker.exchange(&request, budget)?;
                 Ok(Self::Summarized(decode_worker_preview(&output)?.to_vec()))
             }
             (Self::Summarized(report), "reports.preview_fixture") if call.inputs.is_empty() => {
@@ -223,7 +223,15 @@ fn execute_fixture(
             .as_deref_mut()
             .map(|run| run.begin_step(call.step, call.tool))
             .transpose()?;
-        let result = progress.dispatch(call, worker, deadline);
+        let checkpoint = || {
+            if let Some(attempt) = &attempt
+                && attempt.cancellation_requested().map_err(io::Error::other)?
+            {
+                return Err(io::Error::other("sales fixture cancellation requested"));
+            }
+            Ok(())
+        };
+        let result = progress.dispatch(call, worker, WorkerBudget::new(deadline, &checkpoint));
         if let Some(attempt) = attempt {
             attempt.finish(if result.is_ok() {
                 StepOutcome::Succeeded
@@ -255,6 +263,9 @@ fn run_recorded(
     let mut journal = RunJournal::open(&directory.join("runs.sqlite3"))?;
     let mut run = journal.begin(fixture.id(), WORKFLOW)?;
     let result = execute_fixture(worker, fixture, Some(&mut run)).and_then(|preview| {
+        if run.cancellation_requested()? {
+            return Err("sales fixture cancelled before preview publication".into());
+        }
         let artifact = store.publish(&preview)?;
         Ok((preview, artifact.id))
     });
@@ -312,7 +323,11 @@ mod tests {
         };
         assert!(
             Progress::AwaitSource
-                .dispatch(&call, &Transport::Python("/unused".into()), Instant::now())
+                .dispatch(
+                    &call,
+                    &Transport::Python("/unused".into()),
+                    WorkerBudget::new(Instant::now(), &|| Ok(())),
+                )
                 .is_err()
         );
     }

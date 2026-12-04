@@ -250,6 +250,10 @@ pub struct StepAttempt<'run> {
 }
 
 impl RunningRun<'_> {
+    pub fn cancellation_requested(&self) -> Result<bool, JournalError> {
+        cancellation_requested(&self.journal.connection, self.id)
+    }
+
     pub fn begin_step(
         &mut self,
         step: &StepId,

@@ -7,9 +7,14 @@ use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
 use std::thread;
-use std::time::{Duration, Instant};
 
-pub(super) fn exchange(path: &Path, request: &[u8], deadline: Instant) -> io::Result<Vec<u8>> {
+use super::WorkerBudget;
+
+pub(super) fn exchange(
+    path: &Path,
+    request: &[u8],
+    budget: WorkerBudget<'_>,
+) -> io::Result<Vec<u8>> {
     let parent = path.parent().ok_or_else(|| {
         io::Error::new(io::ErrorKind::InvalidInput, "missing worker slot directory")
     })?;
@@ -23,43 +28,44 @@ pub(super) fn exchange(path: &Path, request: &[u8], deadline: Instant) -> io::Re
     let listener = UnixListener::bind(path)?;
     let result = (|| {
         fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
-        let stream = accept_one(listener, deadline)?;
-        stream.set_nonblocking(false)?;
-        let mut slot = SlotConnection { stream, deadline };
+        listener.set_nonblocking(true)?;
+        let (stream, _) = wait_for_io(budget, || listener.accept())?;
+        drop(listener);
+        stream.set_nonblocking(true)?;
+        let mut slot = SlotConnection { stream, budget };
         slot.write_request(request)?;
         let preview = super::read_preview(slot)?;
-        time_remaining(deadline)?;
+        budget.remaining()?;
         Ok(preview)
     })();
     fs::remove_file(path)?;
     result
 }
 
-fn accept_one(listener: UnixListener, deadline: Instant) -> io::Result<UnixStream> {
-    listener.set_nonblocking(true)?;
+fn wait_for_io<T>(
+    budget: WorkerBudget<'_>,
+    mut operation: impl FnMut() -> io::Result<T>,
+) -> io::Result<T> {
     loop {
-        let remaining = time_remaining(deadline)?;
-        match listener.accept() {
-            Ok((stream, _)) => return Ok(stream),
+        let delay = budget.poll_delay()?;
+        match operation() {
             Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
-                thread::sleep(remaining.min(super::POLL_INTERVAL));
+                thread::sleep(delay);
             }
-            Err(error) => return Err(error),
+            result => return result,
         }
     }
 }
 
-struct SlotConnection {
+struct SlotConnection<'run> {
     stream: UnixStream,
-    deadline: Instant,
+    budget: WorkerBudget<'run>,
 }
 
-impl SlotConnection {
+impl SlotConnection<'_> {
     fn write_request(&mut self, mut request: &[u8]) -> io::Result<()> {
         while !request.is_empty() {
-            self.stream
-                .set_write_timeout(Some(time_remaining(self.deadline)?))?;
-            let written = self.stream.write(request)?;
+            let written = wait_for_io(self.budget, || self.stream.write(request))?;
             if written == 0 {
                 return Err(io::ErrorKind::WriteZero.into());
             }
@@ -69,28 +75,17 @@ impl SlotConnection {
     }
 }
 
-impl Read for SlotConnection {
+impl Read for SlotConnection<'_> {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
-        self.stream
-            .set_read_timeout(Some(time_remaining(self.deadline)?))?;
-        self.stream.read(buffer)
+        wait_for_io(self.budget, || self.stream.read(buffer))
     }
-}
-
-fn time_remaining(deadline: Instant) -> io::Result<Duration> {
-    let remaining = deadline.saturating_duration_since(Instant::now());
-    if remaining.is_zero() {
-        return Err(io::Error::new(
-            io::ErrorKind::TimedOut,
-            "sales worker slot deadline expired",
-        ));
-    }
-    Ok(remaining)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::Cell;
+    use std::time::{Duration, Instant};
 
     #[test]
     fn refuses_shared_directories_and_keeps_existing_paths() {
@@ -100,11 +95,11 @@ mod tests {
             .unwrap();
         let path = directory.path().join("worker.sock");
         fs::write(&path, b"ordinary file").unwrap();
-        let deadline = Instant::now() + Duration::from_secs(10);
-        assert!(exchange(&path, b"", deadline).is_err());
+        let budget = WorkerBudget::new(Instant::now() + Duration::from_secs(10), &|| Ok(()));
+        assert!(exchange(&path, b"", budget).is_err());
         assert_eq!(fs::read(&path).unwrap(), b"ordinary file");
         fs::set_permissions(directory.path(), fs::Permissions::from_mode(0o750)).unwrap();
-        let error = exchange(&path, b"", deadline).unwrap_err();
+        let error = exchange(&path, b"", budget).unwrap_err();
         assert!(error.to_string().contains("private slot directory"));
     }
 
@@ -115,9 +110,9 @@ mod tests {
             .tempdir()
             .unwrap();
         let path = directory.path().join("job.sock");
-        let deadline = Instant::now() + Duration::from_millis(50);
+        let budget = WorkerBudget::new(Instant::now() + Duration::from_millis(50), &|| Ok(()));
         assert_eq!(
-            exchange(&path, b"", deadline).unwrap_err().kind(),
+            exchange(&path, b"", budget).unwrap_err().kind(),
             io::ErrorKind::TimedOut
         );
         assert!(!path.exists());
@@ -127,18 +122,30 @@ mod tests {
     fn response_requires_eof_before_the_deadline() {
         let (stream, mut peer) = UnixStream::pair().unwrap();
         peer.write_all(b"partial response").unwrap();
-        let slot = SlotConnection {
-            stream,
-            deadline: Instant::now() + Duration::from_millis(50),
+        stream.set_nonblocking(true).unwrap();
+        let budget = WorkerBudget::new(Instant::now() + Duration::from_millis(50), &|| Ok(()));
+        let error = super::super::read_preview(SlotConnection { stream, budget }).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+    }
+
+    #[test]
+    fn cancellation_interrupts_an_incomplete_socket_response() {
+        let (stream, mut peer) = UnixStream::pair().unwrap();
+        peer.write_all(b"partial response").unwrap();
+        stream.set_nonblocking(true).unwrap();
+        let checks = Cell::new(0);
+        let checkpoint = || {
+            if checks.replace(checks.get() + 1) >= 2 {
+                return Err(io::Error::other("operator cancelled"));
+            }
+            Ok(())
         };
-        let error = super::super::read_preview(slot).unwrap_err();
-        assert!(matches!(
-            error.kind(),
-            io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock
-        ));
+        let budget = WorkerBudget::new(Instant::now() + Duration::from_secs(5), &checkpoint);
         assert_eq!(
-            time_remaining(Instant::now()).unwrap_err().kind(),
-            io::ErrorKind::TimedOut
+            super::super::read_preview(SlotConnection { stream, budget })
+                .unwrap_err()
+                .to_string(),
+            "operator cancelled"
         );
     }
 }
