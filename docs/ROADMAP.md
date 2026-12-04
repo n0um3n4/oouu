@@ -82,6 +82,8 @@ The [first constrained sales-mapping evaluation](../quality/linux-sales-mapping-
 
 The [Linux fixture worker container check](../quality/linux-worker-container-smoke.json) verified the reviewed preview and exact summary of a second synthetic CSV. The container ran with a read-only root, loopback-only networking, a non-root UID, and zero effective capabilities. Rust published and replayed a journaled preview with the worker limited to a single read-only socket directory. Production worker scheduling, XLSX support, and full deployment qualification remain open.
 
+The [Linux Compose fixture check](../quality/linux-compose-preview-smoke.json) ran that workflow in two offline containers and verified replay from a fresh Rust container. The consumer stack still requires the browser, inference supervisor, and guided onboarding.
+
 ## 5. Workstream sequencing
 
 ### Build a complete thin workflow first

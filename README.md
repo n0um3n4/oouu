@@ -86,6 +86,8 @@ Build the Rust driver with `cargo build --locked -p oouu-core --bin sales_fixtur
 
 Run `make fixture-worker-check` as a non-root user on a Linux Docker host. The check builds the pinned worker, verifies the reviewed preview and an exact MXN CSV summary, and runs the Rust workflow with an isolated worker. It checks that the worker sees only the read-only socket directory and that Rust can replay the journaled preview. The fixture driver uses `sales_fixture isolated <socket-path> [artifact-directory]` with a worker provisioned by a trusted launcher.
 
+Run `make compose-preview-check` on a local Linux Docker host with Compose to build the two pinned images and run the fixture with networking disabled in both containers. The check replays the saved preview from a fresh core container and removes its temporary project. See the [Linux Compose preview result](quality/linux-compose-preview-smoke.json).
+
 ## Delivery boundaries
 
 The project name is descriptive and provisional. See the [source license](LICENSE). Upstream inference engines, models, dependencies, and Docker Desktop have their own terms. Public availability of weights does not establish redistribution or commercial-use permission.

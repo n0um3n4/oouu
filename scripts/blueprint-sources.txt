@@ -31,6 +31,7 @@ crates/core/tests/model_candidate.rs
 crates/core/tests/sales_fixture.rs
 crates/core/tests/tool_run.rs
 crates/core/tests/workflow.rs
+deploy/compose.preview.yaml
 deploy/compose.reference.yaml
 deploy/preview-core.Dockerfile
 deploy/worker.Dockerfile
@@ -93,6 +94,7 @@ quality/coverage.json
 quality/demo-result.json
 quality/future-target-checks.json
 quality/gates.json
+quality/linux-compose-preview-smoke.json
 quality/linux-cpu-smoke.json
 quality/linux-guided-sales-smoke.json
 quality/linux-offline-smoke.json
@@ -109,6 +111,7 @@ scripts/blueprint-sources.txt
 scripts/build_preview_core.py
 scripts/check_coverage.py
 scripts/check_fixture_container.py
+scripts/check_preview_compose.py
 scripts/demo.py
 scripts/evaluate_sales_mapping.py
 scripts/package_blueprint.py
@@ -121,6 +124,7 @@ tests/test_evaluate_sales_mapping.py
 tests/test_fixture_container.py
 tests/test_model_fixture_contracts.py
 tests/test_package_blueprint.py
+tests/test_preview_compose.py
 tests/test_run_tests.py
 tests/test_sales_csv.py
 tests/test_sales_source.py

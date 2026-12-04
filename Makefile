@@ -4,11 +4,11 @@ PYTHON ?= $(if $(wildcard .venv/bin/python),.venv/bin/python,python3)
 
 .PHONY: help bootstrap test test-spec validate docs-check lint check demo coverage package clean \
         runtime-check rust-check rust-coverage rust-demo worker-check ui-check benchmark docker-check \
-        fixture-worker-check fixture-worker-coverage
+        fixture-worker-check fixture-worker-coverage compose-preview-check
 
 help: ## Show implemented blueprint commands and future-runtime boundaries.
 	@printf '%s\n' 'Implemented: bootstrap test validate docs-check lint check demo coverage package clean' \
-	  'Preview checks: rust-check rust-coverage rust-demo fixture-worker-check fixture-worker-coverage' \
+	  'Preview checks: rust-check rust-coverage rust-demo fixture-worker-check fixture-worker-coverage compose-preview-check' \
 	  'Future implementation gates: runtime-check worker-check ui-check benchmark docker-check' \
 	  'The Rust fixture driver runs the bundled sales demo. Product runtime gates remain separate.'
 
@@ -73,6 +73,9 @@ fixture-worker-coverage: ## Enforce line and branch coverage for the Python work
 fixture-worker-check: ## Verify the synthetic worker and Rust workflow using Docker.
 	cargo build --locked -p oouu-core --bin sales_fixture --target-dir target
 	"$(PYTHON)" scripts/check_fixture_container.py target/debug/sales_fixture
+
+compose-preview-check: ## Run the bundled offline fixture in a temporary Compose project.
+	"$(PYTHON)" -m scripts.check_preview_compose
 
 worker-check:
 	@test -f workers/pyproject.toml || { printf '%s\n' 'BLOCKED: production Python worker is not implemented.'; exit 2; }

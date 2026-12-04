@@ -8,6 +8,8 @@
 
 Use **Docker Compose for the application services and a loopback browser interface**. Serve the built UI from the Rust application so an extra frontend server is unnecessary in normal use. Package Python spreadsheet dependencies inside versioned worker images. Keep local state in persistent volumes and mount only explicitly selected input/output locations.
 
+The [Linux fixture preview](../deploy/compose.preview.yaml) uses a temporary project with two offline services and a private Unix socket. The Rust service owns the journal and artifact directory. The worker has read-only access to the socket directory. The check starts a fresh Rust container to replay the completed synthetic preview. [Recorded Linux check](../quality/linux-compose-preview-smoke.json)
+
 Use a pinned llama.cpp CPU container as the portable inference baseline. Provide separately qualified adapters for Docker Model Runner and an explicitly configured native host inference service. That allows Apple Silicon acceleration and other host-specific capabilities without pretending all container backends have identical hardware access.
 
 The normal consumer distribution requires a supported thin launcher/setup helper to check prerequisites, establish the authenticated local session, start/stop the Compose project, manage approved folder grants, and open the browser. It is not an agent tool and must not expose arbitrary container management through the web UI. A native UI shell such as Tauri remains optional; advanced users may use the separately documented manual Compose setup. Consumer betas may qualify a subset of the intended Windows/macOS/Linux v1 matrix and must publish that subset.

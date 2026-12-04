@@ -1,0 +1,51 @@
+name: oouu-fixture-preview
+
+x-offline-service: &offline-service
+  network_mode: none
+  user: "${OOUU_PREVIEW_USER:?Provide the non-root preview UID and GID}"
+  pull_policy: never
+  read_only: true
+  init: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  mem_limit: 128m
+  memswap_limit: 128m
+  cpus: 1
+  pids_limit: 32
+  environment:
+    ALL_PROXY: ""
+    all_proxy: ""
+    FTP_PROXY: ""
+    ftp_proxy: ""
+    HTTP_PROXY: ""
+    http_proxy: ""
+    HTTPS_PROXY: ""
+    https_proxy: ""
+    NO_PROXY: ""
+    no_proxy: ""
+
+services:
+  core:
+    <<: *offline-service
+    image: "${OOUU_PREVIEW_CORE_IMAGE:?Build the pinned preview core image}"
+    command: ["isolated", "/ipc/job.sock", "/artifacts"]
+    volumes:
+      - type: bind
+        source: "${OOUU_PREVIEW_IPC:?Provision a fresh private socket directory}"
+        target: /ipc
+        bind: {create_host_path: false}
+      - type: bind
+        source: "${OOUU_PREVIEW_ARTIFACTS:?Provision a private artifact directory}"
+        target: /artifacts
+        bind: {create_host_path: false}
+
+  worker:
+    <<: *offline-service
+    image: "${OOUU_PREVIEW_WORKER_IMAGE:?Build the pinned fixture worker image}"
+    command: ["--socket", "/ipc/job.sock"]
+    volumes:
+      - type: bind
+        source: "${OOUU_PREVIEW_IPC:?Provision a fresh private socket directory}"
+        target: /ipc
+        read_only: true
+        bind: {create_host_path: false}

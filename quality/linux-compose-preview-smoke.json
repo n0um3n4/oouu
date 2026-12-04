@@ -1,0 +1,13 @@
+{
+  "status": "passed",
+  "scope": "two-service synthetic sales fixture, no model or email",
+  "platform": "linux-x86_64",
+  "docker_engine": "28.5.2+dfsg4",
+  "docker_compose": "v5.1.3",
+  "core_image_id": "sha256:2eb4ffeeb37de38dfbddec87c345a5859ef6e09aa5ae47d786492e6162e2a725",
+  "worker_image_id": "sha256:daf9fb13410bcddac8403c250d6d530c9df842f1ef731963e0c01df7ebd77b47",
+  "network_mode": "none for both services",
+  "core_mounts": ["/artifacts:rw", "/ipc:rw"],
+  "worker_mounts": ["/ipc:ro"],
+  "preview": "matched the reviewed fixture on replay from a fresh core container"
+}

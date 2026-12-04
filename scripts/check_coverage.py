@@ -53,7 +53,8 @@ def main() -> None:
             coverage_summary(report, paths, scope, minimum["line_percent"], minimum["branch_percent"])
             for paths, scope in (
                 (WORKER_FILES, "synthetic sales worker"),
-                (("scripts/build_preview_core.py", "scripts/check_fixture_container.py"),
+                (("scripts/build_preview_core.py", "scripts/check_fixture_container.py",
+                  "scripts/check_preview_compose.py"),
                  "Docker fixture qualification harness"),
             )
         ]
