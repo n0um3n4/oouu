@@ -103,6 +103,34 @@ class FixtureContainerTests(unittest.TestCase):
                     check.run_worker("sha256:fixture", b"fixture")
                 self.assertEqual([call.args[0][1] for call in run.call_args_list], ["create", "rm"])
 
+    def test_memory_probe_requires_a_kernel_oom_after_the_fixture_starts(self) -> None:
+        created = CompletedProcess([], 0)
+        started = b"memory fixture started\n"
+        with patch.object(check.subprocess, "run") as run, patch.object(check.subprocess, "check_output") as output:
+            limits = "33554432 33554432 1000000000 32\n"
+            run.side_effect = [created, CompletedProcess([], 137, started), created]
+            output.side_effect = [limits, b"true 137\n"]
+            self.assertIn("32 MiB", check.verify_memory_limit("sha256:fixture"))
+            create, start, cleanup = [call.args[0] for call in run.call_args_list]
+            name = create[create.index("--name") + 1]
+            for flag in ("--memory", "--memory-swap"):
+                self.assertEqual(create[create.index(flag) + 1], "32m")
+            self.assertIn("none", create)
+            self.assertEqual(start, ["docker", "start", "--attach", name])
+            self.assertEqual(cleanup, ["docker", "rm", "--force", name])
+
+            for exit_code, stdout, state in (
+                (0, started, b"false 0"),
+                (137, b"", b"true 137"),
+                (137, started, b"false 137"),
+            ):
+                with self.subTest(exit_code=exit_code, stdout=stdout, state=state):
+                    run.side_effect = [created, CompletedProcess([], exit_code, stdout), created]
+                    output.side_effect = [limits, state]
+                    with self.assertRaisesRegex(AssertionError, "expected memory-limit termination"):
+                        check.verify_memory_limit("sha256:fixture")
+                    self.assertEqual(run.call_args.args[0][1:3], ["rm", "--force"])
+
     def test_qualification_requires_every_check(self) -> None:
         driver = Path("/synthetic/sales_fixture")
         expected = check.RESPONSE + (check.ROOT / "quality/demo-result.json").read_bytes()
@@ -123,10 +151,14 @@ class FixtureContainerTests(unittest.TestCase):
         mismatch = CompletedProcess([], 0, b"unexpected", b"")
         with patch.object(check, "build_image", return_value="sha256:fixture"), \
              patch.object(check, "run_worker") as run, \
+             patch.object(check, "verify_memory_limit", return_value="verified fixture limit") as limit, \
              patch.object(check, "run_socket_workflow") as slot, \
              patch.object(check, "run_xlsx_socket") as xlsx_slot:
             run.side_effect = [success, summary, xlsx_summary, formula, rejected, isolated]
-            self.assertEqual(check.qualify(driver)["status"], "passed")
+            report = check.qualify(driver)
+            self.assertEqual(report["status"], "passed")
+            self.assertEqual(report["memory_pressure"], "verified fixture limit")
+            limit.assert_called_once_with("sha256:fixture")
             slot.assert_called_once_with("sha256:fixture", driver, success.stdout[len(check.RESPONSE):])
             xlsx_slot.assert_called_once_with("sha256:fixture", driver, workbook, xlsx_fields)
             for results, reason in (

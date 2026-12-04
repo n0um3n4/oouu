@@ -4,7 +4,7 @@ import argparse
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, contextmanager
 import csv
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from hashlib import sha256
 import json
 from io import StringIO
@@ -132,15 +132,17 @@ def build_image(
 @contextmanager
 def prepared_container(
     name: str, options: list[str], *, env: dict[str, str] | None = None,
+    limits: ResourceLimits = PREVIEW_LIMITS,
 ) -> Iterator[str]:
     prepared = False
     try:
         subprocess.run(
-            ["docker", "create", "--pull", "never", "--name", name, *RUN_LIMITS, *options],
+            ["docker", "create", "--pull", "never", "--name", name,
+             *ISOLATION_ARGS, *limits.docker_args(), *options],
             capture_output=True, timeout=120, check=True, env=env,
         )
         prepared = True
-        PREVIEW_LIMITS.verify(name, env)
+        limits.verify(name, env)
         yield name
     finally:
         subprocess.run(["docker", "rm", "--force", name], capture_output=True,
@@ -159,6 +161,34 @@ def run_worker(image: str, input_bytes: bytes, *, probe: bool = False) -> subpro
             ["docker", "start", "--attach", "--interactive", name],
             input=input_bytes, capture_output=True, timeout=CONTAINER_OPERATION_TIMEOUT, check=False,
         )
+
+
+def verify_memory_limit(image: str) -> str:
+    """Exercise the kernel memory limit with a bounded synthetic allocation."""
+    limits = replace(PREVIEW_LIMITS, memory_mib=32)
+    script = f"""
+import mmap
+
+print("memory fixture started", flush=True)
+with mmap.mmap(-1, {limits.memory_bytes + 1024**2}) as pages:
+    for offset in range(0, len(pages), mmap.PAGESIZE):
+        pages[offset] = 1
+"""
+    name = f"oouu-memory-check-{uuid4().hex}"
+    options = ["--entrypoint", "python3", image, "-I", "-B", "-c", script]
+    with prepared_container(name, options, limits=limits):
+        result = subprocess.run(
+            ["docker", "start", "--attach", name],
+            capture_output=True, timeout=CONTAINER_OPERATION_TIMEOUT, check=False,
+        )
+        termination = subprocess.check_output(
+            ["docker", "inspect", "--format", "{{.State.OOMKilled}} {{.State.ExitCode}}", name],
+            timeout=5,
+        )
+        observed = result.returncode, result.stdout, termination.strip()
+        if observed != (137, b"memory fixture started\n", b"true 137"):
+            raise AssertionError("Docker did not record the fixture's expected memory-limit termination")
+    return f"Docker recorded an OOM kill at a {limits.memory_mib} MiB memory limit"
 
 
 def verify_socket_mount(container: str, slot: Path, env: dict[str, str] | None) -> None:
@@ -276,6 +306,7 @@ def qualify(driver: Path, root: Path = ROOT) -> dict[str, str]:
     probe.check_returncode()
     if probe.stdout != b"fixture worker isolation verified\n":
         raise AssertionError("container isolation probe did not complete")
+    memory_pressure = verify_memory_limit(image)
     run_socket_workflow(image, driver, reviewed)
     run_xlsx_socket(image, driver, workbook, xlsx_expected)
     return {"status": "passed", "worker": "synthetic sales fixture",
@@ -284,6 +315,7 @@ def qualify(driver: Path, root: Path = ROOT) -> dict[str, str]:
             "xlsx_formula": "rejected cached formula value",
             "rust_xlsx_summary": "matched the XLSX evidence through the read-only socket mount",
             "unframed_input": "rejected",
+            "memory_pressure": memory_pressure,
             "isolation": "non-root, loopback only, read-only root, zero capabilities",
             "rust_workflow": "published and replayed through a read-only socket mount"}
 

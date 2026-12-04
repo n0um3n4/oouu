@@ -97,7 +97,7 @@ Set `OOUU_MODEL_CANDIDATE=qwen2.5-1.5b-q4-k-m` and supply the pinned larger mode
 
 Build the Rust driver with `cargo build --locked -p oouu-core --bin sales_fixture`, then run `python3 -m scripts.assist_sales_mapping BACKEND_ARCHIVE MODEL_GGUF` for the guided local fixture. The candidate sees the synthetic header names. The operator must type the supported amount column before the Rust demo calculates a report and unsent draft.
 
-Run `make fixture-worker-check` as a non-root user on a Linux Docker host. It checks the reviewed preview, exact CSV and XLSX summaries, and rejection of cached formulas. It also checks journal replay and the Rust XLSX result through a read-only worker socket mount. The fixture driver uses `sales_fixture isolated <socket-path> [artifact-directory]` with a worker provisioned by a trusted launcher.
+Run `make fixture-worker-check` as a non-root user on a Linux Docker host. It checks the reviewed preview, exact CSV and XLSX summaries, rejection of cached formulas, and memory-limit enforcement in a disposable 32 MiB container. It also checks journal replay and the Rust XLSX result through a read-only worker socket mount. The fixture driver uses `sales_fixture isolated <socket-path> [artifact-directory]` with a worker provisioned by a trusted launcher.
 
 Use `sales_fixture summarize-csv isolated <socket-path>` or `sales_fixture summarize-xlsx isolated <socket-path>` with selected bytes on standard input and a pre-provisioned worker. The preview accepts up to 1 MiB and 1,000 data rows with the fixed `order_id,currency,amount` header. CSV uses UTF-8 and comma delimiters. XLSX requires one visible `Sales` sheet with supported values. Rust checks the result frame, source digest, coordinates, and exact MXN result format before printing the summary. A Python interpreter path is available for synthetic tests.
 
@@ -154,7 +154,7 @@ restored=$(target/debug/sales_fixture copy-state "$backup" /path/to/recovery)
 python3 -m scripts.launch_preview --demos-only --state-dir "$restored"
 ```
 
-On a local Linux Docker and Compose host, use `make preview-preflight` to check the engine, the worker resource controls, and the Compose plugin. Install the locked UI dependencies with Node 22.22.2 and run the developer preview.
+On a local Linux Docker and Compose host, use `make preview-preflight` to check the engine, its reported memory capacity, the worker resource controls, and the Compose plugin. The two-service preview requires 256 MiB of engine capacity for its configured container limits. Install the locked UI dependencies with Node 22.22.2 and run the developer preview.
 
 ```bash
 npm --prefix apps/ui ci --ignore-scripts
