@@ -1,5 +1,6 @@
 //! Loopback HTTP entry point for the developer preview.
 
+mod assets;
 mod history;
 mod session;
 
@@ -11,12 +12,14 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use assets::Assets;
 use history::{History, RunOperation};
 use http_body_util::Full;
 use hyper::body::Bytes;
 use hyper::header::{
-    AUTHORIZATION, CACHE_CONTROL, CONTENT_LENGTH, CONTENT_TYPE, HOST, HeaderName, HeaderValue,
-    ORIGIN, TRANSFER_ENCODING, WWW_AUTHENTICATE, X_CONTENT_TYPE_OPTIONS,
+    AUTHORIZATION, CACHE_CONTROL, CONTENT_LENGTH, CONTENT_SECURITY_POLICY, CONTENT_TYPE, HOST,
+    HeaderName, HeaderValue, ORIGIN, REFERRER_POLICY, TRANSFER_ENCODING, WWW_AUTHENTICATE,
+    X_CONTENT_TYPE_OPTIONS,
 };
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
@@ -37,6 +40,7 @@ struct LocalService {
     origin: String,
     session: Session,
     history: Option<Arc<History>>,
+    assets: Option<Assets>,
 }
 
 #[tokio::main(flavor = "current_thread")]
@@ -47,14 +51,19 @@ async fn main() -> Result<(), Box<dyn Error>> {
         None => 8787,
     };
     let directory = arguments.next();
+    let ui = arguments.next();
     if arguments.next().is_some() {
-        return Err("usage: oouu-api [port] [artifact-directory]".into());
+        return Err("usage: oouu-api [port] [artifact-directory] [ui-directory]".into());
     }
     let history = directory
         .as_ref()
         .map(|path| History::open(Path::new(path)))
         .transpose()?
         .map(Arc::new);
+    let assets = ui
+        .as_ref()
+        .map(|path| Assets::open(Path::new(path)))
+        .transpose()?;
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await?;
     let authority = listener.local_addr()?.to_string();
     let origin = format!("http://{authority}");
@@ -66,6 +75,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         origin,
         session,
         history,
+        assets,
     });
     tokio::select! {
         result = serve(listener, service) => result?,
@@ -122,6 +132,12 @@ impl LocalService {
         }
         let now = Instant::now();
         let path = request.uri().path_and_query().map(|value| value.as_str());
+        if request.method() == Method::GET
+            && let Some((assets, path)) = self.assets.as_ref().zip(path)
+            && let Some(response) = assets.get(path)
+        {
+            return response;
+        }
         match (request.method(), path) {
             (&Method::POST, Some("/api/session")) => {
                 match bearer(headers).and_then(|candidate| self.session.redeem(candidate, now)) {
@@ -189,17 +205,35 @@ fn unauthorized() -> Reply {
 }
 
 fn json(status: StatusCode, body: impl Into<Bytes>) -> Reply {
+    response(status, "application/json", body)
+}
+
+fn response(status: StatusCode, mime: &'static str, body: impl Into<Bytes>) -> Reply {
     let mut response = Response::new(Full::new(body.into()));
     *response.status_mut() = status;
     response
         .headers_mut()
-        .insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+        .insert(CONTENT_TYPE, HeaderValue::from_static(mime));
     response
         .headers_mut()
         .insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
     response
         .headers_mut()
         .insert(X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+    response
+        .headers_mut()
+        .insert(REFERRER_POLICY, HeaderValue::from_static("no-referrer"));
+    response.headers_mut().insert(
+        "cross-origin-resource-policy",
+        HeaderValue::from_static("same-origin"),
+    );
+    response.headers_mut().insert(
+        CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static(
+            "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; \
+             form-action 'none'; base-uri 'none'; frame-ancestors 'none'",
+        ),
+    );
     response
 }
 
@@ -215,6 +249,7 @@ mod tests {
             origin: format!("http://{authority}"),
             session: Session::new(Instant::now()).unwrap().0,
             history: None,
+            assets: None,
         };
         for (uri, hosts, expected) in [
             ("/health", vec![authority], StatusCode::OK),

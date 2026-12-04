@@ -26,10 +26,11 @@ impl Drop for Preview {
 }
 
 impl Preview {
-    fn launch(directory: Option<&Path>) -> Self {
+    fn launch(directory: Option<&Path>, ui: Option<&Path>) -> Self {
         let mut child = Command::new(env!("CARGO_BIN_EXE_oouu-api"))
             .arg("0")
             .args(directory)
+            .args(ui)
             .stdout(Stdio::piped())
             .spawn()
             .unwrap();
@@ -95,7 +96,7 @@ fn body(response: &str) -> &str {
 
 #[test]
 fn serves_health_on_loopback_and_limits_http_headers() {
-    let preview = Preview::launch(None);
+    let preview = Preview::launch(None, None);
     let response = preview.request("GET", "/health", "");
     assert!(response.starts_with("HTTP/1.1 200 "));
     assert!(response.ends_with(r#"{"status":"ok"}"#));
@@ -111,7 +112,7 @@ fn serves_health_on_loopback_and_limits_http_headers() {
 
 #[test]
 fn pairing_binds_a_one_use_code_to_the_local_origin() {
-    let preview = Preview::launch(None);
+    let preview = Preview::launch(None, None);
     let path = "/api/session";
     let expect_status = |method, headers: &str, status| {
         let response = preview.request(method, path, headers);
@@ -153,7 +154,7 @@ fn pairing_binds_a_one_use_code_to_the_local_origin() {
 fn history_and_replay_require_pairing_and_a_verified_completed_run() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path();
-    let preview = Preview::launch(Some(root));
+    let preview = Preview::launch(Some(root), None);
     assert!(
         preview
             .request("GET", "/api/runs", "")
@@ -232,7 +233,7 @@ fn history_and_replay_require_pairing_and_a_verified_completed_run() {
 
 #[test]
 fn invalid_arguments_fail_before_binding() {
-    for arguments in [vec!["invalid"], vec!["0", "missing", "extra"]] {
+    for arguments in [vec!["invalid"], vec!["0", ".", ".", "extra"]] {
         let result = Command::new(env!("CARGO_BIN_EXE_oouu-api"))
             .args(arguments)
             .output()
@@ -248,7 +249,7 @@ fn cancellation_is_durable_and_requires_an_authenticated_same_origin_post() {
     let database = directory.path().join("runs.sqlite3");
     let mut journal = RunJournal::open(&database).unwrap();
     let run = journal.begin("public-fixture", b"fixture").unwrap();
-    let preview = Preview::launch(Some(directory.path()));
+    let preview = Preview::launch(Some(directory.path()), None);
     let origin = format!("Origin: {}\r\n", preview.origin);
     let token = preview.pair();
     let authorized = format!("{origin}{token}");
@@ -286,4 +287,54 @@ fn cancellation_is_durable_and_requires_an_authenticated_same_origin_post() {
             .starts_with("HTTP/1.1 409 ")
     );
     preview.stop();
+}
+
+#[test]
+fn serves_only_the_bounded_ui_files_with_a_same_origin_policy() {
+    let directory = tempfile::tempdir().unwrap();
+    let state = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    let assets = [
+        ("/", "index.html", "text/html"),
+        ("/app.js", "app.js", "text/javascript"),
+        ("/contract.js", "contract.js", "text/javascript"),
+        ("/styles.css", "styles.css", "text/css"),
+    ];
+    for (_, name, _) in assets {
+        std::fs::write(root.join(name), name.as_bytes()).unwrap();
+    }
+    std::fs::write(root.join("private.txt"), b"public synthetic fixture").unwrap();
+    let preview = Preview::launch(Some(state.path()), Some(root));
+    for (path, name, media) in assets {
+        let response = preview.request("GET", path, "");
+        assert!(response.starts_with("HTTP/1.1 200 "));
+        assert!(response.contains(&format!("content-type: {media}; charset=utf-8")));
+        assert!(response.contains("content-security-policy: default-src 'none';"));
+        assert!(response.contains("frame-ancestors 'none'"));
+        assert!(response.contains("cross-origin-resource-policy: same-origin"));
+        assert_eq!(body(&response), name);
+    }
+    for path in [
+        "/private.txt",
+        "/index.html",
+        "/%2e%2e/private.txt",
+        "/app.js?raw=1",
+    ] {
+        assert!(
+            preview
+                .request("GET", path, "")
+                .starts_with("HTTP/1.1 404 ")
+        );
+    }
+    preview.stop();
+
+    std::fs::write(root.join("app.js"), vec![b'x'; 65537]).unwrap();
+    let result = Command::new(env!("CARGO_BIN_EXE_oouu-api"))
+        .arg("0")
+        .arg(state.path())
+        .arg(root)
+        .output()
+        .unwrap();
+    assert!(!result.status.success());
+    assert!(result.stdout.is_empty());
 }

@@ -9,6 +9,7 @@ README.md
 SECURITY.md
 VALIDATION_REPORT.md
 crates/api/Cargo.toml
+crates/api/src/assets.rs
 crates/api/src/history.rs
 crates/api/src/main.rs
 crates/api/src/session.rs
