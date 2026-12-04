@@ -11,6 +11,7 @@ from unittest.mock import Mock, patch
 from scripts import sales_import_broker as broker
 from scripts.import_worker_lease import ImportWorkerLease
 from scripts.summarize_local_sales import Format, SalesWorker, SnapshotRejected
+from scripts.preview_memory import InsufficientMemory, MemoryAdmissionError
 
 
 class BrowserImportBrokerTests(unittest.TestCase):
@@ -49,6 +50,12 @@ class BrowserImportBrokerTests(unittest.TestCase):
         broken = Mock(spec=socket.socket)
         broken.sendall.side_effect = BrokenPipeError()
         broker.send_reply(broken, b"unavailable\n")
+
+    def test_low_memory_keeps_admission_open_and_an_unusable_probe_closes_it(self) -> None:
+        self.worker.summarize.side_effect = InsufficientMemory("Free memory")
+        self.assertEqual(self.exchange(b"sales.csv.v1\ntable"), (True, b"low_memory\n"))
+        self.worker.summarize.side_effect = MemoryAdmissionError("Could not measure memory")
+        self.assertEqual(self.exchange(b"sales.csv.v1\ntable"), (False, b"unavailable\n"))
 
     def test_launcher_reaps_the_app_and_closes_a_failed_worker_socket(self) -> None:
         for failure, expected in [(None, b'ok\n{"total":"0.09"}'),

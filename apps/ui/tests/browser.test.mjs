@@ -152,6 +152,7 @@ async function exerciseImports(t, context, directory, report) {
 
   for (const [reply, status] of [
     ["rejected\n", "Could not verify a summary. Check the spreadsheet format and values."],
+    ["low_memory\n", "Not enough memory to start the import. Free memory and select the spreadsheet again."],
     ["unavailable\n", "The import could not finish. Restart the import preview to try again."],
   ]) {
     const sheet = Buffer.from("invalid workbook fixture");

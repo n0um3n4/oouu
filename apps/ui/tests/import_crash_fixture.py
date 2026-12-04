@@ -35,6 +35,22 @@ def pause_import(state: Path, checkpoint: Path) -> int:
         return launch(demos_only=True, state_dir=state, imports=True)
 
 
+def refuse_first_import(state: Path) -> int:
+    check_output = subprocess.check_output
+    first_sample = True
+
+    def observe(args, **options):
+        nonlocal first_sample
+        reply = check_output(args, **options)
+        if first_sample and args[:3] == ["docker", "start", "--attach"] and args[-1].startswith("oouu-headroom-"):
+            first_sample = False
+            return b"MemAvailable: 0 kB\n"
+        return reply
+
+    with patch.object(subprocess, "check_output", side_effect=observe):
+        return launch(demos_only=True, state_dir=state, imports=True)
+
+
 def check_container(identity: str) -> None:
     assert CONTAINER_ID.fullmatch(identity.encode("ascii"))
     engine = require_local_docker()
@@ -52,6 +68,8 @@ if __name__ == "__main__":
     pause = mode.add_parser("pause")
     pause.add_argument("state", type=Path)
     pause.add_argument("checkpoint", type=Path)
+    low_memory = mode.add_parser("low-memory-once")
+    low_memory.add_argument("state", type=Path)
     container = mode.add_parser("container")
     container.add_argument("identity")
     cleanup = mode.add_parser("cleanup")
@@ -59,6 +77,8 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.action == "pause":
         raise SystemExit(pause_import(args.state, args.checkpoint))
+    if args.action == "low-memory-once":
+        raise SystemExit(refuse_first_import(args.state))
     if args.action == "container":
         check_container(args.identity)
     else:

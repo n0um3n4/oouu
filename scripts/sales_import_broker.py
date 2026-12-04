@@ -9,6 +9,7 @@ from time import monotonic
 from scripts.check_preview_compose import require_local_docker
 from scripts.demo import read_request
 from scripts.import_worker_lease import open_import_lease
+from scripts.preview_memory import InsufficientMemory, MemoryAdmissionError
 from scripts.summarize_local_sales import Format, SalesWorker, SnapshotRejected, prepare_worker, sales_driver
 from tools.sales_table import MAX_SOURCE_BYTES
 
@@ -29,9 +30,11 @@ def process_import(connection: socket.socket, worker: SalesWorker) -> bool:
         return True
     try:
         summary = worker.summarize(format, snapshot)
+    except InsufficientMemory:
+        send_reply(connection, b"low_memory\n")
     except SnapshotRejected:
         send_reply(connection, b"rejected\n")
-    except (OSError, subprocess.SubprocessError, AssertionError):
+    except (MemoryAdmissionError, OSError, subprocess.SubprocessError, AssertionError):
         send_reply(connection, b"unavailable\n")
         return False
     else:

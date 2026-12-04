@@ -107,7 +107,7 @@ On a non-root Linux account with a local Docker engine, run the complete import 
 OOUU_SALES_FORMAT=csv OOUU_SALES_INPUT=examples/sales-previous.fixture.csv make sales-import
 ```
 
-Set `OOUU_SALES_INPUT` to one selected local file and `OOUU_SALES_FORMAT` to `csv` or `xlsx`. The launcher captures a stable byte snapshot, supplies it through a private socket, and prints the verified JSON after worker cleanup. The original file stays outside the container. The command keeps the snapshot in memory and makes summary retention an explicit choice by the caller.
+Set `OOUU_SALES_INPUT` to one selected local file and `OOUU_SALES_FORMAT` to `csv` or `xlsx`. The launcher captures a stable byte snapshot and checks that the Docker engine estimates at least 128 MiB of available memory before starting the worker. It supplies the snapshot through a private socket and prints the verified JSON after worker cleanup. The original file stays outside the container. The command keeps the snapshot in memory and makes summary retention an explicit choice by the caller.
 
 Run `make compose-preview-check` on a local Linux Docker host with Compose to build the two pinned images and run the fixture with networking disabled in both containers. The check replays the saved preview from a fresh core container and removes its temporary project. See the [Linux Compose preview result](quality/linux-compose-preview-smoke.json).
 
@@ -154,7 +154,7 @@ restored=$(target/debug/sales_fixture copy-state "$backup" /path/to/recovery)
 python3 -m scripts.launch_preview --demos-only --state-dir "$restored"
 ```
 
-On a local Linux Docker and Compose host, use `make preview-preflight` to check the engine, its reported memory capacity, the worker resource controls, and the Compose plugin. The two-service preview requires 256 MiB of engine capacity for its configured container limits. Install the locked UI dependencies with Node 22.22.2 and run the developer preview.
+On a local Linux Docker and Compose host, use `make preview-preflight` to check the engine, its reported memory capacity, the worker resource controls, and the Compose plugin. The two-service preview checks for 256 MiB of estimated available memory in the Docker engine before creating the project. Install the locked UI dependencies with Node 22.22.2 and run the developer preview.
 
 ```bash
 npm --prefix apps/ui ci --ignore-scripts
@@ -182,7 +182,7 @@ python3 -m scripts.sales_xlsx_fixture --cached-formula > "$samples/sales-cached-
 printf '%s\n' "$samples"
 ```
 
-Select `sales-values.xlsx` to verify MXN 0.09 or `sales-cached-formula.xlsx` to see the import rejected. Files use the CSV or value-only XLSX contract above. Each import uses a fresh offline worker. The default preview keeps the latest receipt in session memory.
+Select `sales-values.xlsx` to verify MXN 0.09 or `sales-cached-formula.xlsx` to see the import rejected. Files use the CSV or value-only XLSX contract above. The launcher checks current memory before starting a fresh offline worker. If the import is refused for low memory, free memory and select the spreadsheet again in the same session. The default preview keeps the latest receipt in session memory.
 
 To keep the latest receipt and verified summary across restarts, start the preview with a persistent private state directory.
 
@@ -195,7 +195,7 @@ Restart that command with the same state directory and Docker engine. The launch
 
 The private journal retains the receipt and verified summary. Selected file bytes stay in memory during processing. The state backup command includes the retained receipt and verifies its summary before publishing the copy.
 
-Run `make browser-imports-check` on the same Linux Docker host with the test Chromium installed. It verifies interruption recovery, completed-result replay after restart, both spreadsheet formats, and cached-formula rejection.
+Run `make browser-imports-check` on the same Linux Docker host with the test Chromium installed. It verifies interruption recovery, retry after a simulated low-memory reading, completed-result replay after restart, both spreadsheet formats, and cached-formula rejection.
 
 ## Delivery boundaries
 

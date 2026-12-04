@@ -51,6 +51,7 @@ const importMessages = {
   running: "Import is running. Check again in a moment.",
   complete: "Sales summary verified.",
   rejected: "Could not verify a summary. Check the spreadsheet format and values.",
+  low_memory: "Not enough memory to start the import. Free memory and select the spreadsheet again.",
   unavailable: "The import could not finish. Restart the import preview to try again.",
   interrupted: "Import interrupted. Select the spreadsheet again to start a new import.",
 };

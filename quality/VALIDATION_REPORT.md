@@ -4,12 +4,12 @@
 
 | Check | Observed result |
 | --- | --- |
-| `make rust-check` | 130 tests passed. Formatting and Clippy checks passed. |
-| `make rust-coverage` | Stable instrumentation measured 4,374 of 4,513 lines (96.92%) across the workspace. |
-| `make rust-branch-coverage` | Core measured 3,236 of 3,344 lines (96.77%) and 414 of 454 branches (91.19%). API measured 1,138 of 1,169 lines (97.35%) and 161 of 178 branches (90.45%). |
-| `make fixture-worker-coverage` | 197 Python tests passed. The worker covered 435 of 435 lines and 140 of 140 branches. The Docker harness covered 360 of 361 lines and 89 of 90 branches. The sales launcher covered 85 of 85 lines and 12 of 12 branches. The browser import broker covered 67 of 67 lines and 8 of 8 branches. The import lease covered 133 of 133 lines and 26 of 26 branches. The CPU harness covered 185 of 189 lines and 44 of 48 branches. |
+| `make rust-check` | 131 tests passed. Formatting and Clippy checks passed. |
+| `make rust-coverage` | Stable instrumentation measured 4,460 of 4,600 lines (96.96%) across the workspace. |
+| `make rust-branch-coverage` | Core measured 3,302 of 3,410 lines (96.83%) and 418 of 458 branches (91.27%). API measured 1,158 of 1,190 lines (97.31%) and 161 of 178 branches (90.45%). |
+| `make fixture-worker-coverage` | 202 Python tests passed. The worker covered 435 of 435 lines and 140 of 140 branches. The Docker harness covered 388 of 389 lines and 93 of 94 branches. The sales launcher covered 89 of 89 lines and 12 of 12 branches. The browser import broker covered 70 of 70 lines and 8 of 8 branches. The import lease covered 133 of 133 lines and 26 of 26 branches. The CPU harness covered 185 of 189 lines and 44 of 48 branches. |
 | `make fixture-worker-check` | Docker verified the configured limits before starting the worker. The isolation probe and exact CSV and XLSX results passed. Docker reported an OOM kill after the synthetic allocation began in a disposable 32 MiB container. |
-| `make ui-preview-check` | Contract unit tests measured 100% lines and branches. Chromium measured 96.93% of application lines and 97.47% of application branches. |
+| `make ui-preview-check` | Contract unit tests measured 100% lines and branches. Chromium measured 96.93% of application lines and 97.52% of application branches. |
 | `make browser-imports-check` | Killing the launcher closed the loopback service on Linux x86-64 with Docker 28.5.2+dfsg4. Restarting with the same private state directory reaped the abandoned container by its full ID. Chromium displayed the interrupted receipt and ran a new import. A second restart reopened the verified MXN 3.50 CSV summary after removal of the selected file. The XLSX summary totaled MXN 0.09, and the cached-formula workbook was rejected. |
 | `make demos` | Reports from all seven bundled examples contained the expected inputs and source digests. |
 | `make sales-import` | On Linux x86-64, a single-use offline worker and Rust verifier produced exact totals of MXN 3.50 for the selected synthetic CSV and MXN 0.09 for the selected synthetic XLSX. A cached-formula workbook was rejected before returning a summary. |
@@ -19,13 +19,15 @@
 | `make model-candidate-benchmark` | A Linux CPU evaluation ran 20 synthetic cases in an isolated network namespace. It completed in 34.9 seconds and graded 13 of 20 correct, including 5 of 8 held-out cases. [Recorded benchmark](linux-model-candidate-benchmark.json) |
 | `make model-candidate-benchmark` with the 1.5B profile | The reference candidate reproduced 17 of 20 correct and 7 of 8 held-out on the same corpus in two offline runs. The recorded command took 57.2 seconds and measured 1,813,712 KiB peak RSS for the largest child process. [Reference benchmark](linux-model-reference-benchmark.json) |
 | Git review policy | Eight unit and end-to-end tests passed with 100% line and branch coverage. |
-| Source packaging | The archive passed ZIP integrity, allowlist, length and SHA-256 checks for 216 files. |
+| Source packaging | The archive passed ZIP integrity, allowlist, length and SHA-256 checks for 218 files. |
 
 Chromium paired with the loopback service, displayed the exact synthetic MXN total and unsent draft, showed an error when Rust rejected an altered artifact, and requested cancellation of a stalled fixture worker. It also ran all seven examples, retried an accepted request after losing its response, and reopened the original history and source digest in a fresh browser session from a state copy. The pairing and review screens passed automated accessibility checks, including the review screen at a narrow viewport.
 
 Workflow lease tests used temporary SQLite journals to reject a superseded generation, roll back an unsuccessful claim or retirement, and preserve a cancellation when the lease expired. The driver closed the stalled worker's socket and recorded a completed selection and an interrupted summary. After killing a separate fixture driver, recovery retired the saved lease and completed the next queued demo under a newer generation. A schema 6 journal migrated and retained its pending demo.
 
 The retry tests verified that a failed admission left the interrupted run and queue intact. The paired API accepted one follow-up for a matching interrupted demo. Chromium dropped the first acceptance response, retried the same request, opened the completed report, and verified its source-run link after restoring a state copy.
+
+The memory probe ran inside the local Docker engine with no mounted files. Boundary tests refused an insufficient or unusable sample before worker provisioning. With an injected zero-headroom result, Chromium reopened the low-memory receipt after refresh and verified a new import in the same session. A separate journal test restored a low-memory receipt from backup and committed the next verified summary. The Compose runtime passed its headroom check before project creation.
 
 The deterministic import test recovered a lost upload response using the original receipt key, reopened the verified result on refresh, handled oversized selections and worker failure, and passed automated accessibility checks at a narrow viewport. A failed journal admission dispatched zero worker requests. The Docker check used a long state path containing spaces and a comma. After shutdown the state directory held the SQLite database, its lock file and an empty worker scope.
 

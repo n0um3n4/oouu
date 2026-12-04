@@ -69,6 +69,7 @@ class LocalSalesTests(unittest.TestCase):
 
         with patch.object(sales, "require_local_docker", return_value=engine), \
              patch.object(sales, "require_worker_host") as preflight, \
+             patch.object(sales, "require_engine_headroom") as headroom, \
              patch.object(sales, "build_image", return_value="sha256:reviewed") as build, \
              patch.object(sales, "isolated_worker_slot", side_effect=slot), \
              patch.object(sales.subprocess, "check_output", return_value=b"verified output") as run:
@@ -81,6 +82,8 @@ class LocalSalesTests(unittest.TestCase):
                 )
             self.assertEqual(build.call_args.kwargs["env"]["DOCKER_HOST"], engine.endpoint)
             preflight.assert_called_with(build.call_args.kwargs["env"], compose=False)
+            self.assertEqual(headroom.call_count, 2)
+            headroom.assert_called_with("sha256:reviewed", build.call_args.kwargs["env"], 128 * 1024**2)
             run.side_effect = subprocess.CalledProcessError(1, [str(self.driver)])
             with self.assertRaisesRegex(sales.SnapshotRejected, "Could not verify the XLSX"):
                 sales.summarize(sales.Format.XLSX, self.source, self.root)
@@ -92,11 +95,27 @@ class LocalSalesTests(unittest.TestCase):
         lease.lock_fd = 42
         lease.worker.return_value = nullcontext(endpoint)
         worker = sales.SalesWorker(self.driver, "sha256:reviewed", {}, lease)
-        with patch.object(sales.subprocess, "check_output", return_value=b"reviewed") as run:
+        with patch.object(sales, "require_engine_headroom"), \
+             patch.object(sales.subprocess, "check_output", return_value=b"reviewed") as run:
             self.assertEqual(worker.summarize(sales.Format.CSV, self.fixture), b"reviewed")
         lease.worker.assert_called_once_with(worker.image)
         self.assertEqual(run.call_args.kwargs["pass_fds"], (42,))
         self.assertEqual(run.call_args.kwargs["cwd"], endpoint.parent)
+
+    def test_memory_refusal_prevents_provisioning_and_snapshot_dispatch(self) -> None:
+        lease = Mock(spec=sales.ImportWorkerLease)
+        for retention in (None, lease):
+            worker = sales.SalesWorker(self.driver, "sha256:reviewed", {}, retention)
+            with self.subTest(retention=retention is not None), \
+                 patch.object(sales, "require_engine_headroom",
+                              side_effect=sales.MemoryAdmissionError("Free memory and try again.")), \
+                 patch.object(sales, "isolated_worker_slot") as slot, \
+                 patch.object(sales.subprocess, "check_output") as run:
+                with self.assertRaisesRegex(sales.MemoryAdmissionError, "Free memory"):
+                    worker.summarize(sales.Format.CSV, self.fixture)
+                slot.assert_not_called()
+                run.assert_not_called()
+        lease.worker.assert_not_called()
 
     def test_checks_assets_and_file_before_building_the_worker(self) -> None:
         with patch.object(sales, "require_local_docker") as engine, patch.object(sales, "build_image") as build:
@@ -121,6 +140,7 @@ class LocalSalesTests(unittest.TestCase):
             self.assertEqual(output.buffer.getvalue(), b"reviewed")
             for error, status, detail in [
                 (sales.SnapshotRejected("invalid snapshot"), 2, "invalid snapshot"),
+                (sales.MemoryAdmissionError("Free memory and try again."), 1, "Free memory"),
                 (subprocess.TimeoutExpired("docker", 5), 1, "could not finish"),
             ]:
                 run.side_effect = error

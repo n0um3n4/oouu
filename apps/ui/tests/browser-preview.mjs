@@ -30,10 +30,8 @@ export async function readPreviewSession(child, fromLauncher = false) {
   return { origin, code };
 }
 
-export async function demoLauncher(t, python, stateDirectory, options = []) {
-  const { child, exited } = start(t, python, [
-    "-B", "-m", "scripts.launch_preview", "--demos-only", "--state-dir", stateDirectory, ...options,
-  ], "SIGINT");
+export async function previewLauncher(t, python, args) {
+  const { child, exited } = start(t, python, args, "SIGINT");
   const session = await readPreviewSession(child, true);
   return {
     ...session,
@@ -42,4 +40,10 @@ export async function demoLauncher(t, python, stateDirectory, options = []) {
       assert.deepEqual(await exited, [130, null]);
     },
   };
+}
+
+export function demoLauncher(t, python, stateDirectory, options = []) {
+  return previewLauncher(t, python, [
+    "-B", "-m", "scripts.launch_preview", "--demos-only", "--state-dir", stateDirectory, ...options,
+  ]);
 }

@@ -11,9 +11,10 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
-from scripts.check_fixture_container import ROOT, build_image, isolated_worker_slot
+from scripts.check_fixture_container import PREVIEW_LIMITS, ROOT, build_image, isolated_worker_slot
 from scripts.check_preview_compose import LocalDocker, require_local_docker, require_worker_host
 from scripts.import_worker_lease import ImportWorkerLease
+from scripts.preview_memory import MemoryAdmissionError, require_engine_headroom
 from tools.sales_table import MAX_SOURCE_BYTES
 
 
@@ -57,6 +58,7 @@ class SalesWorker:
     lease: ImportWorkerLease | None = None
 
     def summarize(self, format: Format, snapshot: bytes) -> bytes:
+        require_engine_headroom(self.image, self.environment, PREVIEW_LIMITS.memory_bytes)
         with ExitStack() as scope:
             if self.lease is None:
                 directory = scope.enter_context(TemporaryDirectory(prefix="oouu-sales-import-"))
@@ -110,6 +112,8 @@ def main() -> None:
         summary = summarize(options.format, options.file)
     except SnapshotRejected as error:
         parser.exit(2, f"{error}\n")
+    except MemoryAdmissionError as error:
+        parser.exit(1, f"{error}\n")
     except (OSError, subprocess.SubprocessError, AssertionError):
         parser.exit(1, "The isolated sales worker could not finish. Check your local Docker engine.\n")
     sys.stdout.buffer.write(summary)
