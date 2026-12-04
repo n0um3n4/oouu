@@ -184,7 +184,16 @@ printf '%s\n' "$samples"
 
 Select `sales-values.xlsx` to verify MXN 0.09 or `sales-cached-formula.xlsx` to see the import rejected. Files use the CSV or value-only XLSX contract above. Each import uses a fresh offline worker. The preview keeps the latest receipt in memory, and the import summary stays on the paired page.
 
-Run `make browser-imports-check` on the same Linux Docker host with the test Chromium installed to exercise both formats and the formula rejection through the browser and real worker.
+To recover an abandoned worker after a launcher crash, start the preview with a persistent private state directory.
+
+```sh
+make browser-import-assets
+python3 -m scripts.launch_preview --demos-only --imports --state-dir "$HOME/oouu-import-preview"
+```
+
+Restart that command with the same state directory and Docker engine. The launcher verifies and removes the interrupted worker before opening the next paired session. Pair again and select the source file to run a new import.
+
+Run `make browser-imports-check` on the same Linux Docker host with the test Chromium installed. It interrupts a real worker, restarts the launcher, then checks both formats and cached-formula rejection through the paired browser.
 
 ## Delivery boundaries
 
