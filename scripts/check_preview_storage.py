@@ -41,6 +41,21 @@ def checkpoint_wal(state: Path) -> None:
         assert (state / "runs.sqlite3-wal").stat().st_size == 0
 
 
+def qualify_state_preflight(state: Path, *, full: bool) -> None:
+    existing = sorted(state.iterdir())
+    result = subprocess.run(
+        [sys.executable, "-m", "scripts.launch_preview", "--preflight", "--demos-only", "--state-dir", state],
+        cwd=ROOT, capture_output=True, text=True, timeout=5,
+    )
+    if full:
+        assert result.returncode == 1 and "Free space" in result.stderr, result.stderr
+    else:
+        assert result.returncode == 0, result.stderr
+        report = json.loads(result.stdout)
+        assert report["state"]["journal_mode"] == "wal" and report["loopback"] == "passed"
+    assert sorted(state.iterdir()) == existing
+
+
 def preview_request(
     origin: str, method: str, path: str, headers: dict[str, str], body: bytes | None = None,
 ) -> tuple[int, dict]:
@@ -72,6 +87,7 @@ def qualify_api(state: Path, origin: str, code: str, broker: socket) -> None:
     checkpoint_wal(state)
     padding = state / "synthetic-padding"
     fill_filesystem(padding)
+    qualify_state_preflight(state, full=True)
     status, refusal = request("POST", route, request_headers)
     assert status == 507, (status, refusal)
     assert refusal == {"error": "Free space on the drive where OOUU saves runs, then try again."}
@@ -79,6 +95,7 @@ def qualify_api(state: Path, origin: str, code: str, broker: socket) -> None:
     assert not list(state.glob("*.blob"))
 
     padding.unlink()
+    qualify_state_preflight(state, full=False)
     for _ in range(2):
         assert request("POST", route, request_headers) == (202, {"id": "1"})
     report = saved_report(1)

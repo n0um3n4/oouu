@@ -1,38 +1,103 @@
 """Serve bundled workflow examples through the developer browser interface."""
 
 import argparse
-from contextlib import nullcontext
+from contextlib import closing, nullcontext
+from errno import EDQUOT, ENOSPC
+import json
 import os
 from pathlib import Path
+import socket
+import sqlite3
 import stat
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
-from scripts.check_preview_compose import ROOT, completed_artifacts
+from scripts.check_preview_compose import ROOT, completed_artifacts, require_local_docker, require_worker_host
 from scripts.import_worker_lease import LeaseError
 from scripts.sales_import_broker import launch_imports
 
 
-def private_state_directory(directory: Path) -> Path:
+def require_posix_state() -> None:
     if os.name != "posix":
         raise SystemExit("Persistent demo state requires POSIX directory permissions.")
+
+
+def require_private_state(info: os.stat_result) -> None:
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077:
+        raise SystemExit("Choose a private demo state directory owned by the current user.")
+
+
+def private_state_directory(directory: Path) -> Path:
+    require_posix_state()
     directory = directory.absolute()
     try:
         directory.mkdir(mode=0o700, exist_ok=True)
         info = directory.lstat()
     except OSError as error:
         raise SystemExit(f"Could not prepare the demo state directory. {error.strerror}.") from error
-    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077:
-        raise SystemExit("Choose a private demo state directory owned by the current user.")
+    require_private_state(info)
     return directory
+
+
+def probe_state(directory: Path | None) -> dict[str, str | int]:
+    require_posix_state()
+    try:
+        if directory is not None:
+            directory = directory.absolute()
+            try:
+                require_private_state(directory.lstat())
+            except FileNotFoundError:
+                directory = directory.parent
+
+        with TemporaryDirectory(prefix=".oouu-state-check-", dir=directory) as scratch:
+            space = os.statvfs(scratch)
+            database = Path(scratch) / "probe.sqlite3"
+            with closing(sqlite3.connect(database, timeout=1.0)) as connection:
+                if connection.execute("PRAGMA journal_mode = WAL").fetchone() != ("wal",):
+                    raise SystemExit("Choose a local state directory that supports SQLite WAL.")
+                connection.execute("PRAGMA synchronous = FULL")
+                with connection:
+                    connection.execute("CREATE TABLE probe (value INTEGER NOT NULL)")
+                    connection.execute("INSERT INTO probe VALUES (1)")
+    except (OSError, sqlite3.Error) as error:
+        full = (error.errno in (ENOSPC, EDQUOT) if isinstance(error, OSError)
+                else getattr(error, "sqlite_errorcode", None) == sqlite3.SQLITE_FULL)
+        if full:
+            raise SystemExit("Free space on the filesystem where OOUU will save state.") from None
+        raise SystemExit("Choose a writable local directory for OOUU state.") from None
+    return {"available_bytes": space.f_bavail * space.f_frsize, "journal_mode": "wal"}
+
+
+def validate_state_option(demos_only: bool, directory: Path | None) -> None:
+    if directory is not None and not demos_only:
+        raise SystemExit("Select --demos-only to use a persistent demo state directory.")
+
+
+def preflight(*, demos_only: bool, state_dir: Path | None, imports: bool) -> dict[str, object]:
+    """Check host prerequisites without building assets or starting the preview."""
+    validate_state_option(demos_only, state_dir)
+    state = probe_state(state_dir)
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+            listener.bind(("127.0.0.1", 0))
+            listener.listen(1)
+    except OSError:
+        raise SystemExit("Allow OOUU to listen on the local loopback interface (127.0.0.1).") from None
+
+    report: dict[str, object] = {
+        "scope": "browser preview host prerequisites", "status": "passed", "state": state, "loopback": "passed",
+    }
+    if imports or not demos_only:
+        engine = require_local_docker()
+        report["docker"] = require_worker_host(engine.environment(), compose=not demos_only)
+    return report
 
 
 def launch(
     root: Path = ROOT, *, demos_only: bool = False, state_dir: Path | None = None, imports: bool = False,
 ) -> int:
-    if state_dir is not None and not demos_only:
-        raise SystemExit("Select --demos-only to use a persistent demo state directory.")
+    validate_state_option(demos_only, state_dir)
     binary = root / "target/debug/oouu-api"
     ui = root / "apps/ui/dist"
     if not binary.is_file() or not ui.is_dir():
@@ -58,8 +123,13 @@ def launch(
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--preflight", action="store_true", help="check host prerequisites for this preview mode")
     parser.add_argument("--demos-only", action="store_true", help="serve the bundled examples")
     parser.add_argument("--state-dir", type=Path, help="keep demo runs and the latest import receipt in the chosen directory")
     parser.add_argument("--imports", action="store_true", help="enable one isolated sales import at a time")
     options = parser.parse_args()
-    sys.exit(launch(demos_only=options.demos_only, state_dir=options.state_dir, imports=options.imports))
+    if options.preflight:
+        print(json.dumps(preflight(demos_only=options.demos_only, state_dir=options.state_dir,
+                                   imports=options.imports), indent=2))
+    else:
+        sys.exit(launch(demos_only=options.demos_only, state_dir=options.state_dir, imports=options.imports))

@@ -102,6 +102,8 @@ When storage fills, the browser keeps the refused demo's request key for retry. 
 
 State copies preserve the committed SQLite journal and the content-addressed reports required for replay. A restored directory can launch a fresh paired session. The tests verified committed WAL state, refused a damaged report, and reopened the restored demo history in Chromium.
 
+The Linux preview launcher can check host prerequisites before building assets. It tests a disposable SQLite WAL commit, reports available space on the selected state filesystem, checks loopback access, and checks Docker prerequisites for the requested mode. The preflight reported how to recover when the bounded test filesystem filled. [Preview validation](../quality/VALIDATION_REPORT.md)
+
 Before an invited Linux x86-64 CPU pilot, qualify a model on a reviewed task corpus and verify production model and data worker scheduling, cancellation, recovery and resource admission. The pilot also needs guided setup, accessibility and backup recovery on a clean supported host. Signed distribution, upgrade and rollback evidence, additional platform qualification and observed pilot use remain release work.
 
 The [Linux Compose fixture check](../quality/linux-compose-preview-smoke.json) ran that workflow in two offline containers and verified replay from a fresh Rust container. The paired developer browser shows saved totals, evidence, and draft emails. It requests durable cancellation for active runs. On Linux, the [preview command](../README.md#local-browser-preview) serves the verified Compose result from a temporary journal. Guided setup, task launch, and the inference supervisor remain consumer release gates.

@@ -1,11 +1,13 @@
 """Cover Compose preview prerequisites, isolation evidence and cleanup."""
 
 from contextlib import nullcontext, redirect_stdout
+from errno import ENOSPC
 from io import StringIO
 import json
 import os
 from pathlib import Path
 from runpy import run_path
+import sqlite3
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -367,3 +369,68 @@ class PreviewComposeTests(unittest.TestCase):
             with patch.object(launcher.os, "geteuid", return_value=root.stat().st_uid + 1):
                 with self.assertRaisesRegex(SystemExit, "owned by the current user"):
                     launcher.private_state_directory(root)
+
+    def test_preflight_uses_a_disposable_database_and_leaves_the_state_path_alone(self) -> None:
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            saved = root / "runs.sqlite3"
+            saved.write_bytes(b"synthetic existing journal")
+            report = launcher.probe_state(root)
+            self.assertEqual(report["journal_mode"], "wal")
+            self.assertGreater(report["available_bytes"], 0)
+            self.assertEqual(list(root.iterdir()), [saved])
+            self.assertEqual(saved.read_bytes(), b"synthetic existing journal")
+
+            selected = root / "new state"
+            args = [str(launcher.ROOT / "scripts/launch_preview.py"), "--preflight", "--demos-only",
+                    "--state-dir", str(selected)]
+            output = StringIO()
+            with patch.object(sys, "argv", args), patch.object(check, "require_local_docker") as docker, \
+                 patch.object(launcher.subprocess, "run") as run, redirect_stdout(output):
+                run_path(args[0], run_name="__main__")
+            self.assertEqual(json.loads(output.getvalue())["loopback"], "passed")
+            self.assertFalse(selected.exists())
+            self.assertEqual(list(root.iterdir()), [saved])
+            docker.assert_not_called()
+            run.assert_not_called()
+
+    def test_preflight_checks_only_the_selected_docker_requirements(self) -> None:
+        with TemporaryDirectory() as directory, \
+             patch.object(launcher, "require_local_docker", return_value=check.LocalDocker("1000:1000", "unix:///test/docker.sock")), \
+             patch.object(launcher, "require_worker_host", return_value={"status": "passed"}) as engine:
+            root = Path(directory)
+            for demos_only, imports in [(True, True), (False, False)]:
+                engine.reset_mock()
+                result = launcher.preflight(demos_only=demos_only, state_dir=None, imports=imports)
+                self.assertEqual(result["docker"], {"status": "passed"})
+                self.assertEqual(engine.call_args.args[0]["DOCKER_HOST"], "unix:///test/docker.sock")
+                self.assertEqual(engine.call_args.kwargs, {"compose": not demos_only})
+            with self.assertRaisesRegex(SystemExit, "Select --demos-only"):
+                launcher.preflight(demos_only=False, state_dir=root, imports=False)
+
+    def test_preflight_reports_storage_and_loopback_failures(self) -> None:
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            link = root / "linked"
+            link.symlink_to(root, target_is_directory=True)
+            with self.assertRaisesRegex(SystemExit, "private demo state"):
+                launcher.probe_state(link)
+            with self.assertRaisesRegex(SystemExit, "writable local directory"):
+                launcher.probe_state(root / "missing" / "state")
+            with patch.object(launcher, "TemporaryDirectory", side_effect=OSError(ENOSPC, "synthetic full")), \
+                 self.assertRaisesRegex(SystemExit, "Free space"):
+                launcher.probe_state(root)
+            full = sqlite3.OperationalError("synthetic full during write")
+            full.sqlite_errorcode = sqlite3.SQLITE_FULL
+            for error, message in [(full, "Free space"), (sqlite3.OperationalError("synthetic I/O"), "writable local directory")]:
+                with patch.object(launcher.sqlite3, "connect", side_effect=error), \
+                     self.assertRaisesRegex(SystemExit, message):
+                    launcher.probe_state(root)
+            database = sqlite3.connect(":memory:")
+            with patch.object(launcher.sqlite3, "connect", return_value=database), \
+                 self.assertRaisesRegex(SystemExit, "supports SQLite WAL"):
+                launcher.probe_state(root)
+            with patch.object(launcher.socket, "socket", side_effect=PermissionError), \
+                 self.assertRaisesRegex(SystemExit, "loopback interface"):
+                launcher.preflight(demos_only=True, state_dir=root, imports=False)
+            self.assertEqual(list(root.iterdir()), [link])
