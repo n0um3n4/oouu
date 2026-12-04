@@ -367,6 +367,80 @@ mod tests {
             .unwrap()
     }
 
+    fn identity(key: &str) -> ImportIdentity {
+        ImportIdentity {
+            key: RequestKey::parse(key).unwrap(),
+            format: Format::Csv,
+            source: ArtifactId::of(b"x"),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_journal_that_refuses_admission_never_receives_a_worker_request() {
+        let temp = directory();
+        let path = temp.path().join("broker.sock");
+        let broker = UnixListener::bind(&path).unwrap();
+        set_permissions(&path, Permissions::from_mode(0o600)).unwrap();
+        let (_, mut journal) =
+            oouu_core::journal::RunJournal::open_with_imports(&temp.path().join("runs.sqlite3"))
+                .unwrap();
+        let _active = journal.begin(&identity(KEY)).unwrap();
+        let mut imports = SalesImports::open(&path).unwrap();
+        imports.retain(journal).unwrap();
+        // Simulate storage already holding a claim that the service did not observe.
+        imports.receipts.get_mut().latest = None;
+        let imports = Arc::new(imports);
+        let response = imports
+            .upload(Format::Csv, request(&"b".repeat(32), 1, b"x"))
+            .await;
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert!(
+            timeout(Duration::from_millis(20), broker.accept())
+                .await
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn active_receipts_and_failed_terminal_commits_keep_admission_closed() {
+        let temp = directory();
+        let path = temp.path().join("runs.sqlite3");
+        let (_, mut journal) = oouu_core::journal::RunJournal::open_with_imports(&path).unwrap();
+        let abandoned = journal.begin(&identity(KEY)).unwrap();
+        drop(journal);
+        let (_, journal) = oouu_core::journal::RunJournal::open_with_imports(&path).unwrap();
+        let mut receipts = Receipts {
+            latest: journal.latest().unwrap(),
+            journal: Some(journal),
+            blocked: false,
+        };
+        assert!(matches!(
+            receipts.begin(identity(&"a".repeat(32))),
+            Admission::Start(Some(_))
+        ));
+        assert!(matches!(
+            receipts.begin(identity(&"b".repeat(32))),
+            Admission::Conflict
+        ));
+        receipts.finish(Some(abandoned), ImportCompletion::Rejected);
+        assert!(receipts.blocked);
+        assert_eq!(
+            receipts.latest.as_ref().unwrap().status,
+            ImportStatus::Finished(ImportCompletion::Unavailable)
+        );
+        assert_eq!(
+            receipts
+                .journal
+                .as_ref()
+                .unwrap()
+                .latest()
+                .unwrap()
+                .unwrap()
+                .status,
+            ImportStatus::Running
+        );
+    }
+
     #[test]
     fn rejects_regular_files_links_and_accessible_worker_sockets() {
         let temp = directory();

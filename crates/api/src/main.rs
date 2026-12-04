@@ -147,6 +147,24 @@ fn retained_journal_path(root: &Path) -> io::Result<std::path::PathBuf> {
     ))
 }
 
+#[cfg(all(test, unix))]
+#[test]
+fn retained_imports_refuse_public_state_and_non_directory_paths() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let directory = tempfile::tempdir().unwrap();
+    std::fs::set_permissions(directory.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(
+        retained_journal_path(directory.path()).unwrap_err().kind(),
+        io::ErrorKind::PermissionDenied
+    );
+    let file = tempfile::NamedTempFile::new_in(directory.path()).unwrap();
+    assert_eq!(
+        retained_journal_path(file.path()).unwrap_err().kind(),
+        io::ErrorKind::PermissionDenied
+    );
+}
+
 async fn launcher_closed(watch: bool) -> io::Result<()> {
     if !watch {
         return std::future::pending().await;
