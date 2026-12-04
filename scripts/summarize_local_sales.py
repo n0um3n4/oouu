@@ -10,7 +10,7 @@ import sys
 from tempfile import TemporaryDirectory
 
 from scripts.check_fixture_container import ROOT, build_image, isolated_worker_slot
-from scripts.check_preview_compose import require_local_docker
+from scripts.check_preview_compose import require_local_docker, require_worker_host
 from tools.sales_table import MAX_SOURCE_BYTES
 
 
@@ -53,6 +53,7 @@ def summarize(format: Format, source: Path, root: Path = ROOT) -> bytes:
     engine = require_local_docker()
     snapshot = read_snapshot(source)
     env = engine.environment()
+    require_worker_host(env, compose=False)
     image = build_image(root, env=env)
     with TemporaryDirectory(prefix="oouu-sales-import-") as directory:
         with isolated_worker_slot(image, Path(directory), env=env) as endpoint:

@@ -152,7 +152,7 @@ restored=$(target/debug/sales_fixture copy-state "$backup" /path/to/recovery)
 python3 -m scripts.launch_preview --demos-only --state-dir "$restored"
 ```
 
-On a local Linux Docker and Compose host, install the locked UI dependencies with Node 22.22.2 and run the developer preview.
+On a local Linux Docker and Compose host, use `make preview-preflight` to check the engine, the worker resource controls, and the Compose plugin. Install the locked UI dependencies with Node 22.22.2 and run the developer preview.
 
 ```bash
 npm --prefix apps/ui ci --ignore-scripts

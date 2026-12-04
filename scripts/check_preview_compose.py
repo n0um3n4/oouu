@@ -1,5 +1,6 @@
 """Build and run a two-service offline Compose preview on a local Linux engine."""
 
+import argparse
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -39,13 +40,50 @@ def require_local_docker() -> LocalDocker:
         raise SystemExit("the offline preview requires a non-root Linux Docker user")
     host = os.environ.get("DOCKER_HOST")
     if not host or os.environ.get("DOCKER_CONTEXT"):
-        host = subprocess.check_output(
-            ["docker", "context", "inspect", "--format", "{{.Endpoints.docker.Host}}"],
-            text=True, timeout=5,
-        ).strip()
+        try:
+            host = subprocess.check_output(
+                ["docker", "context", "inspect", "--format", "{{.Endpoints.docker.Host}}"],
+                stderr=subprocess.DEVNULL, text=True, timeout=5,
+            ).strip()
+        except (OSError, subprocess.SubprocessError):
+            raise SystemExit("Install Docker and select a local Docker context for the offline preview.") from None
     if not host.startswith("unix:///"):
         raise SystemExit("the offline preview requires a local Docker Unix socket")
     return LocalDocker(f"{uid}:{os.getegid()}", host)
+
+
+def require_worker_host(env: dict[str, str], *, compose: bool) -> dict[str, str]:
+    fields = (
+        "{{.OSType}} {{.Architecture}} {{.ServerVersion}} {{.CgroupVersion}} "
+        "{{.MemoryLimit}} {{.SwapLimit}} {{.CPUCfsQuota}} {{.PidsLimit}}"
+    )
+    try:
+        system, arch, version, cgroups, memory, swap, cpu, pids = subprocess.check_output(
+            ["docker", "info", "--format", fields], env=env, stderr=subprocess.DEVNULL,
+            text=True, timeout=5,
+        ).split()
+    except (OSError, ValueError, subprocess.SubprocessError):
+        raise SystemExit("Start your local Docker engine and check that your account can access it.") from None
+    if system != "linux":
+        raise SystemExit("Select a Docker engine that runs Linux containers.")
+    limits = {"memory limits": memory, "swap limits": swap, "CPU quotas": cpu, "process limits": pids}
+    missing = [name for name, supported in limits.items() if supported != "true"]
+    if missing:
+        raise SystemExit(f"Enable Docker support for {', '.join(missing)} before running the offline preview.")
+    report = {"scope": "offline worker prerequisites", "status": "passed", "engine_version": version,
+              "engine_os": system, "engine_architecture": arch, "cgroup_version": cgroups}
+    if compose:
+        try:
+            plugin = subprocess.check_output(
+                ["docker", "compose", "version", "--short"], env=env, stderr=subprocess.DEVNULL,
+                text=True, timeout=5,
+            ).strip()
+        except (OSError, subprocess.SubprocessError):
+            plugin = ""
+        if not plugin:
+            raise SystemExit("Install Docker Compose to use the offline Compose preview.")
+        report["compose_version"] = plugin
+    return report
 
 
 def verify_service(
@@ -87,6 +125,7 @@ def completed_artifacts(root: Path = ROOT) -> Iterator[Path]:
     """Keep the verified synthetic artifacts available after Compose shuts down."""
     engine = require_local_docker()
     docker_env = engine.environment()
+    require_worker_host(docker_env, compose=True)
     core_image = build_core(root, env=docker_env)
     worker_image = build_image(root, env=docker_env)
     reviewed = (root / "quality/demo-result.json").read_bytes()
@@ -140,5 +179,16 @@ def qualify(root: Path = ROOT) -> dict[str, str]:
                 "preview": "replayed from the Rust journal in a fresh core container"}
 
 
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--preflight", choices=("engine", "compose"), help="check local prerequisites")
+    options = parser.parse_args()
+    if options.preflight:
+        report = require_worker_host(require_local_docker().environment(), compose=options.preflight == "compose")
+    else:
+        report = qualify()
+    print(json.dumps(report, indent=2))
+
+
 if __name__ == "__main__":
-    print(json.dumps(qualify(), indent=2))
+    main()

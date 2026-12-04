@@ -41,6 +41,54 @@ class PreviewComposeTests(unittest.TestCase):
                 with self.assertRaisesRegex(SystemExit, "non-root Linux"):
                     check.require_local_docker()
                 uid.assert_not_called()
+            uid.return_value = 1000
+            inspect.side_effect = FileNotFoundError("docker")
+            with patch.dict(os.environ, {}, clear=True), self.assertRaisesRegex(SystemExit, "Install Docker"):
+                check.require_local_docker()
+
+    def test_preflight_requires_the_engine_limits_and_requested_compose_plugin(self) -> None:
+        env = {"DOCKER_HOST": "unix:///synthetic/docker.sock"}
+        supported = "linux x86_64 fixture-version 2 true true true true\n"
+        with patch.object(check.subprocess, "check_output") as run:
+            run.side_effect = [supported, "fixture-compose\n"]
+            report = check.require_worker_host(env, compose=True)
+            self.assertEqual(report["engine_version"], "fixture-version")
+            self.assertEqual(report["compose_version"], "fixture-compose")
+            self.assertTrue(all(call.kwargs["env"] == env for call in run.call_args_list))
+            self.assertEqual(run.call_args_list[1].args[0], ["docker", "compose", "version", "--short"])
+            run.reset_mock(side_effect=True)
+            run.return_value = supported
+            report = check.require_worker_host(env, compose=False)
+            self.assertNotIn("compose_version", report)
+            run.assert_called_once()
+
+            for result, message in (
+                ([supported.replace("linux", "windows", 1)], "Linux containers"),
+                (["linux x86_64 fixture-version 2 false false true false"], "memory limits, swap limits, process limits"),
+                (["malformed"], "Start your local Docker engine"),
+                ([subprocess.TimeoutExpired("docker", 5)], "Start your local Docker engine"),
+                ([supported, ""], "Install Docker Compose"),
+                ([supported, subprocess.CalledProcessError(1, "docker compose")], "Install Docker Compose"),
+            ):
+                run.side_effect = result
+                with self.subTest(message=message), self.assertRaisesRegex(SystemExit, message):
+                    check.require_worker_host(env, compose=True)
+
+    def test_preflight_cli_reports_only_the_requested_scope(self) -> None:
+        engine = check.LocalDocker("1000:1001", "unix:///synthetic/docker.sock")
+        with patch.object(check, "require_local_docker", return_value=engine), \
+             patch.object(check, "require_worker_host", return_value={"status": "passed"}) as preflight, \
+             patch.object(check, "qualify", return_value={"mode": "fixture"}) as qualify:
+            for mode in ("engine", "compose"):
+                with patch.object(sys, "argv", ["check_preview_compose", "--preflight", mode]), \
+                     redirect_stdout(StringIO()) as output:
+                    check.main()
+                preflight.assert_called_with(engine.environment(), compose=mode == "compose")
+                self.assertEqual(json.loads(output.getvalue()), {"status": "passed"})
+            qualify.assert_not_called()
+            with patch.object(sys, "argv", ["check_preview_compose"]), redirect_stdout(StringIO()) as output:
+                check.main()
+            self.assertEqual(json.loads(output.getvalue()), {"mode": "fixture"})
 
     def test_verifies_exit_status_mounts_and_isolation_settings(self) -> None:
         env = {"DOCKER_HOST": "unix:///synthetic/docker.sock"}
@@ -84,6 +132,7 @@ class PreviewComposeTests(unittest.TestCase):
         unverified = {"DOCKER_CONTEXT": "remote", "BUILDX_BUILDER": "remote-builder"}
         with patch.dict(os.environ, unverified, clear=True), \
              patch.object(check, "require_local_docker", return_value=engine), \
+             patch.object(check, "require_worker_host") as preflight, \
              patch.object(check, "build_core", return_value="sha256:core") as build_core, \
              patch.object(check, "build_image", return_value="sha256:worker") as build_worker, \
              patch.object(check, "verify_service") as verify, \
@@ -101,6 +150,7 @@ class PreviewComposeTests(unittest.TestCase):
             self.assertEqual(start_worker.kwargs["timeout"], 30)
             self.assertIn("--no-build", create.args[0])
             docker_env = {"DOCKER_HOST": engine.endpoint}
+            preflight.assert_called_once_with(docker_env, compose=True)
             build_core.assert_called_once_with(check.ROOT, env=docker_env)
             build_worker.assert_called_once_with(check.ROOT, env=docker_env)
             env = create.kwargs["env"]
@@ -125,6 +175,14 @@ class PreviewComposeTests(unittest.TestCase):
             with self.assertRaises(subprocess.TimeoutExpired):
                 check.qualify()
             self.assertEqual(run.call_args.args[0][-3:], ["down", "--timeout", "2"])
+
+            build_core.reset_mock()
+            build_worker.reset_mock()
+            preflight.side_effect = SystemExit("Worker limits unavailable")
+            with self.assertRaisesRegex(SystemExit, "Worker limits unavailable"):
+                check.qualify()
+            build_core.assert_not_called()
+            build_worker.assert_not_called()
 
     def test_browser_launch_uses_verified_artifacts_and_fixed_local_arguments(self) -> None:
         with TemporaryDirectory() as directory:

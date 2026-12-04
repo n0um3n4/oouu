@@ -28,6 +28,7 @@ Contributors need Python 3.12+ and GNU Make for blueprint work. End users of the
 | `make rust-branch-coverage` | Require 95% line and 90% branch coverage in each first-party Rust crate using unit and integration tests. |
 | `make fixture-worker-check` | Build the Linux worker, verify the framed preview and CSV/XLSX summary contracts, and exercise Rust replay and XLSX validation through private sockets. |
 | `make compose-preview-check` | Build the pinned preview images and check isolated execution and replay in a temporary project on a local Linux Docker Engine. |
+| `make preview-preflight` | Check local Docker access, Linux worker resource controls and the Compose plugin. The selected-file launcher runs the engine checks before creating a worker. |
 | `make compose-browser-preview` | Launch the loopback browser preview of a verified offline Compose fixture. |
 | `make ui-preview-check` | Compile the browser assets and enforce 90% line and branch coverage for the contract unit suite and Chromium application suite. |
 | `make worker-check`, `make ui-check` | Report missing production worker and consumer UI capabilities. |

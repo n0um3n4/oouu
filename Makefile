@@ -6,7 +6,7 @@ PYTHON ?= $(if $(wildcard .venv/bin/python),.venv/bin/python,python3)
         runtime-check rust-check rust-coverage rust-demo worker-check ui-check benchmark docker-check \
         fixture-worker-check fixture-worker-coverage compose-preview-check ui-preview-check \
         compose-browser-preview demos browser-demos browser-preview-assets rust-branch-coverage \
-        model-candidate-benchmark sales-import
+        model-candidate-benchmark sales-import preview-preflight
 
 help: ## Show implemented blueprint commands and future-runtime boundaries.
 	@printf '%s\n' 'Implemented: bootstrap test validate docs-check lint check demo coverage package clean' \
@@ -14,6 +14,7 @@ help: ## Show implemented blueprint commands and future-runtime boundaries.
 	  'Launch the isolated sales preview in a browser: compose-browser-preview' \
 	  'Run the bundled everyday workflow examples: demos or browser-demos' \
 	  'Summarize a selected CSV or XLSX in one offline worker: sales-import' \
+	  'Check the local engine, resource limits and Compose plugin: preview-preflight' \
 	  'Measure the pinned Linux CPU candidate: model-candidate-benchmark' \
 	  'Future implementation gates: runtime-check worker-check ui-check benchmark docker-check' \
 	  'The Rust fixture driver runs the bundled sales demo. Product runtime gates remain separate.'
@@ -98,6 +99,9 @@ fixture-worker-check: ## Verify the synthetic worker and Rust workflow using Doc
 
 compose-preview-check: ## Run the bundled offline fixture in a temporary Compose project.
 	"$(PYTHON)" -m scripts.check_preview_compose
+
+preview-preflight: ## Check offline Linux preview prerequisites before building images.
+	@"$(PYTHON)" -m scripts.check_preview_compose --preflight compose
 
 browser-preview-assets: ## Build the Rust service and bundled TypeScript interface.
 	cargo build --locked --target-dir target --bin oouu-api

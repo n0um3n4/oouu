@@ -68,6 +68,7 @@ class LocalSalesTests(unittest.TestCase):
             yield directory / "job.sock"
 
         with patch.object(sales, "require_local_docker", return_value=engine), \
+             patch.object(sales, "require_worker_host") as preflight, \
              patch.object(sales, "build_image", return_value="sha256:reviewed") as build, \
              patch.object(sales, "isolated_worker_slot", side_effect=slot), \
              patch.object(sales.subprocess, "check_output", return_value=b"verified output") as run:
@@ -79,6 +80,7 @@ class LocalSalesTests(unittest.TestCase):
                     input=self.fixture, stderr=subprocess.DEVNULL, timeout=20, env={},
                 )
             self.assertEqual(build.call_args.kwargs["env"]["DOCKER_HOST"], engine.endpoint)
+            preflight.assert_called_with(build.call_args.kwargs["env"], compose=False)
             run.side_effect = subprocess.CalledProcessError(1, [str(self.driver)])
             with self.assertRaisesRegex(sales.SnapshotRejected, "Could not verify the XLSX"):
                 sales.summarize(sales.Format.XLSX, self.source, self.root)
@@ -93,6 +95,9 @@ class LocalSalesTests(unittest.TestCase):
             self.driver.touch()
             with self.assertRaises(sales.SnapshotRejected):
                 sales.summarize(sales.Format.CSV, self.root / "missing", self.root)
+            with patch.object(sales, "require_worker_host", side_effect=SystemExit("Worker limits unavailable")), \
+                 self.assertRaisesRegex(SystemExit, "Worker limits unavailable"):
+                sales.summarize(sales.Format.CSV, self.source, self.root)
             build.assert_not_called()
 
     def test_cli_preserves_binary_summary_and_reports_distinct_failures(self) -> None:
