@@ -90,4 +90,10 @@ fn reopens_by_canonical_id_and_rejects_invalid_storage() {
         reopened.read(id).unwrap_err().kind(),
         ErrorKind::InvalidData
     );
+    fs::remove_file(&target).unwrap();
+    fs::create_dir(&target).unwrap();
+    assert_eq!(
+        reopened.read(id).unwrap_err().kind(),
+        ErrorKind::InvalidData
+    );
 }

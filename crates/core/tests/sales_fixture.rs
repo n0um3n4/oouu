@@ -484,6 +484,43 @@ fn lists_journal_history_and_replays_by_completed_run_id() {
 }
 
 #[test]
+fn rejects_surplus_cli_arguments_before_replaying_or_recovering() {
+    use oouu_core::journal::RunJournal;
+
+    let directory = tempfile::tempdir().unwrap();
+    let database = directory.path().join("runs.sqlite3");
+    let mut journal = RunJournal::open(&database).unwrap();
+    let _running = journal.begin("sales", b"workflow").unwrap();
+    drop(journal);
+
+    let hash = "0".repeat(64);
+    for (mode, args) in [
+        ("history", vec!["extra"]),
+        ("replay", vec![&hash, "extra"]),
+        ("replay-run", vec!["1", "extra"]),
+        ("recover", vec!["extra"]),
+    ] {
+        let refused = Command::new(DRIVER)
+            .arg(mode)
+            .arg(directory.path())
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(!refused.status.success(), "{mode}");
+        assert!(refused.stdout.is_empty(), "{mode}");
+        assert!(String::from_utf8_lossy(&refused.stderr).contains("usage: sales_fixture"));
+    }
+
+    let recovered = Command::new(DRIVER)
+        .arg("recover")
+        .arg(directory.path())
+        .output()
+        .unwrap();
+    assert!(recovered.status.success());
+    assert_eq!(recovered.stdout, b"Recovered 1 interrupted runs.\n");
+}
+
+#[test]
 fn confirms_the_fixture_mapping_before_dispatching() {
     let run = |column: &str| {
         Command::new(DRIVER)

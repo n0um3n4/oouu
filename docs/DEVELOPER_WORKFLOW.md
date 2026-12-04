@@ -25,6 +25,7 @@ Contributors need Python 3.12+ and GNU Make for blueprint work. End users of the
 | `make clean` | Delete reproducible `dist` output and selected Python caches; preserve examples, reports, user/model directories. |
 | `make rust-check` | Fail explicitly until Rust source and a lockfile exist; then run format, clippy, tests. |
 | `make rust-coverage` | Require 95% line coverage across Rust unit and integration tests using `cargo-llvm-cov` 0.8.5 and the pinned Rust toolchain. |
+| `make rust-branch-coverage` | Require 95% line and 90% branch coverage in each first-party Rust crate using unit and integration tests. |
 | `make fixture-worker-check` | Build the Linux worker, verify the framed preview and CSV/XLSX summary contracts, and exercise Rust replay and XLSX validation through private sockets. |
 | `make compose-preview-check` | Build the pinned preview images and check isolated execution and replay in a temporary project on a local Linux Docker Engine. |
 | `make compose-browser-preview` | Launch the loopback browser preview of a verified offline Compose fixture. |
@@ -34,7 +35,7 @@ Contributors need Python 3.12+ and GNU Make for blueprint work. End users of the
 
 `requirements-dev.txt` pins the directly used Python tools. A future product release must additionally produce reviewed transitive dependency locks and integrity information for all build/runtime environments. The blueprint's direct pins are not represented as a completed supply-chain lock.
 
-Install the Rust measurement tool with `cargo install cargo-llvm-cov --version 0.8.5 --locked`. The preview's stable Rust toolchain measures lines and regions. The browser check measures the emitted contract module with Node and the emitted application module with Chromium. Rust branch coverage and the supported-browser matrix remain release work.
+Install the Rust measurement tool with `cargo install cargo-llvm-cov --version 0.8.5 --locked`. The preview's stable Rust toolchain measures lines and regions. For branch instrumentation, install `rustup toolchain install nightly-2026-06-30 --profile minimal --component llvm-tools`. The browser check measures the emitted contract module with Node and the emitted application module with Chromium. The supported-browser matrix remains release work.
 
 ## Planned repository layout
 

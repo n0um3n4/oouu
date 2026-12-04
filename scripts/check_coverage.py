@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Enforce separate line and branch thresholds for declared Python components."""
+"""Enforce independent line and branch thresholds for declared components."""
 
 import argparse
 import json
@@ -41,9 +41,37 @@ def coverage_summary(
             "line_percent": round(lines, 2), "branch_percent": round(branches, 2)}
 
 
+def rust_coverage(report: dict, minimum: dict) -> list[dict]:
+    if report.get("type") != "llvm.coverage.json.export" or len(report.get("data", [])) != 1:
+        raise AssertionError("expected one LLVM coverage export")
+    files = report["data"][0]["files"]
+    results = []
+    for crate in ("core", "api"):
+        summaries = [entry["summary"] for entry in files
+                     if f"/crates/{crate}/src/" in "/" + entry["filename"].replace("\\", "/").lstrip("/")]
+        if not summaries:
+            raise AssertionError(f"coverage report is missing the {crate} crate")
+        scope = {"crate": f"oouu-{crate}"}
+        for metric, threshold in (("lines", "line_percent"), ("branches", "branch_percent")):
+            count = sum(summary[metric]["count"] for summary in summaries)
+            covered = sum(summary[metric]["covered"] for summary in summaries)
+            if not 0 <= covered <= count or count == 0:
+                raise AssertionError(f"valid {metric} measurement is required for {crate}")
+            if covered * 100 < minimum[threshold] * count:
+                raise AssertionError(
+                    f"Rust {crate} {metric} coverage gate failed: {covered}/{count}, "
+                    f"minimum {minimum[threshold]}%"
+                )
+            scope[metric] = {"covered": covered, "count": count,
+                             "percent": round(100 * covered / count, 2)}
+        results.append(scope)
+    return results
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--fixture-worker", type=Path, metavar="REPORT")
+    parser.add_argument("--rust-branches", type=Path, metavar="REPORT")
     args = parser.parse_args()
     quality = ROOT / "quality"
     gates = json.loads((quality / "gates.json").read_text(encoding="utf-8"))
@@ -55,11 +83,16 @@ def main() -> None:
             for paths, scope in (
                 (WORKER_FILES, "synthetic sales worker"),
                 (("scripts/build_preview_core.py", "scripts/check_fixture_container.py",
-                  "scripts/check_preview_compose.py"),
+                  "scripts/check_preview_compose.py", "scripts/launch_preview.py"),
                  "Docker fixture qualification harness"),
             )
         ]
         print(json.dumps(results, indent=2))
+        return
+
+    if args.rust_branches is not None:
+        report = json.loads(args.rust_branches.read_text(encoding="utf-8"))
+        print(json.dumps(rust_coverage(report, gates["runtime"]["rust"]), indent=2))
         return
 
     report = json.loads((quality / "coverage.json").read_text(encoding="utf-8"))

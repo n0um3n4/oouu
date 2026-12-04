@@ -59,6 +59,8 @@ jobs:
         run: |
           cargo install cargo-llvm-cov --version 0.8.5 --locked --root "$RUNNER_TEMP/oouu-cargo-tools"
           PATH="$RUNNER_TEMP/oouu-cargo-tools/bin:$PATH" make rust-coverage
+          rustup toolchain install nightly-2026-06-30 --profile minimal --component llvm-tools --no-self-update
+          PATH="$RUNNER_TEMP/oouu-cargo-tools/bin:$PATH" make rust-branch-coverage PYTHON="$RUNNER_TEMP/policy-venv/bin/python"
           make fixture-worker-coverage PYTHON="$RUNNER_TEMP/policy-venv/bin/python"
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:

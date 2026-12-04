@@ -52,5 +52,8 @@ mod tests {
                 .unwrap()
                 .overlaps(Interval::new(tomorrow, start, end).unwrap())
         );
+        let late = Interval::new(day, clock("10:00").unwrap(), clock("11:00").unwrap()).unwrap();
+        let early = Interval::new(day, start, end).unwrap();
+        assert!(!late.overlaps(early));
     }
 }

@@ -150,6 +150,28 @@ fn paired_requests_dispatch_bundled_work_with_idempotent_retry() {
     preview.stop();
 }
 
+#[test]
+fn read_only_browser_mode_cannot_register_demo_jobs() {
+    let directory = tempfile::tempdir().unwrap();
+    let preview = Preview::launch(Some(directory.path()), None);
+    let auth = preview.pair();
+    let response = preview.request("GET", "/api/demos", &auth);
+    assert!(response.starts_with("HTTP/1.1 200 "));
+    assert_eq!(body(&response), r#"{"demos":[]}"#);
+    let response = preview.request(
+        "POST",
+        "/api/demos/repair-quotes/run",
+        &format!(
+            "{auth}Origin: {}\r\nIdempotency-Key: {}\r\n",
+            preview.origin,
+            "a".repeat(32)
+        ),
+    );
+    assert!(response.starts_with("HTTP/1.1 503 "));
+    assert!(!directory.path().join("runs.sqlite3").exists());
+    preview.stop();
+}
+
 fn body(response: &str) -> &str {
     response.split_once("\r\n\r\n").unwrap().1
 }
@@ -341,7 +363,11 @@ fn history_and_replay_require_pairing_and_a_verified_completed_run() {
 
 #[test]
 fn invalid_arguments_fail_before_binding() {
-    for arguments in [vec!["invalid"], vec!["0", ".", ".", "extra"]] {
+    for arguments in [
+        vec!["invalid"],
+        vec!["0", ".", ".", "extra"],
+        vec!["0", ".", "--run-demos", "extra"],
+    ] {
         let result = Command::new(env!("CARGO_BIN_EXE_oouu-api"))
             .args(arguments)
             .output()

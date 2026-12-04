@@ -237,4 +237,42 @@ mod tests {
         let response = history.execute(RunOperation::Recent).await;
         assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
     }
+
+    #[test]
+    fn closed_dispatcher_and_full_queues_have_distinct_responses() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("runs.sqlite3");
+        drop(oouu_core::journal::RunJournal::open(&path).unwrap());
+        let (wake, inbox) = tokio::sync::mpsc::channel(1);
+        let history = History::open(root.path(), Some(wake)).unwrap();
+        let demo = Demo::find("repair-quotes").unwrap();
+        for n in 1..=17 {
+            let key = RequestKey::parse(&format!("{n:032x}")).unwrap();
+            let expected = if n <= 16 {
+                StatusCode::ACCEPTED
+            } else {
+                StatusCode::TOO_MANY_REQUESTS
+            };
+            assert_eq!(history.start(demo, Some(key)).status(), expected);
+        }
+        drop(inbox);
+        assert_eq!(history.catalog().status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(
+            history.start(demo, None).status(),
+            StatusCode::SERVICE_UNAVAILABLE
+        );
+    }
+
+    #[test]
+    fn saved_demo_report_requires_the_supported_schema_and_result_shape() {
+        assert!(!is_demo_report(b"garbled", "repair-quotes"));
+        assert!(!is_demo_report(
+            br#"{"schema_version":2,"template":"repair-quotes","result":{}}"#,
+            "repair-quotes"
+        ));
+        assert!(!is_demo_report(
+            br#"{"schema_version":1,"template":"repair-quotes","result":[]}"#,
+            "repair-quotes"
+        ));
+    }
 }

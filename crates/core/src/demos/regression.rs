@@ -156,4 +156,6 @@ fn volunteer_roster_checks_assignment_identity_and_capacity() {
         filled["reminder_draft"],
         "Please review the proposed roster."
     );
+    let many_shifts = format!("{HEADER}{}", SHIFT.repeat(65));
+    rejects::<volunteers::Volunteers>(&[&many_shifts, SIGNUPS], "row limit");
 }

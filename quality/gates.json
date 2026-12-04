@@ -12,7 +12,7 @@
     },
     "ui": {
       "line_percent": 90,
-      "branch_percent": 85
+      "branch_percent": 90
     },
     "critical_scenarios": {
       "required_pass_percent": 100

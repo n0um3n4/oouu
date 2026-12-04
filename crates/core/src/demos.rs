@@ -334,4 +334,44 @@ mod tests {
         assert_eq!(overdue.kind(), io::ErrorKind::TimedOut);
         assert!(stage(RunState::Succeeded, TOOLS[0], future, &mut None, || Ok(())).is_err());
     }
+
+    #[test]
+    fn stage_refuses_unapproved_arguments_and_journals_execution_failure() {
+        let altered = std::str::from_utf8(PLAN).unwrap().replace(
+            r#""tool": "demo.read""#,
+            r#""tool": "demo.read", "inputs": {"format": "unknown"}"#,
+        );
+        let altered = compile_json(altered.as_bytes()).unwrap();
+        let plan = ToolPlan::admit(&altered, &TOOLS).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let result = stage(
+            plan.start(),
+            TOOLS[0],
+            deadline,
+            &mut None,
+            || -> io::Result<()> { panic!("an unapproved call must not run") },
+        );
+        assert!(result.is_err());
+
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("runs.sqlite3");
+        let mut journal = crate::journal::RunJournal::open(&path).unwrap();
+        let mut run = journal.begin("repair-quotes", PLAN).unwrap();
+        let approved = compile_json(PLAN).unwrap();
+        let approved = ToolPlan::admit(&approved, &TOOLS).unwrap();
+        let failure = stage(
+            approved.start(),
+            TOOLS[0],
+            deadline,
+            &mut Some(&mut run),
+            || Err::<(), _>(invalid("synthetic read error")),
+        );
+        assert!(failure.is_err());
+        run.finish(crate::journal::RunOutcome::Failed).unwrap();
+        let saved: String = rusqlite::Connection::open(path)
+            .unwrap()
+            .query_row("SELECT state FROM step_attempts", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(saved, "failed");
+    }
 }

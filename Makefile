@@ -5,11 +5,11 @@ PYTHON ?= $(if $(wildcard .venv/bin/python),.venv/bin/python,python3)
 .PHONY: help bootstrap test test-spec validate docs-check lint check demo coverage package clean \
         runtime-check rust-check rust-coverage rust-demo worker-check ui-check benchmark docker-check \
         fixture-worker-check fixture-worker-coverage compose-preview-check ui-preview-check \
-        compose-browser-preview demos browser-demos browser-preview-assets
+        compose-browser-preview demos browser-demos browser-preview-assets rust-branch-coverage
 
 help: ## Show implemented blueprint commands and future-runtime boundaries.
 	@printf '%s\n' 'Implemented: bootstrap test validate docs-check lint check demo coverage package clean' \
-	  'Preview checks: rust-check rust-coverage rust-demo fixture-worker-check fixture-worker-coverage compose-preview-check ui-preview-check' \
+	  'Preview checks: rust-check rust-coverage rust-branch-coverage rust-demo fixture-worker-check fixture-worker-coverage compose-preview-check ui-preview-check' \
 	  'Launch the isolated sales preview in a browser: compose-browser-preview' \
 	  'Run the bundled everyday workflow examples: demos or browser-demos' \
 	  'Future implementation gates: runtime-check worker-check ui-check benchmark docker-check' \
@@ -63,6 +63,13 @@ rust-check:
 
 rust-coverage: ## Enforce Rust preview line coverage across unit and integration tests.
 	cargo llvm-cov --workspace --locked --summary-only --fail-under-lines 95
+
+rust-branch-coverage: ## Enforce line and branch coverage for each Rust crate.
+	@set -e; \
+	oouu_rust_coverage=$$(mktemp); \
+	trap 'rm -- "$$oouu_rust_coverage"' 0; \
+	cargo +nightly-2026-06-30 llvm-cov --workspace --locked --branch --summary-only --json --output-path "$$oouu_rust_coverage"; \
+	"$(PYTHON)" scripts/check_coverage.py --rust-branches "$$oouu_rust_coverage"
 
 fixture-worker-coverage: ## Enforce line and branch coverage for the Python worker and harness.
 	@set -e; \
