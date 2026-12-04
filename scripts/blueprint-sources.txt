@@ -116,6 +116,7 @@ scripts/demo.py
 scripts/evaluate_sales_mapping.py
 scripts/package_blueprint.py
 scripts/run_tests.py
+scripts/sales_xlsx_fixture.py
 scripts/smoke_local_model.py
 scripts/validate_blueprint.py
 tests/test_assist_sales_mapping.py
@@ -133,8 +134,10 @@ tests/test_spec_harness.py
 tests/test_worker_socket.py
 tests/test_workflow_schema.py
 tests/test_workflow_turn_budget.py
+tests/test_xlsx_package.py
 tools/__init__.py
 tools/sales_csv.py
 tools/sales_preview.py
 tools/sales_source.py
 tools/spec_harness.py
+tools/xlsx_package.py
