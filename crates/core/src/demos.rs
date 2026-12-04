@@ -5,6 +5,8 @@ mod job;
 mod meals;
 mod money;
 mod quotes;
+#[cfg(test)]
+mod regression;
 mod returns;
 mod schedule;
 mod spending;

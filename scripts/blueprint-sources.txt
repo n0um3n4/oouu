@@ -40,6 +40,7 @@ crates/core/src/demos/job.rs
 crates/core/src/demos/meals.rs
 crates/core/src/demos/money.rs
 crates/core/src/demos/quotes.rs
+crates/core/src/demos/regression.rs
 crates/core/src/demos/returns.rs
 crates/core/src/demos/schedule.rs
 crates/core/src/demos/spending.rs
