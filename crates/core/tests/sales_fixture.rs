@@ -8,6 +8,17 @@ use serde_json::Value;
 const DRIVER: &str = env!("CARGO_BIN_EXE_sales_fixture");
 
 #[cfg(unix)]
+struct RunningFixture(std::process::Child);
+
+#[cfg(unix)]
+impl Drop for RunningFixture {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+#[cfg(unix)]
 fn connect_to_fixture_slot(endpoint: &Path) -> std::os::unix::net::UnixStream {
     use std::io::ErrorKind;
     use std::os::unix::net::UnixStream;
@@ -210,17 +221,9 @@ fn cancel_stops_a_stalled_worker_and_persists_a_cancelled_run() {
     use std::fs::{self, Permissions};
     use std::io::{Read, Write};
     use std::os::unix::fs::PermissionsExt;
-    use std::process::{Child, Stdio};
+    use std::process::Stdio;
     use std::thread;
     use std::time::{Duration, Instant};
-
-    struct RunningFixture(Child);
-    impl Drop for RunningFixture {
-        fn drop(&mut self) {
-            let _ = self.0.kill();
-            let _ = self.0.wait();
-        }
-    }
 
     let directory = tempfile::tempdir().unwrap();
     let slot = directory.path().join("slot");
@@ -298,6 +301,95 @@ fn cancel_stops_a_stalled_worker_and_persists_a_cancelled_run() {
     let terminal = cancel();
     assert!(!terminal.status.success());
     assert!(String::from_utf8_lossy(&terminal.stderr).contains("not running"));
+}
+
+#[cfg(unix)]
+#[test]
+fn recovers_a_terminated_driver_and_dispatches_the_next_saved_request() {
+    use std::fs::{self, Permissions};
+    use std::io::Read;
+    use std::os::unix::fs::PermissionsExt;
+    use std::process::Stdio;
+    use std::time::Duration;
+
+    use oouu_core::artifact::ArtifactStore;
+    use oouu_core::demos::Demo;
+    use oouu_core::journal::history::{RunHistory, RunStatus};
+    use oouu_core::journal::queue::{Enqueue, RequestKey, enqueue};
+    use oouu_core::journal::{RunCompletion, RunJournal};
+
+    let directory = tempfile::tempdir().unwrap();
+    let slot = tempfile::tempdir().unwrap();
+    fs::set_permissions(slot.path(), Permissions::from_mode(0o700)).unwrap();
+    let socket = slot.path().join("job.sock");
+    let database = directory.path().join("runs.sqlite3");
+    let mut driver = RunningFixture(
+        Command::new(DRIVER)
+            .arg("isolated")
+            .arg(&socket)
+            .arg(directory.path())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    let mut peer = connect_to_fixture_slot(&socket);
+    peer.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    let mut request = Vec::new();
+    peer.read_to_end(&mut request).unwrap();
+    assert!(request.starts_with(b"{\"schema_version\":1,\"operation\":\"sales.preview\"}\n"));
+
+    let demo = Demo::find("monthly-spending").unwrap();
+    let key = RequestKey::parse("f0000000000000000000000000000002").unwrap();
+    assert_eq!(
+        enqueue(&database, demo, &key).unwrap(),
+        Enqueue::Accepted(2)
+    );
+
+    driver.0.kill().unwrap();
+    assert!(!driver.0.wait().unwrap().success());
+    let mut output = Vec::new();
+    driver
+        .0
+        .stdout
+        .take()
+        .unwrap()
+        .read_to_end(&mut output)
+        .unwrap();
+    assert!(output.is_empty());
+    assert!(preview_blobs(directory.path()).is_empty());
+
+    let mut journal = RunJournal::open(&database).unwrap();
+    assert_eq!(journal.recover_interrupted().unwrap(), 1);
+    let saved = RunHistory::open(&database).unwrap();
+    assert_eq!(
+        saved.get(1).unwrap().unwrap().status,
+        RunStatus::Interrupted
+    );
+    assert_eq!(saved.get(2).unwrap().unwrap().status, RunStatus::Queued);
+    let step: String = Connection::open(&database)
+        .unwrap()
+        .query_row(
+            "SELECT state FROM step_attempts WHERE run_id = 1 AND state = 'interrupted'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(step, "interrupted");
+
+    let store = ArtifactStore::open(directory.path()).unwrap();
+    assert_eq!(
+        journal.dispatch_next_demo(&store).unwrap(),
+        Some(RunCompletion::Recorded(2))
+    );
+    let RunStatus::Succeeded(artifact) = saved.get(2).unwrap().unwrap().status else {
+        panic!("the queued demo did not complete after recovery");
+    };
+    let report: Value = serde_json::from_slice(&store.read(artifact).unwrap()).unwrap();
+    assert_eq!(report["template"], "monthly-spending");
+    assert_eq!(
+        enqueue(&database, demo, &key).unwrap(),
+        Enqueue::Accepted(2)
+    );
 }
 
 #[test]
