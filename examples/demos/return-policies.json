@@ -1,0 +1,11 @@
+{
+  "as_of": "2026-12-20",
+  "shops": [
+    {
+      "shop": "Harbor Shop",
+      "return_days": 30,
+      "warranty_days": 365,
+      "required_documents": ["Receipt", "Original packaging"]
+    }
+  ]
+}

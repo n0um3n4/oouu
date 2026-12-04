@@ -3,6 +3,7 @@
 mod family;
 mod money;
 mod quotes;
+mod returns;
 mod schedule;
 mod spending;
 
@@ -75,6 +76,21 @@ pub const CATALOG: &[Demo] = &[
             },
         ],
         execute: run::<family::FamilyWeek>,
+    },
+    Demo {
+        id: "returns-and-warranties",
+        title: "Track returns and warranties",
+        inputs: &[
+            Source {
+                name: "purchase-receipts.csv",
+                text: include_str!("../../../examples/demos/purchase-receipts.csv"),
+            },
+            Source {
+                name: "return-policies.json",
+                text: include_str!("../../../examples/demos/return-policies.json"),
+            },
+        ],
+        execute: run::<returns::Returns>,
     },
 ];
 

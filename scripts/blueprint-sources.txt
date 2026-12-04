@@ -37,6 +37,7 @@ crates/core/src/demos.rs
 crates/core/src/demos/family.rs
 crates/core/src/demos/money.rs
 crates/core/src/demos/quotes.rs
+crates/core/src/demos/returns.rs
 crates/core/src/demos/schedule.rs
 crates/core/src/demos/spending.rs
 crates/core/src/fixture.rs
@@ -105,6 +106,8 @@ docs/rfcs/RFC-008.md
 examples/evals/sales-column-mapping.v1.json
 examples/demos/repair-quotes.txt
 examples/demos/appointments.csv
+examples/demos/purchase-receipts.csv
+examples/demos/return-policies.json
 examples/demos/school-notices.csv
 examples/demos/sports-schedule.csv
 examples/demos/spending-export-a.csv

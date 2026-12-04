@@ -67,6 +67,24 @@ fn family_week_shows_conflicts_and_leaves_unspecified_times_open() {
 }
 
 #[test]
+fn returns_lists_sourced_deadlines_and_marks_unknown_policies() {
+    let output = Command::new(DRIVER)
+        .arg("returns-and-warranties")
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["result"]["as_of"], "2026-12-20");
+    let items = &report["result"]["items"];
+    assert_eq!(items[0]["return"]["through"], "2026-12-31");
+    assert_eq!(items[0]["warranty"]["status"], "open");
+    assert_eq!(items[1]["return"]["status"], "expired");
+    assert_eq!(items[2]["return"]["status"], "needs_confirmation");
+    assert_eq!(items[2]["receipt_source"]["line"], 4);
+    assert_eq!(items[2]["policy_source"], Value::Null);
+}
+
+#[test]
 fn command_lists_runs_and_rejects_unknown_templates() {
     let list = Command::new(DRIVER).output().unwrap();
     assert!(
