@@ -1,14 +1,17 @@
 //! Loopback HTTP entry point for the developer preview.
 
+mod history;
 mod session;
 
 use std::convert::Infallible;
 use std::error::Error;
 use std::io;
 use std::net::Ipv4Addr;
+use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use history::{History, Query};
 use http_body_util::Full;
 use hyper::body::Bytes;
 use hyper::header::{
@@ -27,20 +30,31 @@ use tokio::time::timeout;
 const MAX_CONNECTIONS: usize = 16;
 const REQUEST_DEADLINE: Duration = Duration::from_secs(5);
 
+type Reply = Response<Full<Bytes>>;
+
 struct LocalService {
     authority: String,
     origin: String,
     session: Session,
+    history: Option<Arc<History>>,
 }
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), Box<dyn Error>> {
     let mut arguments = std::env::args_os().skip(1);
     let port = match arguments.next() {
-        Some(port) if arguments.next().is_none() => port.to_str().ok_or("invalid port")?.parse()?,
+        Some(port) => port.to_str().ok_or("invalid port")?.parse()?,
         None => 8787,
-        _ => return Err("usage: oouu-api [port]".into()),
     };
+    let directory = arguments.next();
+    if arguments.next().is_some() {
+        return Err("usage: oouu-api [port] [artifact-directory]".into());
+    }
+    let history = directory
+        .as_ref()
+        .map(|path| History::open(Path::new(path)))
+        .transpose()?
+        .map(Arc::new);
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await?;
     let authority = listener.local_addr()?.to_string();
     let origin = format!("http://{authority}");
@@ -51,6 +65,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         authority,
         origin,
         session,
+        history,
     });
     tokio::select! {
         result = serve(listener, service) => result?,
@@ -70,8 +85,8 @@ async fn serve(listener: TcpListener, service: Arc<LocalService>) -> io::Result<
         tokio::spawn(async move {
             let _permit = permit;
             let service = service_fn(move |request| {
-                let response = service.handle(request);
-                async { Ok::<_, Infallible>(response) }
+                let service = service.clone();
+                async move { Ok::<_, Infallible>(service.handle(request).await) }
             });
             let mut http = http1::Builder::new();
             http.keep_alive(false).max_header_size(8192);
@@ -85,7 +100,7 @@ async fn serve(listener: TcpListener, service: Arc<LocalService>) -> io::Result<
 }
 
 impl LocalService {
-    fn handle<B>(&self, request: Request<B>) -> Response<Full<Bytes>> {
+    async fn handle<B>(&self, request: Request<B>) -> Reply {
         let headers = request.headers();
         if !single_header_is(headers, HOST, &self.authority) || request.uri().authority().is_some()
         {
@@ -99,10 +114,8 @@ impl LocalService {
             return json(StatusCode::OK, r#"{"status":"ok"}"#);
         }
         let now = Instant::now();
-        match (
-            request.method(),
-            request.uri().path_and_query().map(|value| value.as_str()),
-        ) {
+        let path = request.uri().path_and_query().map(|value| value.as_str());
+        match (request.method(), path) {
             (&Method::POST, Some("/api/session")) => {
                 if headers.contains_key(TRANSFER_ENCODING)
                     || (headers.contains_key(CONTENT_LENGTH)
@@ -123,7 +136,19 @@ impl LocalService {
                     unauthorized()
                 }
             }
-            _ => json(StatusCode::NOT_FOUND, r#"{"error":"not found"}"#),
+            (&Method::GET, Some(path)) => {
+                let Some(query) = Query::parse(path) else {
+                    return not_found();
+                };
+                if !bearer(headers).is_some_and(|token| self.session.authorizes(token, now)) {
+                    return unauthorized();
+                }
+                match &self.history {
+                    Some(history) => history.execute(query).await,
+                    None => history::unavailable(),
+                }
+            }
+            _ => not_found(),
         }
     }
 }
@@ -147,7 +172,11 @@ fn bearer(headers: &HeaderMap) -> Option<&str> {
     scheme.eq_ignore_ascii_case("Bearer").then_some(token)
 }
 
-fn unauthorized() -> Response<Full<Bytes>> {
+fn not_found() -> Reply {
+    json(StatusCode::NOT_FOUND, r#"{"error":"not found"}"#)
+}
+
+fn unauthorized() -> Reply {
     let mut response = json(
         StatusCode::UNAUTHORIZED,
         r#"{"error":"authorization required"}"#,
@@ -158,7 +187,7 @@ fn unauthorized() -> Response<Full<Bytes>> {
     response
 }
 
-fn json(status: StatusCode, body: impl Into<Bytes>) -> Response<Full<Bytes>> {
+fn json(status: StatusCode, body: impl Into<Bytes>) -> Reply {
     let mut response = Response::new(Full::new(body.into()));
     *response.status_mut() = status;
     response
@@ -177,13 +206,14 @@ fn json(status: StatusCode, body: impl Into<Bytes>) -> Response<Full<Bytes>> {
 mod tests {
     use super::*;
 
-    #[test]
-    fn only_accepts_a_single_loopback_authority() {
+    #[tokio::test]
+    async fn only_accepts_a_single_loopback_authority() {
         let authority = "127.0.0.1:8787";
         let service = LocalService {
             authority: authority.into(),
             origin: format!("http://{authority}"),
             session: Session::new(Instant::now()).unwrap().0,
+            history: None,
         };
         for (uri, hosts, expected) in [
             ("/health", vec![authority], StatusCode::OK),
@@ -201,7 +231,10 @@ mod tests {
             for host in hosts {
                 request = request.header(HOST, host);
             }
-            assert_eq!(service.handle(request.body(()).unwrap()).status(), expected);
+            assert_eq!(
+                service.handle(request.body(()).unwrap()).await.status(),
+                expected
+            );
         }
     }
 }

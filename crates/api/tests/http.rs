@@ -2,8 +2,14 @@
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
+use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
+
+use oouu_core::artifact::ArtifactStore;
+use oouu_core::fixture::REVIEWED_SALES_PREVIEW;
+use oouu_core::journal::{RunJournal, RunOutcome, request_cancellation};
+use serde_json::Value;
 
 struct Preview {
     child: Child,
@@ -20,9 +26,10 @@ impl Drop for Preview {
 }
 
 impl Preview {
-    fn launch() -> Self {
+    fn launch(directory: Option<&Path>) -> Self {
         let mut child = Command::new(env!("CARGO_BIN_EXE_oouu-api"))
             .arg("0")
+            .args(directory)
             .stdout(Stdio::piped())
             .spawn()
             .unwrap();
@@ -66,11 +73,29 @@ impl Preview {
         );
         assert!(self.child.wait().unwrap().success());
     }
+
+    fn pair(&self) -> String {
+        let headers = format!(
+            "Origin: {}\r\nAuthorization: Bearer {}\r\n",
+            self.origin, self.code
+        );
+        let response = self.request("POST", "/api/session", &headers);
+        assert!(response.starts_with("HTTP/1.1 200 "));
+        let token: Value = serde_json::from_str(body(&response)).unwrap();
+        format!(
+            "Authorization: Bearer {}\r\n",
+            token["token"].as_str().unwrap()
+        )
+    }
+}
+
+fn body(response: &str) -> &str {
+    response.split_once("\r\n\r\n").unwrap().1
 }
 
 #[test]
 fn serves_health_on_loopback_and_limits_http_headers() {
-    let preview = Preview::launch();
+    let preview = Preview::launch(None);
     let response = preview.request("GET", "/health", "");
     assert!(response.starts_with("HTTP/1.1 200 "));
     assert!(response.ends_with(r#"{"status":"ok"}"#));
@@ -86,7 +111,7 @@ fn serves_health_on_loopback_and_limits_http_headers() {
 
 #[test]
 fn pairing_binds_a_one_use_code_to_the_local_origin() {
-    let preview = Preview::launch();
+    let preview = Preview::launch(None);
     let path = "/api/session";
     let expect_status = |method, headers: &str, status| {
         let response = preview.request(method, path, headers);
@@ -112,8 +137,7 @@ fn pairing_binds_a_one_use_code_to_the_local_origin() {
     let response = preview.request("POST", path, &pair);
     assert!(response.starts_with("HTTP/1.1 200 "));
     assert!(response.contains("cache-control: no-store"));
-    let (_, json) = response.split_once("\r\n\r\n").unwrap();
-    let token = json
+    let token = body(&response)
         .strip_prefix(r#"{"token":""#)
         .and_then(|value| value.strip_suffix(r#""}"#));
     assert!(token.is_some_and(|token| token.len() == 43 && token != preview.code));
@@ -126,8 +150,89 @@ fn pairing_binds_a_one_use_code_to_the_local_origin() {
 }
 
 #[test]
+fn history_and_replay_require_pairing_and_a_verified_completed_run() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    let preview = Preview::launch(Some(root));
+    assert!(
+        preview
+            .request("GET", "/api/runs", "")
+            .starts_with("HTTP/1.1 401 ")
+    );
+    let auth = preview.pair();
+    let get = |path: &str| preview.request("GET", path, &auth);
+    assert!(get("/api/runs").starts_with("HTTP/1.1 503 "));
+
+    let artifact = ArtifactStore::open(root)
+        .unwrap()
+        .publish(REVIEWED_SALES_PREVIEW)
+        .unwrap();
+    let database = root.join("runs.sqlite3");
+    let mut journal = RunJournal::open(&database).unwrap();
+    journal
+        .begin("public-fixture", b"fixture")
+        .unwrap()
+        .finish(RunOutcome::Succeeded(artifact.id))
+        .unwrap();
+    journal
+        .begin("failed-fixture", b"fixture")
+        .unwrap()
+        .finish(RunOutcome::Failed)
+        .unwrap();
+    let _ = journal.begin("interrupted-fixture", b"fixture").unwrap();
+    assert_eq!(journal.recover_interrupted().unwrap(), 1);
+    let run = journal.begin("cancelled-fixture", b"fixture").unwrap();
+    request_cancellation(&database, 4).unwrap();
+    assert!(get("/api/runs").contains(r#""status":"cancelling""#));
+    run.finish(RunOutcome::Failed).unwrap();
+    let _running = journal.begin("running-fixture", b"fixture").unwrap();
+
+    let response = get("/api/runs");
+    assert!(response.starts_with("HTTP/1.1 200 "));
+    assert!(response.contains("cache-control: no-store"));
+    let history: Value = serde_json::from_str(body(&response)).unwrap();
+    let rows = history["runs"].as_array().unwrap();
+    assert_eq!(rows.len(), 5);
+    for (row, status) in
+        rows.iter()
+            .zip(["running", "cancelled", "interrupted", "failed", "succeeded"])
+    {
+        assert_eq!(row["status"], status);
+    }
+    assert_eq!(rows[4]["id"], "1");
+    assert_eq!(rows[4]["workflow_id"], "public-fixture");
+
+    let replay = "/api/runs/1/preview";
+    assert!(
+        preview
+            .request("GET", replay, "")
+            .starts_with("HTTP/1.1 401 ")
+    );
+    let response = get(replay);
+    assert!(response.starts_with("HTTP/1.1 200 "));
+    assert_eq!(body(&response).as_bytes(), REVIEWED_SALES_PREVIEW);
+    assert!(get("/api/runs/2/preview").starts_with("HTTP/1.1 409 "));
+    for id in [
+        "0",
+        "-1",
+        "01",
+        "",
+        "9223372036854775808",
+        "9",
+        "1/../1",
+        "1%2F",
+    ] {
+        assert!(get(&format!("/api/runs/{id}/preview")).starts_with("HTTP/1.1 404 "));
+    }
+    assert!(get("/api/runs?limit=100").starts_with("HTTP/1.1 404 "));
+    std::fs::write(root.join(format!("{}.blob", artifact.id)), b"altered").unwrap();
+    assert!(get(replay).starts_with("HTTP/1.1 500 "));
+    preview.stop();
+}
+
+#[test]
 fn invalid_arguments_fail_before_binding() {
-    for arguments in [vec!["invalid"], vec!["0", "extra"]] {
+    for arguments in [vec!["invalid"], vec!["0", "missing", "extra"]] {
         let result = Command::new(env!("CARGO_BIN_EXE_oouu-api"))
             .args(arguments)
             .output()

@@ -12,7 +12,9 @@ mod workbook_summary;
 mod worker;
 
 use oouu_core::artifact::{ArtifactId, ArtifactStore};
-use oouu_core::fixture::{CompiledFixture, compile_json};
+use oouu_core::fixture::{
+    CompiledFixture, REVIEWED_SALES_PREVIEW as REVIEWED_PREVIEW, compile_json,
+};
 use oouu_core::journal::history::{RunHistory, RunStatus};
 use oouu_core::journal::{
     CancellationRequest, RunCompletion, RunJournal, RunOutcome, RunningRun, StepOutcome,
@@ -26,7 +28,6 @@ const WORKFLOW: &[u8] =
 const SALES: &[u8] = include_bytes!("../../../../examples/sales.fixture.csv");
 const REQUEST_HEADER: &[u8] = b"{\"schema_version\":1,\"operation\":\"sales.preview\"}\n";
 const RESPONSE_HEADER: &[u8] = b"{\"schema_version\":1,\"result\":\"sales.preview\"}\n";
-const REVIEWED_PREVIEW: &[u8] = include_bytes!("../../../../quality/demo-result.json");
 const TOOLS: &[&str] = &[
     "files.select_fixture",
     "tables.summarize_fixture",

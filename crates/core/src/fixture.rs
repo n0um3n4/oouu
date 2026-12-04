@@ -10,6 +10,7 @@ use crate::workflow::{
 };
 
 pub const MAX_FIXTURE_BYTES: usize = 64 * 1024;
+pub const REVIEWED_SALES_PREVIEW: &[u8] = include_bytes!("../../../quality/demo-result.json");
 
 #[derive(Debug)]
 pub enum LoadError {
