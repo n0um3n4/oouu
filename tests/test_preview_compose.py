@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 from runpy import run_path
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -133,7 +134,7 @@ class PreviewComposeTests(unittest.TestCase):
             artifacts = root / "synthetic-artifacts"
             with patch.object(launcher, "completed_artifacts", return_value=nullcontext(artifacts)) as verify, \
                  patch.object(launcher.subprocess, "run") as run, redirect_stdout(StringIO()):
-                with self.assertRaisesRegex(SystemExit, "make compose-browser-preview"):
+                with self.assertRaisesRegex(SystemExit, "make browser-demos"):
                     launcher.launch(root)
                 verify.assert_not_called()
                 binary.parent.mkdir(parents=True)
@@ -142,14 +143,36 @@ class PreviewComposeTests(unittest.TestCase):
                 run.return_value.returncode = 0
                 self.assertEqual(launcher.launch(root), 0)
                 verify.assert_called_once_with(root)
-                run.assert_called_once_with([binary, "0", artifacts, ui], cwd=root, check=False)
+                run.assert_called_once_with([binary, "0", artifacts, ui, "--run-demos"], cwd=root, check=False)
                 run.side_effect = KeyboardInterrupt
                 self.assertEqual(launcher.launch(root), 130)
 
                 run.side_effect = None
                 entrypoint = launcher.ROOT / "scripts/launch_preview.py"
-                with patch.object(check, "ROOT", root), \
+                with patch.object(sys, "argv", [str(entrypoint)]), patch.object(check, "ROOT", root), \
                      patch.object(check, "completed_artifacts", return_value=nullcontext(artifacts)):
                     with self.assertRaises(SystemExit) as exit_status:
                         run_path(str(entrypoint), run_name="__main__")
                     self.assertEqual(exit_status.exception.code, 0)
+
+    def test_demo_only_launch_uses_and_removes_its_own_journal_directory(self) -> None:
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            binary = root / "target/debug/oouu-api"
+            binary.parent.mkdir(parents=True)
+            binary.touch()
+            ui = root / "apps/ui/dist"
+            ui.mkdir(parents=True)
+
+            def run(args, **kwargs):
+                self.assertEqual(args[:2], [binary, "0"])
+                self.assertTrue(args[2].is_dir())
+                self.assertEqual(args[3:], [ui, "--run-demos"])
+                return subprocess.CompletedProcess(args, 0)
+
+            with patch.object(launcher, "completed_artifacts") as compose, \
+                 patch.object(launcher.subprocess, "run", side_effect=run) as execution, \
+                 redirect_stdout(StringIO()):
+                self.assertEqual(launcher.launch(root, demos_only=True), 0)
+                compose.assert_not_called()
+                self.assertFalse(execution.call_args.args[0][2].exists())

@@ -117,6 +117,8 @@ The spreadsheet-to-draft example has its own `make rust-demo` command.
 
 ## Local browser preview
 
+After installing the locked UI dependencies, run `make browser-demos` to open a local session with the seven bundled examples. Open the printed loopback URL, pair, then choose an example and select **Run example**. Run history preserves the report until the launcher stops and removes its temporary state.
+
 On a local Linux Docker and Compose host, install the locked UI dependencies with Node 22.22.2 and run the developer preview.
 
 ```bash
@@ -124,9 +126,11 @@ npm --prefix apps/ui ci --ignore-scripts
 make compose-browser-preview
 ```
 
-Open the loopback address printed in the terminal and enter the one-use pairing code. The launch command runs the bundled synthetic sales fixture, verifies the saved result, and removes its Compose project before serving the report and unsent draft. Press Ctrl-C to close the service and remove the temporary artifacts.
+Open the loopback address printed in the terminal and enter the one-use pairing code. The launch command runs the bundled synthetic sales fixture, verifies the saved result, and removes its Compose project before serving the report and unsent draft alongside the other examples. Press Ctrl-C to close the service and remove the temporary artifacts.
 
 To review an existing fixture journal, build with `npm --prefix apps/ui run build` and run `cargo run --locked -p oouu-api -- 8787 /path/to/artifacts apps/ui/dist`. Run history shows live cancellation requests for active fixture runs and verified previews for completed runs.
+
+To keep demo history between sessions, supply a private local artifact directory and append `--run-demos` to that service command.
 
 Run `npm --prefix apps/ui exec --offline -- playwright install chromium` once to provision the test browser, then run `make ui-preview-check` for contract and Chromium tests. Consumer setup, browser-driven task launch and model selection remain release work.
 

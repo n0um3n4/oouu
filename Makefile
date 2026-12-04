@@ -5,13 +5,13 @@ PYTHON ?= $(if $(wildcard .venv/bin/python),.venv/bin/python,python3)
 .PHONY: help bootstrap test test-spec validate docs-check lint check demo coverage package clean \
         runtime-check rust-check rust-coverage rust-demo worker-check ui-check benchmark docker-check \
         fixture-worker-check fixture-worker-coverage compose-preview-check ui-preview-check \
-        compose-browser-preview demos
+        compose-browser-preview demos browser-demos browser-preview-assets
 
 help: ## Show implemented blueprint commands and future-runtime boundaries.
 	@printf '%s\n' 'Implemented: bootstrap test validate docs-check lint check demo coverage package clean' \
 	  'Preview checks: rust-check rust-coverage rust-demo fixture-worker-check fixture-worker-coverage compose-preview-check ui-preview-check' \
 	  'Launch the isolated sales preview in a browser: compose-browser-preview' \
-	  'Run the bundled everyday workflow examples: demos' \
+	  'Run the bundled everyday workflow examples: demos or browser-demos' \
 	  'Future implementation gates: runtime-check worker-check ui-check benchmark docker-check' \
 	  'The Rust fixture driver runs the bundled sales demo. Product runtime gates remain separate.'
 
@@ -83,9 +83,14 @@ fixture-worker-check: ## Verify the synthetic worker and Rust workflow using Doc
 compose-preview-check: ## Run the bundled offline fixture in a temporary Compose project.
 	"$(PYTHON)" -m scripts.check_preview_compose
 
-compose-browser-preview: ## Run the offline fixture, then serve its verified preview on loopback.
+browser-preview-assets: ## Build the Rust service and bundled TypeScript interface.
 	cargo build --locked --target-dir target --bin oouu-api
 	npm --prefix apps/ui run build
+
+browser-demos: browser-preview-assets ## Open an authenticated browser session for the bundled demos.
+	"$(PYTHON)" -m scripts.launch_preview --demos-only
+
+compose-browser-preview: browser-preview-assets ## Run the offline sales fixture and enable bundled demos.
 	"$(PYTHON)" -m scripts.launch_preview
 
 ui-preview-check: ## Build and test the paired local browser interface with Chromium.
