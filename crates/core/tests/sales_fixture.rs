@@ -435,6 +435,22 @@ fn recovers_a_terminated_driver_and_dispatches_the_next_saved_request() {
     let mut request = Vec::new();
     peer.read_to_end(&mut request).unwrap();
     assert!(request.starts_with(b"{\"schema_version\":1,\"operation\":\"sales.preview\"}\n"));
+    let db = Connection::open(&database).unwrap();
+    let leases = || {
+        db.prepare("SELECT run_id, generation, active FROM run_leases ORDER BY generation")
+            .unwrap()
+            .query_map([], |row| {
+                Ok((
+                    row.get::<_, i64>(0)?,
+                    row.get::<_, i64>(1)?,
+                    row.get::<_, bool>(2)?,
+                ))
+            })
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap()
+    };
+    assert_eq!(leases(), [(1, 1, true)]);
 
     let demo = Demo::find("monthly-spending").unwrap();
     let key = RequestKey::parse("f0000000000000000000000000000002").unwrap();
@@ -458,6 +474,7 @@ fn recovers_a_terminated_driver_and_dispatches_the_next_saved_request() {
 
     let mut journal = RunJournal::open(&database).unwrap();
     assert_eq!(journal.recover_interrupted().unwrap(), 1);
+    assert_eq!(leases(), [(1, 1, false)]);
     let saved = RunHistory::open(&database).unwrap();
     assert_eq!(
         saved.get(1).unwrap().unwrap().status,
@@ -479,6 +496,7 @@ fn recovers_a_terminated_driver_and_dispatches_the_next_saved_request() {
         journal.dispatch_next_demo(&store).unwrap(),
         Some(RunCompletion::Recorded(2))
     );
+    assert_eq!(leases(), [(1, 1, false), (2, 2, false)]);
     let RunStatus::Succeeded(artifact) = saved.get(2).unwrap().unwrap().status else {
         panic!("the queued demo did not complete after recovery");
     };
@@ -488,6 +506,102 @@ fn recovers_a_terminated_driver_and_dispatches_the_next_saved_request() {
         enqueue(&database, demo, &key).unwrap(),
         Enqueue::Accepted(2)
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_stalled_fixture_stops_at_lease_expiry_and_leaves_no_preview() {
+    use std::fs::Permissions;
+    use std::io::Read;
+    use std::os::unix::fs::PermissionsExt;
+    use std::process::Stdio;
+    use std::thread;
+    use std::time::{Duration, Instant};
+
+    let directory = tempfile::tempdir().unwrap();
+    let slot = tempfile::Builder::new()
+        .permissions(Permissions::from_mode(0o700))
+        .tempdir()
+        .unwrap();
+    let socket = slot.path().join("worker.sock");
+    let mut driver = RunningFixture(
+        Command::new(DRIVER)
+            .arg("isolated")
+            .arg(&socket)
+            .arg(directory.path())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    let mut peer = connect_to_fixture_slot(&socket);
+    peer.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    let mut request = Vec::new();
+    peer.read_to_end(&mut request).unwrap();
+    assert!(!request.is_empty());
+    let db = Connection::open(directory.path().join("runs.sqlite3")).unwrap();
+    assert_eq!(
+        db.execute(
+            "UPDATE run_leases SET expires_at_ms = 0 WHERE active = 1",
+            []
+        )
+        .unwrap(),
+        1
+    );
+
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let status = loop {
+        if let Some(status) = driver.0.try_wait().unwrap() {
+            break status;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "fixture retained its socket after expiry"
+        );
+        thread::sleep(Duration::from_millis(5));
+    };
+    assert!(!status.success());
+    let mut output = Vec::new();
+    driver
+        .0
+        .stdout
+        .take()
+        .unwrap()
+        .read_to_end(&mut output)
+        .unwrap();
+    assert!(output.is_empty());
+    let mut error = String::new();
+    driver
+        .0
+        .stderr
+        .take()
+        .unwrap()
+        .read_to_string(&mut error)
+        .unwrap();
+    assert!(error.contains("run 1 interrupted after its worker lease expired"));
+    assert!(!socket.exists());
+    assert!(preview_blobs(directory.path()).is_empty());
+    let attempts = db
+        .prepare("SELECT step_id, state FROM step_attempts ORDER BY id")
+        .unwrap()
+        .query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })
+        .unwrap()
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap();
+    assert_eq!(
+        attempts,
+        [
+            ("select".into(), "succeeded".into()),
+            ("summarize".into(), "interrupted".into()),
+        ]
+    );
+    let outcome: (String, bool) = db.query_row(
+        "SELECT runs.failure_reason, run_leases.active FROM runs JOIN run_leases ON run_leases.run_id = runs.id",
+        [], |row| Ok((row.get(0)?, row.get(1)?)),
+    ).unwrap();
+    assert_eq!(outcome, ("lease_expired".into(), false));
 }
 
 #[test]

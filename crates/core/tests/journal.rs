@@ -250,6 +250,170 @@ fn recovery_excludes_live_writers_and_updates_each_interrupted_run_once() {
 }
 
 #[test]
+fn replacement_generation_fences_a_late_step_and_result() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("runs.sqlite3");
+    let mut owner = RunJournal::open(&path).unwrap();
+    let mut run = owner.begin("sales", b"workflow").unwrap();
+    let step = StepId::new("preview").unwrap();
+    let attempt = run.begin_step(&step, "fixture.preview").unwrap();
+    let db = Connection::open(&path).unwrap();
+    db.execute_batch(
+        "BEGIN IMMEDIATE;
+         UPDATE run_leases SET active = 0 WHERE generation = 1;
+         INSERT INTO run_leases(run_id, expires_at_ms)
+         SELECT run_id, expires_at_ms FROM run_leases WHERE generation = 1;
+         COMMIT;",
+    )
+    .unwrap();
+    assert!(matches!(
+        attempt.finish(StepOutcome::Succeeded),
+        Err(JournalError::InvalidTransition)
+    ));
+    let artifact = ArtifactStore::open(root.path())
+        .unwrap()
+        .publish(b"late output")
+        .unwrap();
+    assert!(matches!(
+        run.finish(RunOutcome::Succeeded(artifact.id)),
+        Err(JournalError::InvalidTransition)
+    ));
+    let live: i64 = db
+        .query_row(
+            "SELECT generation FROM run_leases WHERE active = 1",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(live, 2);
+    assert_eq!(
+        RunHistory::open(&path)
+            .unwrap()
+            .get(1)
+            .unwrap()
+            .unwrap()
+            .status,
+        RunStatus::Running
+    );
+}
+
+#[test]
+fn accepted_cancellation_takes_precedence_when_a_lease_expires() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("runs.sqlite3");
+    let mut owner = RunJournal::open(&path).unwrap();
+    let mut run = owner.begin("sales", b"workflow").unwrap();
+    let step = StepId::new("preview").unwrap();
+    let attempt = run.begin_step(&step, "fixture.preview").unwrap();
+    assert_eq!(
+        request_cancellation(&path, 1).unwrap(),
+        CancellationRequest::Accepted
+    );
+    let db = Connection::open(&path).unwrap();
+    db.execute(
+        "UPDATE run_leases SET expires_at_ms = 0 WHERE active = 1",
+        [],
+    )
+    .unwrap();
+    assert_eq!(
+        attempt.cancellation_requested().unwrap_err().to_string(),
+        "workflow worker lease expired"
+    );
+    assert!(matches!(
+        attempt.finish(StepOutcome::Succeeded),
+        Err(JournalError::LeaseExpired)
+    ));
+    assert!(matches!(
+        run.begin_step(&step, "fixture.preview"),
+        Err(JournalError::LeaseExpired)
+    ));
+    let artifact = ArtifactStore::open(root.path())
+        .unwrap()
+        .publish(b"late output")
+        .unwrap();
+    assert_eq!(
+        run.finish(RunOutcome::Succeeded(artifact.id)).unwrap(),
+        RunCompletion::Cancelled(1)
+    );
+    assert_eq!(
+        RunHistory::open(&path)
+            .unwrap()
+            .get(1)
+            .unwrap()
+            .unwrap()
+            .status,
+        RunStatus::Cancelled
+    );
+}
+
+#[test]
+fn refuses_to_commit_a_result_when_lease_retirement_fails() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("runs.sqlite3");
+    let mut owner = RunJournal::open(&path).unwrap();
+    let run = owner.begin("sales", b"workflow").unwrap();
+    let db = Connection::open(&path).unwrap();
+    db.execute_batch(
+        "CREATE TRIGGER block_retirement BEFORE UPDATE OF active ON run_leases
+         WHEN NEW.active = 0 BEGIN SELECT RAISE(IGNORE); END;",
+    )
+    .unwrap();
+    let artifacts = ArtifactStore::open(root.path()).unwrap();
+    let candidate = artifacts.publish(b"uncommitted preview").unwrap();
+    assert!(matches!(
+        run.finish(RunOutcome::Succeeded(candidate.id)),
+        Err(JournalError::InvalidTransition)
+    ));
+    let state: (String, Option<String>, i64, bool) = db
+        .query_row(
+            "SELECT state, artifact_id, (SELECT count(*) FROM run_events), active
+         FROM runs JOIN run_leases ON run_leases.run_id = runs.id",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        )
+        .unwrap();
+    assert_eq!(state, ("running".into(), None, 1, true));
+    db.execute_batch("DROP TRIGGER block_retirement").unwrap();
+    assert_eq!(owner.recover_interrupted().unwrap(), 1);
+}
+
+#[test]
+fn migrates_a_version_six_journal_and_preserves_its_queued_work() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("runs.sqlite3");
+    {
+        let mut owner = RunJournal::open(&path).unwrap();
+        let _abandoned = owner.begin("sales", b"workflow").unwrap();
+        let demo = Demo::find("family-week").unwrap();
+        let key = RequestKey::parse("00000000000000000000000000000007").unwrap();
+        assert_eq!(enqueue(&path, demo, &key).unwrap(), Enqueue::Accepted(2));
+    }
+    let db = Connection::open(&path).unwrap();
+    db.execute_batch("DROP TABLE run_leases; PRAGMA user_version = 6;")
+        .unwrap();
+    let history = RunHistory::open(&path).unwrap();
+    assert_eq!(history.get(1).unwrap().unwrap().status, RunStatus::Running);
+    assert_eq!(history.get(2).unwrap().unwrap().status, RunStatus::Queued);
+    let mut owner = RunJournal::open(&path).unwrap();
+    assert_eq!(owner.recover_interrupted().unwrap(), 1);
+    assert_eq!(
+        history.get(1).unwrap().unwrap().status,
+        RunStatus::Interrupted
+    );
+    let artifacts = ArtifactStore::open(root.path()).unwrap();
+    assert_eq!(
+        owner.dispatch_next_demo(&artifacts).unwrap(),
+        Some(RunCompletion::Recorded(2))
+    );
+    let lease: (i64, bool) = db
+        .query_row("SELECT run_id, active FROM run_leases", [], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })
+        .unwrap();
+    assert_eq!(lease, (2, false));
+}
+
+#[test]
 fn upgrades_version_one_rows_and_retains_existing_terminal_events() {
     let directory = tempfile::tempdir().unwrap();
     let database = directory.path().join("runs.sqlite3");
