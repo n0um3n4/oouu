@@ -267,18 +267,21 @@ test("Chromium pairs, reviews, cancels and safely recovers from errors", { timeo
   await demoPage.getByLabel("Bundled example").selectOption("repair-quotes");
   const startButton = demoPage.getByRole("button", { name: "Run example" });
   const refreshDemos = demoPage.getByRole("button", { name: "Refresh runs" });
-  const viewDemo = async (id) => {
-    const saved = demoPage.getByRole("button", { name: `View preview for run ${id}` });
+  const waitForAction = async (name) => {
+    const action = demoPage.getByRole("button", { name, exact: true });
     const deadline = performance.now() + 5000;
-    while (!(await saved.isVisible())) {
+    while (!(await action.isVisible())) {
       if (performance.now() >= deadline) {
-        assert.fail(`Run ${id} did not complete. Run history is ${await demoPage.locator("#runs").innerText()}`);
+        assert.fail(`Missing ${name}. Run history is ${await demoPage.locator("#runs").innerText()}`);
       }
       await delay(50);
       await refreshDemos.click();
       await demoPage.locator("#run-controls:enabled").waitFor();
     }
-    await saved.click();
+    return action;
+  };
+  const viewDemo = async (id) => {
+    await (await waitForAction(`View preview for run ${id}`)).click();
   };
   const startRoute = `${demo.origin}/api/demos/repair-quotes/run`;
   await demoPage.route(startRoute, async (route) => {
@@ -312,6 +315,40 @@ test("Chromium pairs, reviews, cancels and safely recovers from errors", { timeo
     await demoPage.getByRole("heading", { name: choice.title }).waitFor();
   }
   assert.equal(await demoPage.locator("#runs > li").count(), 7);
+
+  const interruptId = choices.length + 1;
+  const retryId = interruptId + 1;
+  const journalSql = (statement) => execFileSync(python, [
+    "-B", "-c",
+    "import sqlite3, sys\nwith sqlite3.connect(sys.argv[1]) as journal:\n    journal.executescript(sys.argv[2])",
+    join(stateDirectory, "runs.sqlite3"), statement,
+  ], { timeout: 5000, stdio: "ignore" });
+  journalSql(`CREATE TRIGGER expire_demo AFTER INSERT ON run_leases WHEN NEW.run_id = ${interruptId}
+              BEGIN UPDATE run_leases SET expires_at_ms = 0 WHERE generation = NEW.generation; END;`);
+  await demoPage.getByLabel("Bundled example").selectOption("repair-quotes");
+  await startButton.click();
+  await demoPage.getByText(`Run ${interruptId} accepted. Refresh runs to see its status.`).waitFor();
+  const retryButton = await waitForAction(`Retry for run ${interruptId}`);
+  journalSql("DROP TRIGGER expire_demo;");
+  const retryRoute = `${demo.origin}/api/runs/${interruptId}/retry`;
+  await demoPage.route(retryRoute, async (route) => {
+    const accepted = await route.fetch();
+    assert.equal(accepted.status(), 202);
+    assert.deepEqual(await accepted.json(), { id: String(retryId) });
+    await route.abort();
+  });
+  await retryButton.click();
+  await demoPage.getByText("Could not confirm the retry. Try again or refresh runs.").waitFor();
+  await demoPage.unroute(retryRoute);
+  await retryButton.click();
+  await demoPage.getByText(`Run ${retryId} accepted. Refresh runs to see its status.`).waitFor();
+  assert.equal(await retryButton.count(), 0);
+  assert.equal(await demoPage.locator("#runs > li").count(), retryId);
+  const lineage = `repair-quotes · Retry of run ${interruptId}`;
+  await demoPage.getByText(lineage, { exact: true }).waitFor();
+  await viewDemo(retryId);
+  await demoPage.getByRole("heading", { name: "Compare repair quotes" }).waitFor();
+  assert.deepEqual((await new AxeBuilder({ page: demoPage }).include("#runs").analyze()).violations, []);
   await collectApplicationCoverage(demoPage, demo.origin, report);
   await demo.stop();
   const restored = execFileSync(fixture, ["copy-state", stateDirectory, directory], {
@@ -324,8 +361,9 @@ test("Chromium pairs, reviews, cancels and safely recovers from errors", { timeo
   const newCode = reopened.getByLabel("Pairing code");
   await newCode.fill(restarted.code);
   await newCode.press("Enter");
-  await reopened.getByRole("button", { name: "View preview for run 1" }).click();
-  assert.equal(await reopened.locator("#runs > li").count(), 7);
+  await reopened.getByRole("button", { name: `View preview for run ${retryId}` }).click();
+  await reopened.getByText(lineage, { exact: true }).waitFor();
+  assert.equal(await reopened.locator("#runs > li").count(), retryId);
   await reopened.getByRole("heading", { name: "Compare repair quotes" }).waitFor();
   await reopened.getByText("Source files and SHA-256 digests", { exact: true }).click();
   await reopened.getByText(originalDigest, { exact: true }).waitFor();

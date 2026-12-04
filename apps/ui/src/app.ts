@@ -264,34 +264,55 @@ function renderValue(value: unknown): HTMLElement {
   return text;
 }
 
+async function enqueueRun(path: string, token: string, key: string) {
+  const response = await request(path, token, "POST", { "Idempotency-Key": key });
+  const run = parseStart(await response.json());
+  await refresh(token);
+  notice.textContent = `Run ${run} accepted. Refresh runs to see its status.`;
+}
+
 function runItem(run: Run, token: string): HTMLLIElement {
   const item = document.createElement("li");
   const name = document.createElement("strong");
   name.textContent = `Run ${run.id}`;
   const detail = document.createElement("span");
-  detail.textContent = run.workflowId;
+  detail.textContent = run.retryOf === null
+    ? run.workflowId
+    : `${run.workflowId} · Retry of run ${run.retryOf}`;
   const status = document.createElement("span");
   status.className = `status ${run.status}`;
   status.textContent = statusLabels[run.status];
   item.append(name, status, detail);
-  if (run.status === "succeeded" || run.status === "running" || run.status === "queued") {
-    const action = document.createElement("button");
-    action.type = "button";
-    action.textContent = run.status === "succeeded" ? "View preview" : "Cancel";
-    action.setAttribute("aria-label", `${action.textContent} for run ${run.id}`);
+  const action = document.createElement("button");
+  action.type = "button";
+  if (run.status === "succeeded") {
+    action.textContent = "View preview";
     action.addEventListener("click", () => {
-      if (run.status === "succeeded") {
-        void perform(() => showPreview(run, token), "Could not verify this saved preview.");
-      } else {
-        void perform(async () => {
-          await request(`/api/runs/${run.id}/cancel`, token, "POST");
-          await refresh(token);
-          notice.textContent = `Cancellation requested for run ${run.id}.`;
-        }, "Refresh run history to confirm the cancellation status.");
-      }
+      void perform(() => showPreview(run, token), "Could not verify this saved preview.");
     });
-    item.append(action);
+  } else if (run.status === "running" || run.status === "queued") {
+    action.textContent = "Cancel";
+    action.addEventListener("click", () => {
+      void perform(async () => {
+        await request(`/api/runs/${run.id}/cancel`, token, "POST");
+        await refresh(token);
+        notice.textContent = `Cancellation requested for run ${run.id}.`;
+      }, "Refresh run history to confirm the cancellation status.");
+    });
+  } else if (run.retryable) {
+    action.textContent = "Retry";
+    let key: string | undefined;
+    action.addEventListener("click", () => {
+      void perform(async () => {
+        key ??= crypto.randomUUID().replaceAll("-", "");
+        await enqueueRun(`/api/runs/${run.id}/retry`, token, key);
+      }, "Could not confirm the retry. Try again or refresh runs.");
+    });
+  } else {
+    return item;
   }
+  action.setAttribute("aria-label", `${action.textContent} for run ${run.id}`);
+  item.append(action);
   return item;
 }
 
@@ -365,11 +386,8 @@ element("start-demo", HTMLButtonElement).addEventListener("click", () => {
     void perform(async () => {
       const key = requests.get(id) ?? crypto.randomUUID().replaceAll("-", "");
       requests.set(id, key);
-      const response = await request(`/api/demos/${id}/run`, token, "POST", { "Idempotency-Key": key });
-      const run = parseStart(await response.json());
-      await refresh(token);
+      await enqueueRun(`/api/demos/${id}/run`, token, key);
       requests.delete(id);
-      notice.textContent = `Run ${run} accepted. Refresh runs to see its status.`;
     }, "The request could not be confirmed. Run the same example to retry.");
   }
 });

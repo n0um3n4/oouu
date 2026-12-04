@@ -165,7 +165,7 @@ Open the loopback address printed in the terminal and enter the one-use pairing 
 
 To review an existing fixture journal, build with `npm --prefix apps/ui run build` and run `cargo run --locked -p oouu-api -- 8787 /path/to/artifacts apps/ui/dist`. Run history shows live cancellation requests for active fixture runs and verified previews for completed runs.
 
-To keep demo history between sessions, supply a private local artifact directory and append `--run-demos` to that service command. On startup the dispatcher marks abandoned runs as interrupted and processes demos still queued. Start a fresh demo from the catalogue to run an interrupted workflow again.
+To keep demo history between sessions, supply a private local artifact directory and append `--run-demos` to that service command. On startup the dispatcher marks abandoned runs as interrupted and processes demos still queued. Select **Retry** beside an interrupted bundled workflow to queue a new run with the same template and inputs. The new entry shows its original run in history. Each interrupted run can have one follow-up.
 
 Run `npm --prefix apps/ui exec --offline -- playwright install chromium` once to provision the test browser, then run `make ui-preview-check` for contract and Chromium tests. Guided consumer setup, recovery of production model workers, and qualified model selection remain release work.
 

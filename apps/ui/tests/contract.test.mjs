@@ -20,7 +20,7 @@ test("keeps large run identifiers as decimal strings", () => {
   const id = "9223372036854775807";
   for (const status of Object.keys(statusLabels)) {
     assert.deepEqual(parseRuns({ runs: [{ id, status, workflow_id: "public-fixture" }] }),
-      [{ id, status, workflowId: "public-fixture", report: "sales" }]);
+      [{ id, status, workflowId: "public-fixture", report: "sales", retryable: false, retryOf: null }]);
   }
   assert.deepEqual(parseRuns({ runs: [] }), []);
   assert.throws(() => parseRuns({ runs: null }), /invalid response/);
@@ -36,6 +36,30 @@ test("keeps large run identifiers as decimal strings", () => {
   ]) {
     assert.throws(() => parseRuns({ runs: [{ id: invalidId, status, workflow_id: workflow }] }),
       /invalid response/);
+  }
+});
+
+test("requires interrupted demos for retry actions and validates parent IDs", () => {
+  const run = {
+    id: "9223372036854775807", status: "interrupted", workflow_id: "repair-quotes", report: "demo",
+    retryable: true, retry_of: "9223372036854775806",
+  };
+  const parse = (overrides) => parseRuns({ runs: [{ ...run, ...overrides }] })[0];
+  assert.deepEqual(parse({}), {
+    id: run.id, status: "interrupted", workflowId: "repair-quotes", report: "demo",
+    retryable: true, retryOf: run.retry_of,
+  });
+  assert.equal(parse({ retry_of: null }).retryOf, null);
+  assert.equal(parse({ retryable: false, status: "succeeded" }).retryOf, run.retry_of);
+  assert.equal(parse({ retryable: false, report: "sales" }).retryOf, run.retry_of);
+  for (const overrides of [
+    { retryable: "true" },
+    { status: "succeeded" },
+    { report: "sales", retry_of: null },
+    { retry_of: run.id },
+    { retry_of: "01" },
+  ]) {
+    assert.throws(() => parse(overrides), /invalid response/);
   }
 });
 

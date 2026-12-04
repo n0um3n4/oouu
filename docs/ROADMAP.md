@@ -92,6 +92,8 @@ Seven everyday examples use typed read, verify and present stages to produce rep
 
 The recorded sales fixture and bundled-demo dispatcher durably claim workflow leases with generation and deadline checks on step and run commits. Fault tests rejected late results, preserved accepted cancellations, and confirmed expiry stops a stalled worker wait. After process termination, recovery retired the abandoned lease, preserved finished attempts, and dispatched the next queued demo. [Journal decision](adrs/ADR-004.md) · [Preview validation](../quality/VALIDATION_REPORT.md)
 
+Run history offers an explicit retry for interrupted bundled demos whose workflow and inputs still match. The retry queues one linked follow-up and preserves the original attempts. Chromium recovered the accepted follow-up after a lost response and reopened its verified preview and parent link from restored state. General retry classification and policy remain part of durable execution. [Preview validation](../quality/VALIDATION_REPORT.md)
+
 State copies preserve the committed SQLite journal and the content-addressed reports required for replay. A restored directory can launch a fresh paired session. The tests verified committed WAL state, refused a damaged report, and reopened the restored demo history in Chromium.
 
 Before an invited Linux x86-64 CPU pilot, qualify a model on a reviewed task corpus and verify production model and data worker scheduling, cancellation, recovery and resource admission. The pilot also needs guided setup, accessibility and backup recovery on a clean supported host. Signed distribution, upgrade and rollback evidence, additional platform qualification and observed pilot use remain release work.

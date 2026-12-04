@@ -16,6 +16,8 @@ export interface Run {
   readonly workflowId: string;
   readonly status: RunStatus;
   readonly report: "demo" | "sales";
+  readonly retryable: boolean;
+  readonly retryOf: string | null;
 }
 
 export interface DemoTemplate {
@@ -83,11 +85,19 @@ export function parseRuns(value: unknown): Run[] {
     throw new InvalidReply();
   }
   return runs.map((item: unknown): Run => {
-    const { id, status, workflow_id, report = "sales" } = object(item);
-    if (!isRunStatus(status) || (report !== "demo" && report !== "sales")) {
+    const { id, status, workflow_id, report = "sales", retryable = false, retry_of = null } = object(item);
+    if (!isRunStatus(status) || (report !== "demo" && report !== "sales") || typeof retryable !== "boolean") {
       throw new InvalidReply();
     }
-    return { id: runId(id), workflowId: text(workflow_id), status, report };
+    if (retryable && (status !== "interrupted" || report !== "demo")) {
+      throw new InvalidReply();
+    }
+    const run = runId(id);
+    const retryOf = retry_of === null ? null : runId(retry_of);
+    if (retryOf !== null && BigInt(retryOf) >= BigInt(run)) {
+      throw new InvalidReply();
+    }
+    return { id: run, workflowId: text(workflow_id), status, report, retryable, retryOf };
   });
 }
 
