@@ -336,4 +336,48 @@ mod tests {
             .unwrap();
         assert_eq!(imports.latest().unwrap().unwrap().identity, newer);
     }
+
+    #[test]
+    fn backup_checks_retained_summaries_before_installing_the_copy() {
+        use crate::journal::backup::copy_state;
+
+        let state = tempfile::tempdir().unwrap();
+        let backups = tempfile::tempdir().unwrap();
+        let path = state.path().join("runs.sqlite3");
+        let (_, mut imports) = RunJournal::open_with_imports(&path).unwrap();
+        let identity = identity('a', SalesFormat::Csv);
+        let active = imports.begin(&identity).unwrap();
+        imports
+            .finish(active, &ImportCompletion::Complete(report(&identity)))
+            .unwrap();
+        let expected = imports.latest().unwrap();
+        assert!(matches!(
+            copy_state(state.path(), backups.path()),
+            Err(JournalError::WriterActive)
+        ));
+        drop(imports);
+
+        let copy = copy_state(state.path(), backups.path()).unwrap();
+        let (_, restored) = RunJournal::open_with_imports(&copy.join("runs.sqlite3")).unwrap();
+        assert_eq!(restored.latest().unwrap(), expected);
+
+        let database = Connection::open(&path).unwrap();
+        for checksum in [ArtifactId::of(b"other"), ArtifactId::of(b"{}")] {
+            database
+                .execute(
+                    "UPDATE import_receipt SET summary = ?1, summary_digest = ?2",
+                    params![b"{}".as_slice(), checksum.to_string()],
+                )
+                .unwrap();
+            assert!(matches!(
+                RunJournal::open_with_imports(&path),
+                Err(JournalError::InvalidRecord)
+            ));
+            assert!(matches!(
+                copy_state(state.path(), backups.path()),
+                Err(JournalError::InvalidRecord)
+            ));
+            assert_eq!(std::fs::read_dir(backups.path()).unwrap().count(), 1);
+        }
+    }
 }

@@ -10,6 +10,7 @@ use rusqlite::{
 };
 
 use crate::artifact::{ArtifactId, ArtifactStore};
+use crate::journal::imports;
 use crate::journal::{BUSY_TIMEOUT, JournalError, SCHEMA_VERSION, lock_writer};
 
 /// Capture the committed journal and its verified artifacts while the writer is stopped.
@@ -52,6 +53,9 @@ pub fn copy_state(source: &Path, output_parent: &Path) -> Result<PathBuf, Journa
             || copied.prepare("PRAGMA foreign_key_check")?.exists([])?
         {
             return Err(JournalError::InvalidRecord);
+        }
+        if version >= imports::VERSION {
+            imports::read_receipt(&copied)?;
         }
 
         let saved = ArtifactStore::open(output.path())?;
