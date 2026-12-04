@@ -1,6 +1,7 @@
 """Test the qualification harness with a synthetic Docker command boundary."""
 
 from contextlib import nullcontext, redirect_stdout
+import csv
 from hashlib import sha256
 from io import StringIO
 import json
@@ -8,6 +9,7 @@ from pathlib import Path
 import runpy
 from subprocess import CompletedProcess, TimeoutExpired, run
 import sys
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
@@ -210,6 +212,22 @@ class FixtureContainerTests(unittest.TestCase):
         with patch.object(check.os, "geteuid", return_value=0), \
              self.assertRaisesRegex(SystemExit, "non-root Docker user"):
             check.run_socket_workflow("sha256:fixture", Path("/synthetic/driver"), b"reviewed")
+
+    def test_worker_slot_mount_quotes_commas_and_literal_quotes_in_the_path(self) -> None:
+        with TemporaryDirectory() as parent:
+            slot = Path(parent) / 'slot,with "quotes"'
+            slot.mkdir(mode=0o700)
+            with patch.object(check.os, "geteuid", return_value=1000), \
+                 patch.object(check, "prepared_container", return_value=nullcontext("synthetic-id")) as create, \
+                 patch.object(check, "verify_socket_mount") as verify, \
+                 patch.object(check.subprocess, "run"), \
+                 patch.object(check.subprocess, "check_output", return_value=b"0\n"):
+                with check.isolated_worker_slot("sha256:fixture", slot) as endpoint:
+                    self.assertEqual(endpoint, slot / "job.sock")
+            options = create.call_args.args[1]
+            mount = options[options.index("--mount") + 1]
+            self.assertEqual(next(csv.reader([mount])), ["type=bind", f"src={slot}", "dst=/ipc", "readonly"])
+            verify.assert_called_once_with("synthetic-id", slot, None)
 
     def test_socket_workflow_removes_the_named_container_on_provisioning_timeout(self) -> None:
         with patch.object(check.os, "geteuid", return_value=1000), \

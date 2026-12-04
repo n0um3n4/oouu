@@ -76,8 +76,8 @@ class LocalSalesTests(unittest.TestCase):
                 self.assertEqual(sales.summarize(format, self.source, self.root), b"verified output")
                 self.assertFalse(visited[-1].exists())
                 run.assert_called_with(
-                    [self.driver, f"summarize-{format}", "isolated", visited[-1] / "job.sock"],
-                    input=self.fixture, stderr=subprocess.DEVNULL, timeout=20, env={},
+                    [self.driver, f"summarize-{format}", "isolated", "./job.sock"],
+                    cwd=visited[-1], input=self.fixture, stderr=subprocess.DEVNULL, timeout=20, env={},
                 )
             self.assertEqual(build.call_args.kwargs["env"]["DOCKER_HOST"], engine.endpoint)
             preflight.assert_called_with(build.call_args.kwargs["env"], compose=False)

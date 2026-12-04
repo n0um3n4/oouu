@@ -58,8 +58,8 @@ class SalesWorker:
             with isolated_worker_slot(self.image, Path(directory), env=self.environment) as endpoint:
                 try:
                     summary = subprocess.check_output(
-                        [self.driver, f"summarize-{format}", "isolated", endpoint],
-                        input=snapshot, stderr=subprocess.DEVNULL, timeout=20, env={},
+                        [self.driver.absolute(), f"summarize-{format}", "isolated", f"./{endpoint.name}"],
+                        cwd=endpoint.parent, input=snapshot, stderr=subprocess.DEVNULL, timeout=20, env={},
                     )
                 except subprocess.CalledProcessError as error:
                     raise SnapshotRejected(

@@ -3,8 +3,10 @@
 import argparse
 from collections.abc import Iterator
 from contextlib import contextmanager
+import csv
 from hashlib import sha256
 import json
+from io import StringIO
 import os
 from pathlib import Path
 import shutil
@@ -96,7 +98,7 @@ def build_image(
 @contextmanager
 def prepared_container(
     name: str, options: list[str], *, env: dict[str, str] | None = None,
-) -> Iterator[None]:
+) -> Iterator[str]:
     prepared = False
     try:
         subprocess.run(
@@ -104,7 +106,7 @@ def prepared_container(
             capture_output=True, timeout=120, check=True, env=env,
         )
         prepared = True
-        yield
+        yield name
     finally:
         subprocess.run(["docker", "rm", "--force", name], capture_output=True,
                        timeout=CONTAINER_CLEANUP_TIMEOUT, check=prepared, env=env)
@@ -124,6 +126,15 @@ def run_worker(image: str, input_bytes: bytes, *, probe: bool = False) -> subpro
         )
 
 
+def verify_socket_mount(container: str, slot: Path, env: dict[str, str] | None) -> None:
+    mounts = json.loads(subprocess.check_output(
+        ["docker", "inspect", "--format", "{{json .Mounts}}", container], timeout=5, env=env,
+    ))
+    observed = [(entry["Type"], entry["Source"], entry["Destination"], entry["RW"]) for entry in mounts]
+    if observed != [("bind", str(slot.resolve()), "/ipc", False)]:
+        raise AssertionError("worker slot must be the only mount and read-only")
+
+
 @contextmanager
 def isolated_worker_slot(
     image: str, slot: Path, *, env: dict[str, str] | None = None,
@@ -131,22 +142,17 @@ def isolated_worker_slot(
     uid, gid = os.geteuid(), os.getegid()
     if uid == 0:
         raise SystemExit("run the isolated workflow check as a non-root Docker user")
-    name = f"oouu-slot-check-{uuid4().hex}"
     slot = slot.resolve()
     endpoint = slot / "job.sock"
+    mount = StringIO()
+    csv.writer(mount, lineterminator="\n").writerow(["type=bind", f"src={slot}", "dst=/ipc", "readonly"])
     options = [
         "--user", f"{uid}:{gid}", "--log-driver", "none",
-        "--mount", f"type=bind,src={slot},dst=/ipc,readonly",
+        "--mount", mount.getvalue().removesuffix("\n"),
         image, "--socket", "/ipc/job.sock",
     ]
-    with prepared_container(name, options, env=env):
-        mounts = json.loads(subprocess.check_output(
-            ["docker", "inspect", "--format", "{{json .Mounts}}", name], timeout=5, env=env,
-        ))
-        observed = [(entry["Type"], entry["Source"], entry["Destination"], entry["RW"])
-                    for entry in mounts]
-        if observed != [("bind", str(slot.resolve()), "/ipc", False)]:
-            raise AssertionError("worker slot must be the only mount and read-only")
+    with prepared_container(f"oouu-slot-check-{uuid4().hex}", options, env=env) as name:
+        verify_socket_mount(name, slot, env)
         subprocess.run(
             ["docker", "start", name], capture_output=True,
             timeout=CONTAINER_OPERATION_TIMEOUT, check=True, env=env,
