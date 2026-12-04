@@ -54,6 +54,19 @@ fn spending_reconciles_signed_amounts_and_overlapping_exports() {
 }
 
 #[test]
+fn family_week_shows_conflicts_and_leaves_unspecified_times_open() {
+    let output = Command::new(DRIVER).arg("family-week").output().unwrap();
+    assert!(output.status.success());
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let agenda = &report["result"]["agenda"];
+    assert_eq!(agenda[0]["event"], "Choir rehearsal");
+    assert_eq!(agenda[0]["source"]["line"], 3);
+    assert_eq!(agenda[4]["needs_time_confirmation"], true);
+    assert_eq!(agenda[4]["start"], Value::Null);
+    assert_eq!(report["result"]["conflicts"], serde_json::json!([[1, 2]]));
+}
+
+#[test]
 fn command_lists_runs_and_rejects_unknown_templates() {
     let list = Command::new(DRIVER).output().unwrap();
     assert!(

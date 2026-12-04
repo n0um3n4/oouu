@@ -1,7 +1,9 @@
 //! Deterministic role handoffs over small, bundled synthetic inputs.
 
+mod family;
 mod money;
 mod quotes;
+mod schedule;
 mod spending;
 
 use std::io;
@@ -54,6 +56,25 @@ pub const CATALOG: &[Demo] = &[
             },
         ],
         execute: run::<spending::Spending>,
+    },
+    Demo {
+        id: "family-week",
+        title: "Plan the family week",
+        inputs: &[
+            Source {
+                name: "school-notices.csv",
+                text: include_str!("../../../examples/demos/school-notices.csv"),
+            },
+            Source {
+                name: "sports-schedule.csv",
+                text: include_str!("../../../examples/demos/sports-schedule.csv"),
+            },
+            Source {
+                name: "appointments.csv",
+                text: include_str!("../../../examples/demos/appointments.csv"),
+            },
+        ],
+        execute: run::<family::FamilyWeek>,
     },
 ];
 
