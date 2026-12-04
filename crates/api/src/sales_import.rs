@@ -239,3 +239,190 @@ async fn transfer(path: &Path, format: Format, data: Bytes, digest: ArtifactId) 
 async fn transfer(_: &Path, _: Format, _: Bytes, _: ArtifactId) -> Outcome {
     Outcome::Unavailable
 }
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use http_body_util::Full;
+    use std::fs::{Permissions, set_permissions};
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    use std::time::Duration;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::UnixListener;
+    use tokio::time::timeout;
+
+    const KEY: &str = "0123456789abcdef0123456789abcdef";
+
+    fn directory() -> tempfile::TempDir {
+        tempfile::Builder::new()
+            .permissions(Permissions::from_mode(0o700))
+            .tempdir()
+            .unwrap()
+    }
+
+    fn request(key: &str, length: usize, body: &'static [u8]) -> Request<Full<Bytes>> {
+        Request::post("/api/sales-import/csv")
+            .header(CONTENT_LENGTH, length)
+            .header(CONTENT_TYPE, "application/octet-stream")
+            .header("idempotency-key", key)
+            .body(Full::new(Bytes::from_static(body)))
+            .unwrap()
+    }
+
+    #[test]
+    fn rejects_regular_files_links_and_accessible_worker_sockets() {
+        let temp = directory();
+        let root = temp.path();
+        let path = root.join("broker.sock");
+        let link = root.join("other.sock");
+        std::fs::write(&path, "regular file").unwrap();
+        assert!(SalesImports::open(&path).is_err());
+        std::fs::remove_file(&path).unwrap();
+        let _listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
+        set_permissions(&path, Permissions::from_mode(0o660)).unwrap();
+        assert!(SalesImports::open(&path).is_err());
+        set_permissions(&path, Permissions::from_mode(0o600)).unwrap();
+        set_permissions(root, Permissions::from_mode(0o755)).unwrap();
+        assert!(SalesImports::open(&path).is_err());
+        set_permissions(root, Permissions::from_mode(0o700)).unwrap();
+        symlink(&path, &link).unwrap();
+        assert!(SalesImports::open(&link).is_err());
+        assert!(SalesImports::open(&path).is_ok());
+    }
+
+    #[tokio::test]
+    async fn refuses_encoding_and_frames_that_disagree_with_the_length() {
+        let temp = directory();
+        let path = temp.path().join("broker.sock");
+        let listener = UnixListener::bind(&path).unwrap();
+        set_permissions(&path, Permissions::from_mode(0o600)).unwrap();
+        let imports = SalesImports::open(&path).unwrap();
+        for header in [CONTENT_ENCODING, TRANSFER_ENCODING] {
+            let mut upload = request(KEY, 1, b"x");
+            upload
+                .headers_mut()
+                .insert(header, "unknown".parse().unwrap());
+            assert_eq!(
+                imports.upload(Format::Csv, upload).await.status(),
+                StatusCode::UNSUPPORTED_MEDIA_TYPE
+            );
+        }
+        for (length, body) in [(1, b"two".as_slice()), (2, b"x"), (0, b"")] {
+            let received = imports
+                .upload(Format::Csv, request(KEY, length, body))
+                .await;
+            assert_eq!(received.status(), StatusCode::BAD_REQUEST);
+        }
+        assert_eq!(imports.receipt(KEY).status(), StatusCode::NOT_FOUND);
+        assert!(
+            timeout(Duration::from_millis(20), listener.accept())
+                .await
+                .is_err()
+        );
+    }
+
+    #[tokio::test]
+    async fn keeps_the_rejected_receipt_and_blocks_new_work_after_losing_the_broker() {
+        let temp = directory();
+        let path = temp.path().join("broker.sock");
+        let listener = UnixListener::bind(&path).unwrap();
+        set_permissions(&path, Permissions::from_mode(0o600)).unwrap();
+        let imports = SalesImports::open(&path).unwrap();
+        let finish = |key, final_status| {
+            let imports = imports.clone();
+            async move {
+                timeout(Duration::from_secs(2), async {
+                    loop {
+                        let reply = imports
+                            .receipt(key)
+                            .into_body()
+                            .collect()
+                            .await
+                            .unwrap()
+                            .to_bytes();
+                        let result: Value = serde_json::from_slice(&reply).unwrap();
+                        if result["status"] == final_status {
+                            break;
+                        }
+                        assert_eq!(result["status"], "running");
+                        tokio::task::yield_now().await;
+                    }
+                })
+                .await
+                .unwrap();
+            }
+        };
+        assert_eq!(
+            imports
+                .upload(Format::Xlsx, request(KEY, 1, b"x"))
+                .await
+                .status(),
+            StatusCode::ACCEPTED
+        );
+        let (mut peer, _) = timeout(Duration::from_secs(2), listener.accept())
+            .await
+            .unwrap()
+            .unwrap();
+        let mut received = Vec::new();
+        timeout(Duration::from_secs(2), peer.read_to_end(&mut received))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(received, b"sales.xlsx.v1\nx");
+        peer.write_all(b"rejected\n").await.unwrap();
+        drop(peer);
+        finish(KEY, "rejected").await;
+        assert_eq!(
+            imports
+                .upload(Format::Csv, request(KEY, 1, b"x"))
+                .await
+                .status(),
+            StatusCode::CONFLICT
+        );
+        drop(listener);
+        let next = "123456789abcdef0123456789abcdef0";
+        assert_eq!(
+            imports
+                .upload(Format::Csv, request(next, 1, b"x"))
+                .await
+                .status(),
+            StatusCode::ACCEPTED
+        );
+        finish(next, "unavailable").await;
+        assert_eq!(imports.receipt(KEY).status(), StatusCode::NOT_FOUND);
+        assert_eq!(
+            imports
+                .upload(Format::Csv, request(KEY, 1, b"x"))
+                .await
+                .status(),
+            StatusCode::SERVICE_UNAVAILABLE
+        );
+    }
+
+    #[tokio::test]
+    async fn refuses_oversized_malformed_and_wrong_digest_responses() {
+        let temp = directory();
+        let path = temp.path().join("broker.sock");
+        let listener = UnixListener::bind(&path).unwrap();
+        let data = Bytes::from_static(b"csv");
+        let digest = ArtifactId::of(&data);
+        for response in [
+            vec![b'x'; 64 * 1024 + 4],
+            b"unavailable\n".to_vec(),
+            b"ok\n{".to_vec(),
+            b"ok\n{\"source_sha256\":\"wrong\"}".to_vec(),
+        ] {
+            let server = async {
+                let (mut peer, _) = listener.accept().await.unwrap();
+                peer.read_to_end(&mut Vec::new()).await.unwrap();
+                peer.write_all(&response).await.unwrap();
+            };
+            let (outcome, ()) = timeout(Duration::from_secs(2), async {
+                tokio::join!(transfer(&path, Format::Csv, data.clone(), digest), server)
+            })
+            .await
+            .unwrap();
+            assert!(matches!(outcome, Outcome::Unavailable));
+        }
+    }
+}

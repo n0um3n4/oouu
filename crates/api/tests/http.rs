@@ -252,6 +252,13 @@ fn read_only_browser_mode_cannot_register_demo_jobs() {
     let directory = tempfile::tempdir().unwrap();
     let preview = Preview::launch(Some(directory.path()), None);
     let auth = preview.pair();
+    assert_eq!(
+        body(&preview.request("GET", "/api/sales-import", &auth)),
+        r#"{"enabled":false}"#
+    );
+    let origin = format!("Origin: {}\r\n{auth}", preview.origin);
+    let refused = preview.request("POST", "/api/sales-import/csv", &origin);
+    assert!(refused.starts_with("HTTP/1.1 404 "));
     let response = preview.request("GET", "/api/demos", &auth);
     assert!(response.starts_with("HTTP/1.1 200 "));
     assert_eq!(body(&response), r#"{"demos":[]}"#);
