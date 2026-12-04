@@ -21,6 +21,8 @@ from scripts.sales_xlsx_fixture import archive_parts, fixture_parts  # noqa: E40
 from tools.xlsx_package import WORKSHEET  # noqa: E402
 
 WORKER_DOCKERFILE = "deploy/worker.Dockerfile"
+CONTAINER_OPERATION_TIMEOUT = 90
+CONTAINER_CLEANUP_TIMEOUT = 75
 WORKER_FILES = (
     "scripts/demo.py",
     "tools/__init__.py",
@@ -106,7 +108,7 @@ def prepared_container(
         yield
     finally:
         subprocess.run(["docker", "rm", "--force", name], capture_output=True,
-                       timeout=15, check=prepared, env=env)
+                       timeout=CONTAINER_CLEANUP_TIMEOUT, check=prepared, env=env)
 
 
 def run_worker(image: str, input_bytes: bytes, *, probe: bool = False) -> subprocess.CompletedProcess:
@@ -119,7 +121,7 @@ def run_worker(image: str, input_bytes: bytes, *, probe: bool = False) -> subpro
     with prepared_container(name, options):
         return subprocess.run(
             ["docker", "start", "--attach", "--interactive", name],
-            input=input_bytes, capture_output=True, timeout=30, check=False,
+            input=input_bytes, capture_output=True, timeout=CONTAINER_OPERATION_TIMEOUT, check=False,
         )
 
 
@@ -143,9 +145,12 @@ def isolated_worker_slot(image: str, slot: Path) -> Iterator[Path]:
                     for entry in mounts]
         if observed != [("bind", str(slot.resolve()), "/ipc", False)]:
             raise AssertionError("worker slot must be the only mount and read-only")
-        subprocess.run(["docker", "start", name], capture_output=True, timeout=30, check=True)
+        subprocess.run(
+            ["docker", "start", name], capture_output=True,
+            timeout=CONTAINER_OPERATION_TIMEOUT, check=True,
+        )
         yield endpoint
-        status = subprocess.check_output(["docker", "wait", name], timeout=5)
+        status = subprocess.check_output(["docker", "wait", name], timeout=CONTAINER_OPERATION_TIMEOUT)
         if status.strip() != b"0" or endpoint.exists():
             raise AssertionError("isolated worker did not finish cleanly")
 

@@ -50,7 +50,7 @@ class PreviewComposeTests(unittest.TestCase):
         with patch.object(check.subprocess, "check_output") as output:
             output.side_effect = [b"0\n", good]
             check.verify_service("worker", "1000:1001", mounts, env)
-            self.assertEqual(output.call_args_list[0].kwargs["timeout"], check.CONTAINER_EXIT_TIMEOUT)
+            self.assertEqual(output.call_args_list[0].kwargs["timeout"], check.CONTAINER_OPERATION_TIMEOUT)
             self.assertTrue(all(call.kwargs["env"] == env for call in output.call_args_list))
             for results, reason in (
                 ([b"1\n"], "exit successfully"),
@@ -74,7 +74,7 @@ class PreviewComposeTests(unittest.TestCase):
                 "sha256:core", "replay-run", "/artifacts", "1",
             ])
             start.assert_called_once_with(
-                ["docker", "start", "--attach", name], timeout=check.CONTAINER_EXIT_TIMEOUT, env=env,
+                ["docker", "start", "--attach", name], timeout=check.CONTAINER_OPERATION_TIMEOUT, env=env,
             )
 
     def test_tears_down_only_its_project_after_success_or_failure(self) -> None:
@@ -94,7 +94,7 @@ class PreviewComposeTests(unittest.TestCase):
             create, start_core, start_worker, down = run.call_args_list
             project = create.args[0][:-4]
             self.assertEqual(down.args[0][:-3], project)
-            self.assertEqual(down.kwargs["timeout"], check.PROJECT_CLEANUP_TIMEOUT)
+            self.assertEqual(down.kwargs["timeout"], check.CONTAINER_CLEANUP_TIMEOUT)
             self.assertEqual(start_core.args[0], [*project, "start", "core"])
             self.assertEqual(start_worker.args[0], [*project, "start", "worker"])
             self.assertEqual(start_worker.kwargs["timeout"], 30)

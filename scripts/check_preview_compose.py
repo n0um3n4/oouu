@@ -12,10 +12,13 @@ from tempfile import TemporaryDirectory
 from uuid import uuid4
 
 from scripts.build_preview_core import build_core
-from scripts.check_fixture_container import ROOT, build_image, prepared_container
-
-CONTAINER_EXIT_TIMEOUT = 90
-PROJECT_CLEANUP_TIMEOUT = 75
+from scripts.check_fixture_container import (
+    CONTAINER_CLEANUP_TIMEOUT,
+    CONTAINER_OPERATION_TIMEOUT,
+    ROOT,
+    build_image,
+    prepared_container,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,7 +52,7 @@ def verify_service(
     container: str, user: str, mounts: list[tuple[str, str, str, bool]], env: dict[str, str],
 ) -> None:
     status = subprocess.check_output(
-        ["docker", "wait", container], timeout=CONTAINER_EXIT_TIMEOUT, env=env,
+        ["docker", "wait", container], timeout=CONTAINER_OPERATION_TIMEOUT, env=env,
     )
     if status.strip() != b"0":
         raise AssertionError("preview container did not exit successfully")
@@ -75,7 +78,7 @@ def replay_preview(core_image: str, artifacts: Path, user: str, env: dict[str, s
     ]
     with prepared_container(name, options, env=env):
         return subprocess.check_output(
-            ["docker", "start", "--attach", name], timeout=CONTAINER_EXIT_TIMEOUT, env=env,
+            ["docker", "start", "--attach", name], timeout=CONTAINER_OPERATION_TIMEOUT, env=env,
         )
 
 
@@ -125,7 +128,7 @@ def completed_artifacts(root: Path = ROOT) -> Iterator[Path]:
         finally:
             subprocess.run(
                 [*compose, "down", "--timeout", "2"], env=env,
-                timeout=PROJECT_CLEANUP_TIMEOUT, check=True,
+                timeout=CONTAINER_CLEANUP_TIMEOUT, check=True,
             )
         yield artifacts
 

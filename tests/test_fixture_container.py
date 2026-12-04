@@ -63,12 +63,17 @@ class FixtureContainerTests(unittest.TestCase):
                 self.assertIn(f"{name.lower()}=", command)
             name = command[command.index("--name") + 1]
             self.assertEqual(creation.kwargs["timeout"], 120)
-            self.assertEqual(execution.kwargs["timeout"], 30)
+            self.assertEqual(execution.kwargs["timeout"], check.CONTAINER_OPERATION_TIMEOUT)
             self.assertEqual(execution.args[0], ["docker", "start", "--attach", "--interactive", name])
             self.assertEqual(cleanup.args[0], ["docker", "rm", "--force", name])
+            self.assertEqual(cleanup.kwargs["timeout"], check.CONTAINER_CLEANUP_TIMEOUT)
 
             run.reset_mock()
-            run.side_effect = [CompletedProcess([], 0), TimeoutExpired("docker", 30), CompletedProcess([], 0)]
+            run.side_effect = [
+                CompletedProcess([], 0),
+                TimeoutExpired("docker", check.CONTAINER_OPERATION_TIMEOUT),
+                CompletedProcess([], 0),
+            ]
             with self.assertRaises(TimeoutExpired):
                 check.run_worker("sha256:fixture", b"", probe=True)
             created = run.call_args_list[0].args[0]
