@@ -42,6 +42,7 @@ crates/core/src/demos/quotes.rs
 crates/core/src/demos/returns.rs
 crates/core/src/demos/schedule.rs
 crates/core/src/demos/spending.rs
+crates/core/src/demos/volunteers.rs
 crates/core/src/fixture.rs
 crates/core/src/hardware.rs
 crates/core/src/journal.rs
@@ -118,6 +119,8 @@ examples/demos/school-notices.csv
 examples/demos/sports-schedule.csv
 examples/demos/spending-export-a.csv
 examples/demos/spending-export-b.csv
+examples/demos/volunteer-shifts.csv
+examples/demos/volunteer-signups.csv
 examples/demos/workflow.json
 examples/model_manifest.fixture.json
 examples/model_residency.fixture.json

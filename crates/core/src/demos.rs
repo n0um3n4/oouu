@@ -8,6 +8,7 @@ mod quotes;
 mod returns;
 mod schedule;
 mod spending;
+mod volunteers;
 
 use std::io;
 use std::time::{Duration, Instant};
@@ -123,6 +124,21 @@ pub const CATALOG: &[Demo] = &[
             },
         ],
         execute: run::<meals::MealPlan>,
+    },
+    Demo {
+        id: "volunteer-roster",
+        title: "Organize a volunteer event",
+        inputs: &[
+            Source {
+                name: "volunteer-shifts.csv",
+                text: include_str!("../../../examples/demos/volunteer-shifts.csv"),
+            },
+            Source {
+                name: "volunteer-signups.csv",
+                text: include_str!("../../../examples/demos/volunteer-signups.csv"),
+            },
+        ],
+        execute: run::<volunteers::Volunteers>,
     },
 ];
 

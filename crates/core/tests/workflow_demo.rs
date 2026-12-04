@@ -134,6 +134,32 @@ fn meal_plan_uses_leftovers_and_combines_only_missing_quantities() {
 }
 
 #[test]
+fn volunteer_roster_holds_double_bookings_for_review() {
+    let output = Command::new(DRIVER)
+        .arg("volunteer-roster")
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let result = &report["result"];
+    assert_eq!(
+        result["roster"][1]["volunteers"],
+        serde_json::json!(["Beto"])
+    );
+    assert_eq!(result["roster"][2]["unfilled"], 1);
+    assert_eq!(result["roster"][0]["unfilled"], 0);
+    assert_eq!(result["review"][0]["reason"], "duplicate_signup");
+    assert_eq!(result["review"][1]["reason"], "unknown_shift");
+    assert_eq!(result["review"][2]["lines"], serde_json::json!([2, 3]));
+    assert!(
+        result["reminder_draft"]
+            .as_str()
+            .unwrap()
+            .contains("Welcome desk needs 1 more")
+    );
+}
+
+#[test]
 fn command_lists_runs_and_rejects_unknown_templates() {
     let list = Command::new(DRIVER).output().unwrap();
     assert!(
