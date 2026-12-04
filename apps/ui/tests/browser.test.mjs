@@ -41,15 +41,24 @@ async function previewServer(t, directory, options = []) {
   return { origin, code };
 }
 
-async function demoLauncher(t, python) {
-  const { child } = start(t, python, ["-m", "scripts.launch_preview", "--demos-only"], "SIGINT");
+async function demoLauncher(t, python, stateDirectory) {
+  const { child, exited } = start(t, python, [
+    "-m", "scripts.launch_preview", "--demos-only", "--state-dir", stateDirectory,
+  ], "SIGINT");
   const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
   assert.match((await lines.next()).value, /^Open the loopback URL/);
   const origin = (await lines.next()).value;
   assert.match(origin, /^http:\/\/127\.0\.0\.1:[0-9]+$/);
   const code = (await lines.next()).value?.slice("Pairing code ".length);
   assert.equal(code?.length, 43);
-  return { origin, code };
+  return {
+    origin,
+    code,
+    async stop() {
+      assert.ok(child.kill("SIGINT"));
+      assert.deepEqual(await exited, [130, null]);
+    },
+  };
 }
 
 async function stallRun(t, directory) {
@@ -165,7 +174,8 @@ test("Chromium pairs, reviews, cancels and safely recovers from errors", { timeo
   await collectCoverage();
   assert.deepEqual(foreign, []);
 
-  const demo = await demoLauncher(t, python);
+  const stateDirectory = join(directory, "demo history");
+  const demo = await demoLauncher(t, python, stateDirectory);
   const demoPage = await context.newPage();
   demoPage.setDefaultTimeout(5000);
   await demoPage.coverage.startJSCoverage();
@@ -191,7 +201,9 @@ test("Chromium pairs, reviews, cancels and safely recovers from errors", { timeo
   await demoPage.getByRole("heading", { name: "Compare repair quotes" }).waitFor();
   await demoPage.getByText("Unspecified", { exact: true }).waitFor();
   await demoPage.getByText("Source files and SHA-256 digests", { exact: true }).click();
-  await demoPage.getByText(/^repair-quotes\.txt · [a-f0-9]{64}$/).waitFor();
+  const firstSource = demoPage.getByText(/^repair-quotes\.txt · [a-f0-9]{64}$/);
+  await firstSource.waitFor();
+  const originalDigest = await firstSource.textContent();
   assert.equal(await demoPage.locator("#runs > li").count(), 1);
   const choices = await demoPage.locator("#demo-choice > option").evaluateAll(
     (options) => options.map((option) => ({ id: option.value, title: option.textContent })),
@@ -213,6 +225,19 @@ test("Chromium pairs, reviews, cancels and safely recovers from errors", { timeo
   }
   assert.equal(await demoPage.locator("#runs > li").count(), 7);
   await collectApplicationCoverage(demoPage, demo.origin, report);
+  await demo.stop();
+  const restarted = await demoLauncher(t, python, stateDirectory);
+  const reopened = await context.newPage();
+  reopened.setDefaultTimeout(5000);
+  await reopened.goto(restarted.origin);
+  const newCode = reopened.getByLabel("Pairing code");
+  await newCode.fill(restarted.code);
+  await newCode.press("Enter");
+  await reopened.getByRole("button", { name: "View preview for run 1" }).click();
+  assert.equal(await reopened.locator("#runs > li").count(), 7);
+  await reopened.getByRole("heading", { name: "Compare repair quotes" }).waitFor();
+  await reopened.getByText("Source files and SHA-256 digests", { exact: true }).click();
+  await reopened.getByText(originalDigest, { exact: true }).waitFor();
 
   // The pure protocol parser has its own unit coverage gate.
   const { lines: lineSummary, branches } = report.getCoverageSummary().data;

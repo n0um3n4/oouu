@@ -176,3 +176,33 @@ class PreviewComposeTests(unittest.TestCase):
                 self.assertEqual(launcher.launch(root, demos_only=True), 0)
                 compose.assert_not_called()
                 self.assertFalse(execution.call_args.args[0][2].exists())
+
+                state = root / "retained demos"
+                self.assertEqual(launcher.launch(root, demos_only=True, state_dir=state), 0)
+                self.assertEqual(execution.call_args.args[0][2], state)
+                self.assertEqual(state.stat().st_mode & 0o777, 0o700)
+                self.assertEqual(launcher.launch(root, demos_only=True, state_dir=state), 0)
+                self.assertTrue(state.is_dir())
+
+    def test_persistent_demo_state_requires_a_private_owned_directory(self) -> None:
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            with self.assertRaisesRegex(SystemExit, "Select --demos-only"):
+                launcher.launch(root, state_dir=root)
+            with patch.object(launcher.os, "name", "nt"):
+                with self.assertRaisesRegex(SystemExit, "POSIX"):
+                    launcher.private_state_directory(root)
+            with self.assertRaisesRegex(SystemExit, "Could not prepare"):
+                launcher.private_state_directory(root / "missing" / "state")
+
+            link = root / "linked"
+            link.symlink_to(root, target_is_directory=True)
+            public = root / "public"
+            public.mkdir()
+            public.chmod(0o755)
+            for unsafe in (link, public):
+                with self.subTest(unsafe=unsafe), self.assertRaisesRegex(SystemExit, "private demo state"):
+                    launcher.private_state_directory(unsafe)
+            with patch.object(launcher.os, "geteuid", return_value=root.stat().st_uid + 1):
+                with self.assertRaisesRegex(SystemExit, "owned by the current user"):
+                    launcher.private_state_directory(root)

@@ -1,7 +1,10 @@
 """Serve bundled workflow examples through the developer browser interface."""
 
 import argparse
+from contextlib import nullcontext
+import os
 from pathlib import Path
+import stat
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -9,12 +12,33 @@ from tempfile import TemporaryDirectory
 from scripts.check_preview_compose import ROOT, completed_artifacts
 
 
-def launch(root: Path = ROOT, *, demos_only: bool = False) -> int:
+def private_state_directory(directory: Path) -> Path:
+    if os.name != "posix":
+        raise SystemExit("Persistent demo state requires POSIX directory permissions.")
+    directory = directory.absolute()
+    try:
+        directory.mkdir(mode=0o700, exist_ok=True)
+        info = directory.lstat()
+    except OSError as error:
+        raise SystemExit(f"Could not prepare the demo state directory. {error.strerror}.") from error
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077:
+        raise SystemExit("Choose a private demo state directory owned by the current user.")
+    return directory
+
+
+def launch(root: Path = ROOT, *, demos_only: bool = False, state_dir: Path | None = None) -> int:
+    if state_dir is not None and not demos_only:
+        raise SystemExit("Select --demos-only to use a persistent demo state directory.")
     binary = root / "target/debug/oouu-api"
     ui = root / "apps/ui/dist"
     if not binary.is_file() or not ui.is_dir():
         raise SystemExit("Build the local browser preview with make browser-demos or make compose-browser-preview.")
-    prepared = TemporaryDirectory(prefix="oouu-browser-demos-") if demos_only else completed_artifacts(root)
+    if state_dir is not None:
+        prepared = nullcontext(private_state_directory(state_dir))
+    elif demos_only:
+        prepared = TemporaryDirectory(prefix="oouu-browser-demos-")
+    else:
+        prepared = completed_artifacts(root)
     try:
         with prepared as artifacts:
             print("Open the loopback URL and enter the pairing code. Press Ctrl-C to stop.", flush=True)
@@ -27,5 +51,7 @@ def launch(root: Path = ROOT, *, demos_only: bool = False) -> int:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--demos-only", action="store_true", help="use a fresh journal for bundled examples")
-    sys.exit(launch(demos_only=parser.parse_args().demos_only))
+    parser.add_argument("--demos-only", action="store_true", help="serve the bundled examples")
+    parser.add_argument("--state-dir", type=Path, help="keep bundled demo runs in the chosen directory")
+    options = parser.parse_args()
+    sys.exit(launch(demos_only=options.demos_only, state_dir=options.state_dir))

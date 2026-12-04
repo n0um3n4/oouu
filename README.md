@@ -128,6 +128,13 @@ The spreadsheet-to-draft example has its own `make rust-demo` command.
 
 After installing the locked UI dependencies, run `make browser-demos` to open a local session with the seven bundled examples. Open the printed loopback URL, pair, then choose an example and select **Run example**. Run history preserves the report until the launcher stops and removes its temporary state.
 
+To keep completed demo reports across browser sessions, choose a private state directory on the local filesystem. Pair again after each restart and reopen the saved runs from history.
+
+```sh
+make browser-preview-assets
+python3 -m scripts.launch_preview --demos-only --state-dir "$HOME/oouu-demo-state"
+```
+
 On a local Linux Docker and Compose host, install the locked UI dependencies with Node 22.22.2 and run the developer preview.
 
 ```bash
