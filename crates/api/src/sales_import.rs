@@ -12,19 +12,14 @@ use hyper::header::{
 use hyper::{Method, Request, StatusCode};
 use oouu_core::artifact::ArtifactId;
 use oouu_core::journal::queue::RequestKey;
-use serde_json::{Value, json as object};
+use oouu_core::sales_summary::{MAX_SUMMARY_BYTES, SalesFormat as Format, SalesSummary};
+use serde_json::json as object;
 use tokio::sync::Semaphore;
 
 use crate::{Reply, json, not_found, single_header, single_header_is};
 
 const ROUTE: &str = "/api/sales-import";
 const MAX_SNAPSHOT: usize = 1024 * 1024;
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Format {
-    Csv,
-    Xlsx,
-}
 
 pub(crate) enum ImportRequest<'a> {
     Availability,
@@ -48,7 +43,7 @@ impl<'a> ImportRequest<'a> {
 
 enum Outcome {
     Running,
-    Complete(Value),
+    Complete(SalesSummary),
     Rejected,
     Unavailable,
 }
@@ -205,7 +200,7 @@ async fn transfer(path: &Path, format: Format, data: Bytes, digest: ArtifactId) 
     use tokio::net::UnixStream;
     use tokio::time::timeout;
 
-    const MAX_REPLY: u64 = 64 * 1024 + 3;
+    const MAX_REPLY: u64 = MAX_SUMMARY_BYTES as u64 + 3;
     let exchange = async {
         let header: &[u8] = match format {
             Format::Csv => b"sales.csv.v1\n",
@@ -225,10 +220,8 @@ async fn transfer(path: &Path, format: Format, data: Bytes, digest: ArtifactId) 
     if reply == b"rejected\n" {
         return Outcome::Rejected;
     }
-    if reply.len() as u64 <= MAX_REPLY
-        && let Some(body) = reply.strip_prefix(b"ok\n")
-        && let Ok(summary) = serde_json::from_slice::<Value>(body)
-        && summary["source_sha256"].as_str() == Some(digest.to_string().as_str())
+    if let Some(body) = reply.strip_prefix(b"ok\n")
+        && let Ok(summary) = SalesSummary::parse(format, digest, body)
     {
         return Outcome::Complete(summary);
     }
@@ -244,6 +237,7 @@ async fn transfer(_: &Path, _: Format, _: Bytes, _: ArtifactId) -> Outcome {
 mod tests {
     use super::*;
     use http_body_util::Full;
+    use serde_json::Value;
     use std::fs::{Permissions, set_permissions};
     use std::os::unix::fs::{PermissionsExt, symlink};
     use std::time::Duration;
@@ -406,11 +400,16 @@ mod tests {
         let listener = UnixListener::bind(&path).unwrap();
         let data = Bytes::from_static(b"csv");
         let digest = ArtifactId::of(&data);
+        let summary = object!({"source_sha256": digest.to_string(), "source_lines": [2],
+            "csv_contract": "synthetic-sales-csv-v1", "rows": 1, "currency": "MXN", "total": "1.001"});
+        let mut oversized = b"ok\n".to_vec();
+        oversized.resize(MAX_SUMMARY_BYTES + 4, b' ');
         for response in [
-            vec![b'x'; 64 * 1024 + 4],
+            oversized,
             b"unavailable\n".to_vec(),
             b"ok\n{".to_vec(),
             b"ok\n{\"source_sha256\":\"wrong\"}".to_vec(),
+            format!("ok\n{summary}").into_bytes(),
         ] {
             let server = async {
                 let (mut peer, _) = listener.accept().await.unwrap();

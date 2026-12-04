@@ -173,8 +173,9 @@ async fn imports_only_the_paired_snapshot_with_bounded_admission() {
         r#"{"status":"running"}"#
     );
     assert!(send(&authorized, &details, data).starts_with("HTTP/1.1 409 "));
-    let summary =
-        serde_json::json!({"source_sha256": ArtifactId::of(data).to_string(), "total": "0.09"});
+    let summary = serde_json::json!({"source_sha256": ArtifactId::of(data).to_string(),
+        "source_lines": [2], "csv_contract": "synthetic-sales-csv-v1",
+        "rows": 1, "currency": "MXN", "total": "0.09"});
     peer.write_all(format!("ok\n{summary}").as_bytes())
         .await
         .unwrap();

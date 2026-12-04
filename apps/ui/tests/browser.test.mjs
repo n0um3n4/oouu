@@ -115,7 +115,10 @@ async function exerciseImports(t, context, directory, report) {
   assert.deepEqual(frame, Buffer.concat([Buffer.from("sales.csv.v1\n"), snapshot]));
   await check.click();
   await message("Import is running. Check again in a moment.").waitFor();
-  peer.end(`ok\n${JSON.stringify({ currency: "MXN", total: "3.50", rows: 2, source_sha256: digest })}`);
+  peer.end(`ok\n${JSON.stringify({
+    currency: "MXN", total: "3.50", rows: 2, source_sha256: digest,
+    source_lines: [2, 3], csv_contract: "synthetic-sales-csv-v1",
+  })}`);
 
   async function checkUntil(text) {
     const deadline = performance.now() + 5000;
