@@ -1,12 +1,30 @@
-# Blueprint validation report
+# Validation report
+
+## Local browser developer preview
+
+| Check | Observed result |
+| --- | --- |
+| `make rust-check` | 66 tests passed. Formatting and Clippy checks passed. |
+| `make rust-coverage` | 96.78% line coverage across the Rust workspace. The API modules range from 95.24% to 100% line coverage. |
+| `make fixture-worker-coverage` | 165 Python tests passed. The synthetic worker measured 100% line and branch coverage. The Docker fixture harness measured 99.56% lines and 98.15% branches. |
+| `make ui-preview-check` | Contract unit tests measured 100% lines and branches. Chromium measured 95.78% of application lines and 94.44% of application branches. |
+| `make compose-browser-preview` | On Linux x86-64 with Docker Engine 28.5.2 and Compose 5.1.3, both services ran with networking disabled. A fresh core container replayed the result. Chromium displayed the verified MXN 10.00 total and draft after the Compose project shut down. |
+| Git review policy | Eight unit and end-to-end tests passed with 100% line and branch coverage. |
+| Source packaging | The archive passed integrity checks and contained the UI sources, lockfile, and launcher. |
+
+Chromium paired with the loopback service, displayed the exact synthetic MXN total and unsent draft, showed an error when Rust rejected an altered artifact, and requested cancellation of a stalled fixture worker. The browser returned to pairing when its stored token was rejected. Rust unit tests exercise pairing and session expiry. The pairing and review screens passed automated accessibility checks, including the review screen at a narrow viewport.
+
+Rust coverage uses the pinned stable compiler's line and region instrumentation. Production worker scheduling, supported-platform and browser qualification, guided task and model onboarding, signed distribution, and the real-user pilot remain production release gates. [Release roadmap](../docs/ROADMAP.md)
+
+## Initial blueprint baseline
 
 **Date:** 2026-12-03. **Status:** delivered blueprint checks passed.
 
-## Scope
+### Scope
 
 Only the delivered documents, schemas, synthetic examples, and Python specification harness were verified. No production Rust framework, browser UI, Docker service, local model, XLSX engine, or real email connector has been implemented or tested in this package. Results below must not be represented as framework coverage, model quality, or production-readiness evidence.
 
-## Executed checks
+### Executed checks
 
 | Check | Observed result |
 | --- | --- |
@@ -26,7 +44,7 @@ Only the delivered documents, schemas, synthetic examples, and Python specificat
 
 Measurement environment: Linux execution environment, Python 3.12.16, coverage.py 7.18.0, and jsonschema 4.26.0. The final commands were rerun using the new project virtual environment. Rust/cargo and Docker were not available; no runtime code or release images exist to test with them in this blueprint.
 
-## Evidence
+### Evidence
 
 - [Test results](test-results.json)
 - [Coverage summary with denominators](coverage-summary.json)
@@ -36,7 +54,7 @@ Measurement environment: Linux execution environment, Python 3.12.16, coverage.p
 - [Future-target failure checks](future-target-checks.json)
 - [Test source](../tests/test_spec_harness.py)
 
-## Important limitations
+### Important limitations
 
 The harness validates a small contract subset. A valid DAG approval ancestor does not authenticate a person or bind a live MIME message. A metadata record does not prove artifact provenance or license compliance. A memory sum does not measure a real model or guarantee allocator behavior. The state-transition tests do not implement SMTP, TLS, recipient acceptance, or durable storage. The exact-money function processes canonical strings from one declared currency; it is not a general spreadsheet engine.
 
