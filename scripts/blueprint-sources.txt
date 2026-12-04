@@ -129,6 +129,7 @@ tests/test_preview_compose.py
 tests/test_run_tests.py
 tests/test_sales_csv.py
 tests/test_sales_source.py
+tests/test_sales_xlsx.py
 tests/test_smoke_local_model.py
 tests/test_spec_harness.py
 tests/test_worker_socket.py
@@ -141,6 +142,7 @@ tools/sales_csv.py
 tools/sales_preview.py
 tools/sales_source.py
 tools/sales_table.py
+tools/sales_xlsx.py
 tools/spec_harness.py
 tools/xlsx_package.py
 tools/xlsx_sheet.py

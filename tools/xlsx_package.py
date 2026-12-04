@@ -17,11 +17,12 @@ WORKBOOK = "xl/workbook.xml"
 WORKBOOK_RELATIONSHIPS = "xl/_rels/workbook.xml.rels"
 WORKSHEET = "xl/worksheets/sheet1.xml"
 SHARED_STRINGS = "xl/sharedStrings.xml"
+STYLES = "xl/styles.xml"
 REQUIRED_PARTS = frozenset({
     CONTENT_TYPES, PACKAGE_RELATIONSHIPS, WORKBOOK, WORKBOOK_RELATIONSHIPS, WORKSHEET,
 })
 ALLOWED_PARTS = REQUIRED_PARTS | {
-    SHARED_STRINGS, "xl/styles.xml", "xl/theme/theme1.xml", "docProps/app.xml", "docProps/core.xml",
+    SHARED_STRINGS, STYLES, "xl/theme/theme1.xml", "docProps/app.xml", "docProps/core.xml",
 }
 MAX_PART_BYTES = 512 * 1024
 MAX_EXPANDED_BYTES = 1024 * 1024
@@ -39,6 +40,7 @@ class SalesWorkbookParts:
     workbook_relationships: ET.Element
     worksheet: ET.Element
     shared_strings: ET.Element | None
+    styles: ET.Element | None
 
     @classmethod
     def from_snapshot(cls, data: bytes) -> "SalesWorkbookParts":
@@ -70,7 +72,7 @@ class SalesWorkbookParts:
             names=frozenset(parts), content_types=parts[CONTENT_TYPES],
             package_relationships=parts[PACKAGE_RELATIONSHIPS], workbook=parts[WORKBOOK],
             workbook_relationships=parts[WORKBOOK_RELATIONSHIPS], worksheet=parts[WORKSHEET],
-            shared_strings=parts.get(SHARED_STRINGS),
+            shared_strings=parts.get(SHARED_STRINGS), styles=parts.get(STYLES),
         )
 
 

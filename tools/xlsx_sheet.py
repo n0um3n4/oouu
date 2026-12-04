@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from xml.etree.ElementTree import Element
 
 from tools.spec_harness import SpecError
-from tools.xlsx_package import SHARED_STRINGS, WORKBOOK, WORKSHEET, SalesWorkbookParts
+from tools.xlsx_package import SHARED_STRINGS, STYLES, WORKBOOK, WORKSHEET, SalesWorkbookParts
 
 
 SHEET_NAME = "Sales"
@@ -21,7 +21,7 @@ PACKAGE_LINKS = {
 WORKBOOK_LINKS = {
     f"{DOCUMENT_REL}/worksheet": WORKSHEET,
     f"{DOCUMENT_REL}/sharedStrings": SHARED_STRINGS,
-    f"{DOCUMENT_REL}/styles": "xl/styles.xml",
+    f"{DOCUMENT_REL}/styles": STYLES,
     f"{DOCUMENT_REL}/theme": "xl/theme/theme1.xml",
 }
 
@@ -30,6 +30,7 @@ WORKBOOK_LINKS = {
 class SalesWorksheet:
     sheet: Element
     shared_strings: Element | None
+    styles: Element | None
 
     @classmethod
     def from_snapshot(cls, data: bytes) -> "SalesWorksheet":
@@ -56,7 +57,9 @@ class SalesWorksheet:
             raise SpecError("sales XLSX worksheet link is invalid")
         if (parts.shared_strings is not None) != (SHARED_STRINGS in workbook_links.values()):
             raise SpecError("sales XLSX shared strings require a workbook relationship")
-        return cls(parts.worksheet, parts.shared_strings)
+        if (parts.styles is not None) != (STYLES in workbook_links.values()):
+            raise SpecError("sales XLSX styles require a workbook relationship")
+        return cls(parts.worksheet, parts.shared_strings, parts.styles)
 
 
 def _validate_content_types(parts: SalesWorkbookParts) -> None:
@@ -65,6 +68,8 @@ def _validate_content_types(parts: SalesWorkbookParts) -> None:
     expected = {WORKBOOK: "sheet.main", WORKSHEET: "worksheet"}
     if parts.shared_strings is not None:
         expected[SHARED_STRINGS] = "sharedStrings"
+    if parts.styles is not None:
+        expected[STYLES] = "styles"
     declarations = parts.content_types.findall(CONTENT + "Override")
     for name, suffix in expected.items():
         declared = [
