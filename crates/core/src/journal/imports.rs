@@ -1,0 +1,339 @@
+//! The latest import receipt, guarded by the preview journal's writer lock.
+
+use std::fs::File;
+use std::io;
+use std::path::Path;
+use std::sync::Arc;
+
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+
+use super::queue::RequestKey;
+use super::{JournalError, open_control};
+use crate::artifact::ArtifactId;
+use crate::sales_summary::{SalesFormat, SalesSummary};
+
+pub(super) const VERSION: i64 = 6;
+pub(super) const MIGRATION: &str = "CREATE TABLE import_receipt (
+    slot INTEGER PRIMARY KEY CHECK(slot = 1),
+    generation INTEGER NOT NULL CHECK(generation > 0),
+    request_key TEXT NOT NULL CHECK(length(request_key) = 32),
+    format TEXT NOT NULL CHECK(format IN ('csv', 'xlsx')),
+    source_digest TEXT NOT NULL CHECK(length(source_digest) = 64),
+    status TEXT NOT NULL CHECK(status IN ('running', 'complete', 'rejected', 'unavailable', 'interrupted')),
+    summary BLOB CHECK(length(summary) BETWEEN 1 AND 65536),
+    summary_digest TEXT CHECK(length(summary_digest) = 64),
+    CHECK((status = 'complete') = (summary IS NOT NULL)),
+    CHECK((summary IS NULL) = (summary_digest IS NULL))
+) STRICT;";
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ImportIdentity {
+    pub key: RequestKey,
+    pub format: SalesFormat,
+    pub source: ArtifactId,
+}
+
+#[derive(Debug, Eq, PartialEq)]
+pub enum ImportCompletion {
+    Complete(SalesSummary),
+    Rejected,
+    Unavailable,
+}
+
+#[derive(Debug, Eq, PartialEq)]
+pub enum ImportStatus {
+    Running,
+    Finished(ImportCompletion),
+    Interrupted,
+}
+
+#[derive(Debug, Eq, PartialEq)]
+pub struct ImportReceipt {
+    pub identity: ImportIdentity,
+    pub status: ImportStatus,
+}
+
+#[derive(Debug)]
+#[must_use]
+pub struct ActiveImport {
+    identity: ImportIdentity,
+    generation: i64,
+}
+
+pub struct ImportJournal {
+    connection: Connection,
+    _writer_lock: Arc<File>,
+}
+
+impl ImportJournal {
+    pub(super) fn recover(path: &Path, writer_lock: Arc<File>) -> Result<Self, JournalError> {
+        let mut connection = open_control(path)?;
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        read_receipt(&transaction)?;
+        transaction.execute(
+            "UPDATE import_receipt SET status = 'interrupted' WHERE status = 'running'",
+            [],
+        )?;
+        transaction.commit()?;
+        Ok(Self {
+            connection,
+            _writer_lock: writer_lock,
+        })
+    }
+
+    pub fn latest(&self) -> Result<Option<ImportReceipt>, JournalError> {
+        read_receipt(&self.connection)
+    }
+
+    pub fn begin(&mut self, identity: &ImportIdentity) -> Result<ActiveImport, JournalError> {
+        let transaction = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let generation = transaction.query_row(
+            "INSERT INTO import_receipt(slot, generation, request_key, format, source_digest, status)
+             VALUES (1, 1, ?1, ?2, ?3, 'running')
+             ON CONFLICT(slot) DO UPDATE SET
+                 generation = generation + 1, request_key = excluded.request_key,
+                 format = excluded.format, source_digest = excluded.source_digest,
+                 status = 'running', summary = NULL, summary_digest = NULL
+             WHERE status != 'running' AND request_key != excluded.request_key
+             RETURNING generation",
+            params![identity.key.as_str(), format_name(identity.format), identity.source.to_string()],
+            |row| row.get(0),
+        ).optional()?.ok_or(JournalError::InvalidTransition)?;
+        transaction.commit()?;
+        Ok(ActiveImport {
+            identity: identity.clone(),
+            generation,
+        })
+    }
+
+    pub fn finish(
+        &mut self,
+        job: ActiveImport,
+        result: &ImportCompletion,
+    ) -> Result<(), JournalError> {
+        let (status, summary) = match result {
+            ImportCompletion::Rejected => ("rejected", None),
+            ImportCompletion::Unavailable => ("unavailable", None),
+            ImportCompletion::Complete(report) => {
+                if !report.matches(job.identity.format, job.identity.source) {
+                    return Err(JournalError::InvalidRecord);
+                }
+                (
+                    "complete",
+                    Some(serde_json::to_vec(report).map_err(io::Error::other)?),
+                )
+            }
+        };
+        let checksum = summary
+            .as_ref()
+            .map(|bytes| ArtifactId::of(bytes).to_string());
+        let changed = self.connection.execute(
+            "UPDATE import_receipt SET status = ?1, summary = ?2, summary_digest = ?3
+             WHERE slot = 1 AND status = 'running' AND generation = ?4
+               AND request_key = ?5 AND format = ?6 AND source_digest = ?7",
+            params![
+                status,
+                summary,
+                checksum,
+                job.generation,
+                job.identity.key.as_str(),
+                format_name(job.identity.format),
+                job.identity.source.to_string()
+            ],
+        )?;
+        if changed != 1 {
+            return Err(JournalError::InvalidTransition);
+        }
+        Ok(())
+    }
+}
+
+pub(super) fn read_receipt(connection: &Connection) -> Result<Option<ImportReceipt>, JournalError> {
+    let row = connection
+        .query_row(
+            "SELECT request_key, format, source_digest, status,
+                CASE WHEN length(summary) <= 65536 THEN summary END, summary_digest
+         FROM import_receipt WHERE slot = 1",
+            [],
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, String>(3)?,
+                    row.get::<_, Option<Vec<u8>>>(4)?,
+                    row.get::<_, Option<String>>(5)?,
+                ))
+            },
+        )
+        .optional()?;
+    let Some((key, format, source, state, summary, checksum)) = row else {
+        return Ok(None);
+    };
+    let identity = ImportIdentity {
+        key: RequestKey::parse(&key).ok_or(JournalError::InvalidRecord)?,
+        format: match format.as_str() {
+            "csv" => SalesFormat::Csv,
+            "xlsx" => SalesFormat::Xlsx,
+            _ => return Err(JournalError::InvalidRecord),
+        },
+        source: source.parse().map_err(|_| JournalError::InvalidRecord)?,
+    };
+    let status = match (state.as_str(), summary.as_deref(), checksum.as_deref()) {
+        ("running", None, None) => ImportStatus::Running,
+        ("interrupted", None, None) => ImportStatus::Interrupted,
+        ("rejected", None, None) => ImportStatus::Finished(ImportCompletion::Rejected),
+        ("unavailable", None, None) => ImportStatus::Finished(ImportCompletion::Unavailable),
+        ("complete", Some(bytes), Some(checksum))
+            if ArtifactId::of(bytes).to_string() == checksum =>
+        {
+            let report = SalesSummary::parse(identity.format, identity.source, bytes)
+                .map_err(|_| JournalError::InvalidRecord)?;
+            ImportStatus::Finished(ImportCompletion::Complete(report))
+        }
+        _ => return Err(JournalError::InvalidRecord),
+    };
+    Ok(Some(ImportReceipt { identity, status }))
+}
+
+fn format_name(format: SalesFormat) -> &'static str {
+    match format {
+        SalesFormat::Csv => "csv",
+        SalesFormat::Xlsx => "xlsx",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::journal::{RunJournal, RunOutcome, history::RunHistory};
+    use serde_json::json;
+
+    fn identity(key: char, format: SalesFormat) -> ImportIdentity {
+        ImportIdentity {
+            key: RequestKey::parse(&key.to_string().repeat(32)).unwrap(),
+            format,
+            source: ArtifactId::of(b"sheet"),
+        }
+    }
+
+    fn report(identity: &ImportIdentity) -> SalesSummary {
+        let source = identity.source.to_string();
+        let body = match identity.format {
+            SalesFormat::Csv => json!({"source_sha256": source, "rows": 1, "currency": "MXN",
+                "total": "-0.01", "source_lines": [2], "csv_contract": "synthetic-sales-csv-v1"}),
+            SalesFormat::Xlsx => json!({"source_sha256": source, "rows": 1, "currency": "MXN",
+                "total": "-0.01", "source_rows": [2], "worksheet": "Sales", "xlsx_contract": "synthetic-sales-xlsx-v1"}),
+        };
+        SalesSummary::parse(
+            identity.format,
+            identity.source,
+            &serde_json::to_vec(&body).unwrap(),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn fences_interrupted_work_and_restores_the_latest_verified_summary() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("runs.sqlite3");
+        let (writer, mut imports) = RunJournal::open_with_imports(&path).unwrap();
+        let first = identity('a', SalesFormat::Csv);
+        let stale = imports.begin(&first).unwrap();
+        let second = identity('b', SalesFormat::Xlsx);
+        assert_eq!(
+            imports.latest().unwrap().unwrap().status,
+            ImportStatus::Running
+        );
+        assert!(matches!(
+            imports.begin(&second),
+            Err(JournalError::InvalidTransition)
+        ));
+        drop(writer);
+        assert!(matches!(
+            RunJournal::open(&path),
+            Err(JournalError::WriterActive)
+        ));
+        drop(imports);
+
+        let (writer, mut imports) = RunJournal::open_with_imports(&path).unwrap();
+        assert_eq!(
+            imports.latest().unwrap().unwrap().status,
+            ImportStatus::Interrupted
+        );
+        assert!(imports.begin(&first).is_err());
+        let active = imports.begin(&second).unwrap();
+        assert!(matches!(
+            imports.finish(stale, &ImportCompletion::Rejected),
+            Err(JournalError::InvalidTransition)
+        ));
+        imports
+            .finish(active, &ImportCompletion::Complete(report(&second)))
+            .unwrap();
+        drop((writer, imports));
+
+        let (_, imports) = RunJournal::open_with_imports(&path).unwrap();
+        assert_eq!(
+            imports.latest().unwrap(),
+            Some(ImportReceipt {
+                status: ImportStatus::Finished(ImportCompletion::Complete(report(&second))),
+                identity: second,
+            })
+        );
+    }
+
+    #[test]
+    fn upgrades_schema_five_and_replays_committed_failures() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("runs.sqlite3");
+        RunJournal::open(&path)
+            .unwrap()
+            .begin("sales", b"plan")
+            .unwrap()
+            .finish(RunOutcome::Failed)
+            .unwrap();
+        Connection::open(&path)
+            .unwrap()
+            .execute_batch("DROP TABLE import_receipt; PRAGMA user_version = 5;")
+            .unwrap();
+        assert_eq!(RunHistory::open(&path).unwrap().recent().unwrap().len(), 1);
+        let (_, mut imports) = RunJournal::open_with_imports(&path).unwrap();
+        assert!(imports.latest().unwrap().is_none());
+        for (key, outcome) in [
+            ('c', ImportCompletion::Rejected),
+            ('d', ImportCompletion::Unavailable),
+        ] {
+            let job = imports.begin(&identity(key, SalesFormat::Csv)).unwrap();
+            imports.finish(job, &outcome).unwrap();
+            assert_eq!(
+                imports.latest().unwrap().unwrap().status,
+                ImportStatus::Finished(outcome)
+            );
+        }
+    }
+
+    #[test]
+    fn refuses_wrong_provenance_before_recording_a_result() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("runs.sqlite3");
+        let (_, mut imports) = RunJournal::open_with_imports(&path).unwrap();
+        let csv = identity('c', SalesFormat::Csv);
+        let mut other = csv.clone();
+        other.source = ArtifactId::of(b"other file");
+        let job = imports.begin(&csv).unwrap();
+        assert!(matches!(
+            imports.finish(job, &ImportCompletion::Complete(report(&other))),
+            Err(JournalError::InvalidRecord)
+        ));
+        drop(imports);
+        let (_, mut imports) = RunJournal::open_with_imports(&path).unwrap();
+        let newer = identity('d', SalesFormat::Csv);
+        let job = imports.begin(&newer).unwrap();
+        imports
+            .finish(job, &ImportCompletion::Complete(report(&newer)))
+            .unwrap();
+        assert_eq!(imports.latest().unwrap().unwrap().identity, newer);
+    }
+}

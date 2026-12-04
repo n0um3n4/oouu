@@ -50,6 +50,14 @@ struct XlsxSummary {
 }
 
 impl SalesSummary {
+    pub(crate) fn matches(&self, format: SalesFormat, source: ArtifactId) -> bool {
+        let (expected, digest) = match &self.0 {
+            Report::Csv(report) => (SalesFormat::Csv, &report.source_sha256),
+            Report::Xlsx(report) => (SalesFormat::Xlsx, &report.source_sha256),
+        };
+        format == expected && digest == &source.to_string()
+    }
+
     pub fn parse(format: SalesFormat, source: ArtifactId, payload: &[u8]) -> io::Result<Self> {
         let invalid = |message| io::Error::new(io::ErrorKind::InvalidData, message);
         if payload.len() > MAX_SUMMARY_BYTES {

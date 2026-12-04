@@ -4,6 +4,7 @@ use std::fmt;
 use std::fs::{File, OpenOptions, TryLockError};
 use std::io;
 use std::path::Path;
+use std::sync::Arc;
 use std::time::Duration;
 
 use rusqlite::{Connection, OpenFlags, TransactionBehavior, params};
@@ -13,9 +14,10 @@ use crate::artifact::ArtifactId;
 use crate::workflow::StepId;
 pub mod backup;
 pub mod history;
+pub mod imports;
 pub mod queue;
 
-const SCHEMA_VERSION: i64 = 5;
+const SCHEMA_VERSION: i64 = imports::VERSION;
 const BUSY_TIMEOUT: Duration = Duration::from_millis(250);
 
 #[derive(Debug)]
@@ -61,7 +63,7 @@ impl From<rusqlite::Error> for JournalError {
 
 pub struct RunJournal {
     connection: Connection,
-    _writer_lock: File,
+    writer_lock: Arc<File>,
 }
 
 #[must_use]
@@ -123,7 +125,10 @@ pub fn request_cancellation(path: &Path, id: i64) -> Result<CancellationRequest,
 
 impl RunJournal {
     pub fn open(path: &Path) -> Result<Self, JournalError> {
-        let mut connection = Connection::open(path)?;
+        let mut connection = Connection::open_with_flags(
+            path,
+            OpenFlags::default() | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+        )?;
         connection.busy_timeout(BUSY_TIMEOUT)?;
         let mode: String =
             connection.query_row("PRAGMA journal_mode = WAL", [], |row| row.get(0))?;
@@ -198,11 +203,21 @@ impl RunJournal {
                  PRAGMA user_version = 5;",
             )?;
         }
+        if version < imports::VERSION {
+            transaction.execute_batch(imports::MIGRATION)?;
+            transaction.pragma_update(None, "user_version", imports::VERSION)?;
+        }
         transaction.commit()?;
         Ok(Self {
             connection,
-            _writer_lock: writer_lock,
+            writer_lock: Arc::new(writer_lock),
         })
+    }
+
+    pub fn open_with_imports(path: &Path) -> Result<(Self, imports::ImportJournal), JournalError> {
+        let journal = Self::open(path)?;
+        let imports = imports::ImportJournal::recover(path, journal.writer_lock.clone())?;
+        Ok((journal, imports))
     }
 
     pub fn recover_interrupted(&mut self) -> Result<usize, JournalError> {
@@ -356,7 +371,10 @@ fn cancellation_requested(connection: &Connection, id: i64) -> Result<bool, Jour
 }
 
 fn open_control(path: &Path) -> Result<Connection, JournalError> {
-    let connection = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+    let connection = Connection::open_with_flags(
+        path,
+        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+    )?;
     connection.busy_timeout(BUSY_TIMEOUT)?;
     connection.pragma_update(None, "synchronous", "FULL")?;
     connection.pragma_update(None, "foreign_keys", true)?;

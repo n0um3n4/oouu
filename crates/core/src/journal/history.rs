@@ -42,7 +42,7 @@ impl RunHistory {
             1 => "id, workflow_id, state, artifact_id, NULL, 0, 0",
             2 | 3 => "id, workflow_id, state, artifact_id, failure_reason, 0, 0",
             4 => "id, workflow_id, state, artifact_id, failure_reason, cancel_requested, 0",
-            SCHEMA_VERSION => {
+            5..=SCHEMA_VERSION => {
                 "id, workflow_id, state, artifact_id, failure_reason, cancel_requested,
                  EXISTS(SELECT 1 FROM demo_jobs WHERE run_id = runs.id AND claimed = 0)"
             }

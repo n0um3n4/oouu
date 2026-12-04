@@ -13,6 +13,7 @@ use crate::journal::{
 
 const QUEUE_LIMIT: i64 = 16;
 
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RequestKey(String);
 
 impl RequestKey {
@@ -41,7 +42,7 @@ pub fn enqueue(path: &Path, demo: Demo, key: &RequestKey) -> Result<Enqueue, Jou
     let mut connection = open_control(path)?;
     let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let version = transaction.pragma_query_value(None, "user_version", |row| row.get(0))?;
-    if version != SCHEMA_VERSION {
+    if !(5..=SCHEMA_VERSION).contains(&version) {
         return Err(JournalError::UnsupportedSchema(version));
     }
     let existing: Option<(i64, String)> = transaction
