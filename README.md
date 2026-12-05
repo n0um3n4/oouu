@@ -88,7 +88,7 @@ Run `make cpu-isolation-check` to exercise network isolation, evaluator terminat
 
 The [offline smoke evidence](quality/linux-offline-smoke.json) repeats the CPU completion and the deterministic sales demo independently in a fresh Linux network namespace. To repeat the deterministic sales demo in an isolated namespace, run `unshare --map-current-user --net target/debug/sales_fixture` with the Python interpreter path as its argument.
 
-Run `python3 -m scripts.evaluate_sales_mapping BACKEND_ARCHIVE MODEL_GGUF` for the [synthetic column-mapping corpus](examples/evals/sales-column-mapping.v1.json). The evaluator checks both corpus splits before loading a model and grades only responses with one valid column value. The [recorded evaluation](quality/linux-sales-mapping-eval.json) reports development and held-out outcomes separately.
+Run `python3 -m scripts.evaluate_sales_mapping BACKEND_ARCHIVE MODEL_GGUF` for the [synthetic column-mapping corpus](examples/evals/sales-column-mapping.v1.json). The evaluator checks both corpus splits before loading a model and counts replies with duplicate keys or unsupported column values as invalid output. The [recorded evaluation](quality/linux-sales-mapping-eval.json) reports development and held-out outcomes separately.
 
 Measure the same candidate offline on Linux x86-64 with the pinned files and user namespaces enabled.
 
@@ -101,7 +101,7 @@ The [recorded benchmark](quality/linux-model-candidate-benchmark.json) reports t
 
 Set `OOUU_MODEL_HELD_OUT_PASSES=3` on the benchmark command to run the full corpus once and its held-out cases twice more. The report records each held-out pass and identifies cases whose graded outcome or observed column changed. It also records the SHA-256 of the ordered case IDs, prompts, and grammars.
 
-Set `OOUU_MODEL_EVAL_LANGUAGE=es` to run the [Spanish column-mapping corpus](examples/evals/sales-column-mapping.es.v1.json) with localized prompts and normalized synthetic headers. Use `--language es` with the standalone evaluator. Reports identify the language and corpus digest. English is the default.
+Set `OOUU_MODEL_EVAL_LANGUAGE=es` to use localized prompts and normalized Spanish headers. Use `--language es` with the standalone evaluator. Reports identify the language and corpus digest. English is the default. [Spanish corpus](examples/evals/sales-column-mapping.es.v1.json)
 
 Set `OOUU_MODEL_CANDIDATE=qwen2.5-1.5b-q4-k-m` and supply the pinned larger model file to measure it on the same corpus and CPU settings. [1.5B candidate manifest](models/catalog/qwen2.5-1.5b-q4-k-m.json) · [Recorded reference benchmark](quality/linux-model-reference-benchmark.json)
 
