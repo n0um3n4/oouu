@@ -1,0 +1,131 @@
+#!/bin/sh
+set -eu
+umask 077
+
+fail() {
+    printf '%s\n' "$1" >&2
+    exit 1
+}
+
+case "${1:-}:$#" in
+    backup:3|backup:4|restore:3|upgrade:3) ;;
+    *) fail 'Usage: oouu-state backup INSTALLED_OOUU NEW_BACKUP [WORKSPACE] | oouu-state restore|upgrade INSTALLED_OOUU BACKUP' ;;
+esac
+oouu_action=$1
+oouu_bundle=$(CDPATH='' cd -- "$2" && pwd -P) || fail 'Choose a verified installation folder.'
+oouu_backup=$3
+oouu_workspace=${4:-oouu}
+[ -f "$oouu_bundle/.env" ] && [ -f "$oouu_bundle/compose.yaml" ] || fail 'Choose a verified installation folder.'
+oouu_release=$(cat "$oouu_bundle/VERSION")
+valid_version() {
+    case "$1" in ''|*[!0-9.rc-]*) return 1 ;; esac
+    printf '%s\n' "$1" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$'
+}
+valid_version "$oouu_release" || fail 'The installed release needs a valid version.'
+if ! printf '%s\n' "$oouu_workspace" | grep -Eq '^oouu([_-][a-z0-9][a-z0-9_-]{0,39})?$'; then
+    fail 'Choose an oouu workspace name.'
+fi
+
+oouu_endpoint=${DOCKER_HOST:-}
+if [ -z "$oouu_endpoint" ] || [ -n "${DOCKER_CONTEXT:-}" ]; then
+    oouu_endpoint=$(docker context inspect --format '{{.Endpoints.docker.Host}}') ||
+        fail 'Start Docker with a local context.'
+fi
+case "$oouu_endpoint" in
+    unix:///*) ;;
+    *) fail 'Choose a Docker engine on this computer.' ;;
+esac
+unset DOCKER_CONTEXT COMPOSE_FILE COMPOSE_ENV_FILES COMPOSE_PROFILES COMPOSE_PATH_SEPARATOR
+unset OOUU_APP_IMAGE OOUU_SPREADSHEET_IMAGE OOUU_FOLDER_IMAGE OOUU_MODELS_IMAGE
+export DOCKER_HOST="$oouu_endpoint"
+
+compose() {
+    docker compose --project-directory "$oouu_bundle" --env-file "$oouu_bundle/.env" \
+        -f "$oouu_bundle/compose.yaml" --project-name "$oouu_workspace" "$@"
+}
+
+validate_archive() {
+    LC_ALL=C tar -tf "$1" --quoting-style=escape > "$oouu_stage/list"
+    LC_ALL=C tar -tvf "$1" --quoting-style=escape > "$oouu_stage/details"
+    grep -qx '\./runs\.sqlite3' "$oouu_stage/list" || fail 'The backup is missing the task history.'
+    if grep -qEv '^\.(/[a-zA-Z0-9_][a-zA-Z0-9_.-]*)*/?$' "$oouu_stage/list" ||
+            grep -qv '^[-d]' "$oouu_stage/details"; then
+        fail 'The backup has unexpected paths or file types.'
+    fi
+}
+
+backup() {
+    [ ! -e "$oouu_backup" ] && [ ! -L "$oouu_backup" ] || fail 'Choose a new backup folder.'
+    oouu_parent=$(CDPATH='' cd -- "$(dirname -- "$oouu_backup")" && pwd -P)
+    oouu_destination=$oouu_parent/$(basename -- "$oouu_backup")
+    oouu_stage=$(mktemp -d "$oouu_parent/.oouu-backup.XXXXXXXX")
+    trap 'rm -rf -- "$oouu_stage"' EXIT
+    oouu_container=$(compose ps --all --quiet app)
+    [ -n "$oouu_container" ] || fail 'Start this workspace at least once before saving it.'
+    check_stopped "$oouu_container"
+    oouu_reference=$(awk -F= '$1 == "OOUU_APP_IMAGE" { print $2 }' "$oouu_bundle/.env")
+    oouu_expected_image=$(docker image inspect --format '{{.Id}}' "$oouu_reference")
+    oouu_container_image=$(docker inspect --type container --format '{{.Image}}' "$oouu_container")
+    [ "$oouu_container_image" = "$oouu_expected_image" ] ||
+        fail 'This workspace was opened with a different version of oouu.'
+    mkdir "$oouu_stage/backup"
+    docker cp --archive "$oouu_container:/state/." - > "$oouu_stage/backup/state.tar"
+    check_stopped "$oouu_container"
+    validate_archive "$oouu_stage/backup/state.tar"
+    printf '%s\n' "$oouu_release" > "$oouu_stage/backup/VERSION"
+    (cd "$oouu_stage/backup" && sha256sum VERSION state.tar > SHA256SUMS)
+    sync -- "$oouu_stage/backup/state.tar" "$oouu_stage/backup/VERSION" \
+        "$oouu_stage/backup/SHA256SUMS" "$oouu_stage/backup"
+    mv -T --no-clobber -- "$oouu_stage/backup" "$oouu_destination"
+    [ ! -e "$oouu_stage/backup" ] || fail 'The backup folder already exists.'
+    sync -- "$oouu_parent"
+    printf 'Saved a backup for oouu %s in %s\n' "$oouu_release" "$oouu_destination"
+}
+
+check_stopped() {
+    oouu_status=$(docker inspect --type container --format '{{.State.Status}}' "$1")
+    case "$oouu_status" in
+        exited) ;;
+        *) fail 'Stop the workspace before saving a backup.' ;;
+    esac
+}
+
+restore() {
+    oouu_stage=$(mktemp -d "${TMPDIR:-/tmp}/oouu-restore.XXXXXXXX")
+    trap 'rm -rf -- "$oouu_stage"' EXIT
+    cp -- "$oouu_backup/state.tar" "$oouu_backup/VERSION" "$oouu_backup/SHA256SUMS" "$oouu_stage"
+    (cd "$oouu_stage" && sha256sum VERSION state.tar | cmp -s - SHA256SUMS) ||
+        fail 'The backup checksum failed. Choose a verified backup.'
+    validate_archive "$oouu_stage/state.tar"
+    oouu_saved_release=$(cat "$oouu_stage/VERSION")
+    valid_version "$oouu_saved_release" || fail 'The backup needs a valid version.'
+    if [ "$oouu_action" = upgrade ]; then
+        oouu_before=$(printf '%s\n' "$oouu_saved_release" | sed 's/-rc\./~rc./')
+        oouu_after=$(printf '%s\n' "$oouu_release" | sed 's/-rc\./~rc./')
+        [ "$oouu_before" != "$oouu_after" ] &&
+            [ "$(printf '%s\n' "$oouu_before" "$oouu_after" | LC_ALL=C sort -V | head -n 1)" = "$oouu_before" ] ||
+            fail 'Choose a newer verified release to update.'
+    else
+        [ "$oouu_saved_release" = "$oouu_release" ] || fail 'Restore with the same oouu version used to save this backup.'
+    fi
+    oouu_suffix=$(basename "$oouu_stage" | tr '[:upper:]' '[:lower:]')
+    oouu_workspace=oouu-recovered-${oouu_suffix##*.}
+    if docker volume inspect "${oouu_workspace}_state" >/dev/null 2>&1; then
+        fail 'Could not reserve a fresh recovery workspace. Try again.'
+    fi
+    "$oouu_bundle/start-oouu" --prepare
+    trap 'compose down --volumes >/dev/null 2>&1 || true; rm -rf -- "$oouu_stage"' EXIT
+    compose create
+    oouu_container=$(compose ps --all --quiet app)
+    [ -n "$oouu_container" ] || fail 'Could not prepare the recovery workspace.'
+    docker cp --archive - "$oouu_container:/state/" < "$oouu_stage/state.tar"
+    trap 'rm -rf -- "$oouu_stage"' EXIT
+    printf 'Ready to open a fresh workspace.\nCOMPOSE_PROJECT_NAME=%s ./start-oouu\n' "$oouu_workspace"
+}
+
+trap 'exit 1' HUP INT TERM
+if [ "$oouu_action" = backup ]; then
+    backup
+else
+    restore
+fi

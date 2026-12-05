@@ -10,6 +10,7 @@ oouu_open_browser=yes
 oouu_pick_folder=no
 oouu_selected_folder=
 oouu_models=no
+oouu_prepare_only=no
 case "${COMPOSE_FILE:-compose.yaml}" in
     compose.yaml|compose.yaml:compose.folder.yaml) ;;
     compose.yaml:compose.models.yaml|compose.yaml:compose.folder.yaml:compose.models.yaml|compose.yaml:compose.models.yaml:compose.folder.yaml)
@@ -22,6 +23,7 @@ while [ "$#" -gt 0 ]; do
     case "$1" in
         --no-browser) oouu_open_browser=no ;;
         --models) oouu_models=yes ;;
+        --prepare) oouu_prepare_only=yes ;;
         --choose-folder) oouu_pick_folder=yes ;;
         --watch-folder)
             [ "$#" -gt 1 ] || fail 'Choose a folder after --watch-folder.'
@@ -29,7 +31,7 @@ while [ "$#" -gt 0 ]; do
             oouu_selected_folder=$1
             ;;
         --help)
-            printf '%s\n' 'Usage: ./start-oouu [--choose-folder | --watch-folder PATH] [--models] [--no-browser] [--version]'
+            printf '%s\n' 'Usage: ./start-oouu [--choose-folder | --watch-folder PATH] [--models] [--no-browser] [--prepare] [--version]'
             exit 0
             ;;
         --version)
@@ -128,6 +130,7 @@ if ! has_images; then
     docker image load --input images.tar
     has_images || fail 'The image archive does not match this bundle.'
 fi
+[ "$oouu_prepare_only" = no ] || exit 0
 
 if [ "$oouu_open_browser" = yes ] && [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] &&
    command -v xdg-open >/dev/null 2>&1; then

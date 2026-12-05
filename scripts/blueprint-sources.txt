@@ -339,8 +339,10 @@ tests/test_watched_folder.py
 crates/core/tests/task_lifecycle.rs
 deploy/start-oouu
 deploy/install-oouu
+deploy/oouu-state
 tests/test_package_launcher.py
 tests/test_signed_release.py
+tests/test_release_state.py
 scripts/serve_packaged_models.py
 tests/test_packaged_models.py
 crates/api/src/model_broker.rs

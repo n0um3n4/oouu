@@ -87,6 +87,14 @@ class PackageLauncherTests(unittest.TestCase):
         self.assertEqual(log.count("image load --input images.tar"), 1)
         self.assertEqual(log.count("compose up"), 2)
 
+    def test_prepares_the_images_without_starting_the_workspace(self) -> None:
+        (self.folder / "images.tar").touch()
+        result = self.run_launcher("--prepare")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        commands = (self.folder / "commands").read_text(encoding="ascii")
+        self.assertIn("image load --input images.tar", commands)
+        self.assertNotIn("compose up", commands)
+
     def test_explains_a_missing_archive_or_unsupported_engine(self) -> None:
         result = self.run_launcher()
         self.assertNotEqual(result.returncode, 0)

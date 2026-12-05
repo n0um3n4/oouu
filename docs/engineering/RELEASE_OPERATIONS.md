@@ -70,6 +70,21 @@ For the developer preview, stop the launcher and use `sales_fixture copy-state` 
 
 Before update: stop new dispatch, record active work, complete or safely interrupt bounded operations, classify unknown external effects, check free space, take a verified backup and validate the migration path. Apply schema changes atomically where possible; migrations must be restartable and tested from every supported prior version.
 
+The Linux state helper prepares updates and recovery using a separate Docker
+workspace. Stop oouu and run `oouu-state backup INSTALLATION NEW_BACKUP`. The
+backup directory contains the stopped state, source version, and checksums.
+Use the optional workspace name argument if the launcher started a named
+workspace. Keep the backup private because it contains saved work.
+
+Verify and install the new signed bundle into a new folder. Run
+`oouu-state upgrade NEW_INSTALLATION BACKUP` and use the start command it prints
+from that new folder. Opening this workspace lets the new release migrate its
+copy of the state. Inspect the results before using the new workspace for daily
+work. Stop the upgraded workspace before switching back. With the matching old
+installation, run `oouu-state restore OLD_INSTALLATION BACKUP` to open the backup
+in a fresh workspace. Post-update work is still available in the upgraded
+workspace. Keep both workspace names until recovery has been confirmed.
+
 Rollback can restore software only when its data schema and protocol remain compatible. Otherwise restore a verified backup through an explicit recovery operation. Never run an older binary against a newer schema and hope it works. Approved sends must not be replayed merely because application files were rolled back.
 
 Strict-offline mode permits authenticated local IPC and private Compose service networking but forbids off-device application egress, including update checks. Online update checks are explicit or governed by an accepted policy. Update metadata and downloaded artifacts are verified before activation. Users can inspect versions and disable future checks. A security notice must not become a remote command channel.
