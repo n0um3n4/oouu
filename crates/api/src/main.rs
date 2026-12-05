@@ -305,13 +305,18 @@ impl Listener {
         use tokio::net::{UnixListener, UnixStream};
         match std::fs::symlink_metadata(path) {
             Ok(metadata) if metadata.file_type().is_socket() => {
-                if UnixStream::connect(path).await.is_ok() {
-                    return Err(io::Error::new(
-                        io::ErrorKind::AddrInUse,
-                        "The packaged browser is already open.",
-                    ));
+                match UnixStream::connect(path).await {
+                    Ok(_) => {
+                        return Err(io::Error::new(
+                            io::ErrorKind::AddrInUse,
+                            "The packaged browser is already open.",
+                        ));
+                    }
+                    Err(error) if error.kind() == io::ErrorKind::ConnectionRefused => {
+                        std::fs::remove_file(path)?
+                    }
+                    Err(error) => return Err(error),
                 }
-                std::fs::remove_file(path)?;
             }
             Err(error) if error.kind() == io::ErrorKind::NotFound => (),
             Ok(_) => {
@@ -670,5 +675,9 @@ async fn packaged_browser_only_replaces_stale_private_socket() {
         matches!(Listener::open_packaged(&path).await, Err(error) if error.kind() == io::ErrorKind::AddrInUse)
     );
     drop(listener);
-    assert!(Listener::open_packaged(&path).await.is_ok());
+    std::fs::remove_file(&path).unwrap();
+    drop(std::os::unix::net::UnixListener::bind(&path).unwrap());
+    Listener::open_packaged(&path)
+        .await
+        .expect("recover a stale socket");
 }
