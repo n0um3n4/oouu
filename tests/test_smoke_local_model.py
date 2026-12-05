@@ -133,6 +133,18 @@ class LocalModelSmokeTests(unittest.TestCase):
             backend.complete(smoke.PROMPT)
         self.assertEqual(run.call_count, 1)
 
+    def test_reports_a_completion_timeout_without_the_command(self) -> None:
+        failure = subprocess.TimeoutExpired(["llama-completion", "synthetic prompt"], 40)
+        with (smoke.cpu_workspace() as workspace,
+              patch.object(smoke, "run_completion", side_effect=failure) as run,
+              self.assertRaisesRegex(ValueError, r"^Isolated CPU completion exceeded its 40-second time limit\.$")
+              as reported):
+            backend = smoke.LocalCpuBackend(Path("llama-completion"), workspace, Path("model.gguf"),
+                                            {}, smoke.CpuLaunchTools.from_host())
+            backend.complete("synthetic prompt")
+        self.assertTrue(reported.exception.__suppress_context__)
+        run.assert_called_once()
+
     def test_activation_uses_the_verified_snapshots_after_source_replacement(self) -> None:
         with TemporaryDirectory() as directory:
             root = Path(directory)

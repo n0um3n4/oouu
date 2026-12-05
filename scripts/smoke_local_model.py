@@ -209,6 +209,8 @@ class LocalCpuBackend:
                 environment={"HOME": str(directory), "LANG": "C", "HF_HUB_OFFLINE": "1"},
                 pass_fds=(self.workspace.lease_fd,),
             )
+        except subprocess.TimeoutExpired as error:
+            raise ValueError(f"Isolated CPU completion exceeded its {error.timeout:g}-second time limit.") from None
         except subprocess.CalledProcessError as error:
             raise ValueError(
                 f"Isolated CPU completion exited with status {error.returncode}. "
