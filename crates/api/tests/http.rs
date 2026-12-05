@@ -988,6 +988,11 @@ fn serves_only_the_bounded_ui_files_with_a_same_origin_policy() {
         ("/styles.css", "styles.css", "text/css"),
         ("/icons.js", "icons.js", "text/javascript"),
         ("/brand.png", "brand.png", "image/png"),
+        (
+            "/workflow_editor.js",
+            "workflow_editor.js",
+            "text/javascript",
+        ),
     ];
     for (_, name, _) in assets {
         std::fs::write(root.join(name), name.as_bytes()).unwrap();

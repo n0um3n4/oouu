@@ -44,7 +44,7 @@ async function stallRun(t, directory) {
 
 async function collectApplicationCoverage(page, origin, report) {
   const entries = await page.coverage.stopJSCoverage();
-  for (const script of ["app.js", "model_downloads.js"]) {
+  for (const script of ["app.js", "model_downloads.js", "icons.js", "workflow_editor.js"]) {
     const entry = entries.find(({ url }) => url === `${origin}/${script}`);
     assert.ok(entry?.source, `Chromium did not report ${script}`);
     const converter = v8ToIstanbul(join(dist, script), 0, { source: entry.source });
@@ -590,6 +590,32 @@ test("Chromium pairs, reviews, cancels and safely recovers from errors", { timeo
   await viewDemo(retryId);
   await demoPage.getByRole("heading", { name: "Compare repair quotes" }).waitFor();
   assert.deepEqual((await new AxeBuilder({ page: demoPage }).include("#runs").analyze()).violations, []);
+  await demoPage.getByText("Workflows", { exact: true }).click();
+  await demoPage.locator("#workflow-status").getByText("The workflow is ready.").waitFor();
+  await demoPage.getByLabel("Bundled workflow").selectOption({ label: "Group positive sales" });
+  await demoPage.getByLabel("rows for totals").waitFor();
+  await demoPage.getByLabel("rows for totals").selectOption("all-sales.rows");
+  await demoPage.getByRole("button", { name: "Check workflow" }).click();
+  await demoPage.getByText("Edit script", { exact: true }).click();
+  const script = demoPage.getByLabel("Workflow script");
+  const [exported] = await Promise.all([demoPage.waitForEvent("download"),
+    demoPage.getByRole("button", { name: "Download script" }).click()]);
+  assert.equal(exported.suggestedFilename(), "positive-sales.oouu");
+  const source = await script.inputValue();
+  assert.match(source, /step totals = sales\.group-currency\(rows: all-sales\.rows\)/);
+  await script.fill("oouu 2");
+  await demoPage.getByRole("button", { name: "Read script" }).click();
+  await demoPage.getByText("Start the script with oouu 1.", { exact: true }).waitFor();
+  await demoPage.getByLabel("Open .oouu file").setInputFiles({
+    name: "example.oouu", mimeType: "text/plain", buffer: Buffer.from(source),
+  });
+  await demoPage.locator("#workflow-status").getByText("The workflow is ready.").waitFor();
+  await demoPage.getByRole("button", { name: "New workflow" }).click();
+  await demoPage.getByRole("button", { name: "Add file input" }).click();
+  await demoPage.getByRole("button", { name: "Remove file-1" }).click();
+  await demoPage.getByLabel("Step", { exact: true }).selectOption("sales.summarize");
+  await demoPage.getByRole("button", { name: "Add step" }).click();
+  await demoPage.getByRole("button", { name: "Add result" }).click();
   await collectApplicationCoverage(demoPage, demo.origin, report);
   await demo.stop();
   const restored = execFileSync(fixture, ["copy-state", stateDirectory, directory], {

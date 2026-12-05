@@ -276,3 +276,4 @@ examples/oouu/sales-to-email.oouu
 crates/core/src/oouu/execution.rs
 crates/core/tests/oouu.rs
 crates/core/src/journal/library.rs
+apps/ui/src/workflow_editor.ts

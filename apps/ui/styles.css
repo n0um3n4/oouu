@@ -287,3 +287,54 @@ button:disabled {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.workspace-panel {
+  grid-column: 1 / -1;
+  padding: 1rem;
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: .95rem;
+}
+
+.workflow-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: .55rem;
+  margin-block: .7rem;
+}
+
+.workspace-panel :is(input, textarea, select) {
+  display: block;
+  box-sizing: border-box;
+  padding: .5rem;
+  font: inherit;
+  max-inline-size: 100%;
+}
+
+.workspace-panel textarea {
+  inline-size: 100%;
+  font-family: ui-monospace, monospace;
+}
+
+.workflow-graph {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: .65rem;
+  padding-inline-start: 0;
+  list-style: none;
+}
+
+.workflow-graph li {
+  display: grid;
+  align-items: start;
+  gap: .35rem;
+  padding: .55rem .75rem;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--purple);
+  border-radius: .55rem;
+}
+
+.workflow-graph li button {
+  justify-self: start;
+}

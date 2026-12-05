@@ -96,6 +96,32 @@
             </details>
           </div>
         </form>
+        <details id="workflow-editor" class="workspace-panel">
+          <summary>Workflows</summary>
+          <div class="workflow-tools">
+            <label>Bundled workflow <select id="workflow-example"></select></label>
+            <button type="button" id="workflow-new">New workflow</button>
+          </div>
+          <label>Workflow name <input id="workflow-name" maxlength="64"></label>
+          <ol id="workflow-graph" class="workflow-graph"></ol>
+          <div class="workflow-tools">
+            <button type="button" id="workflow-add-file"><svg class="icon" aria-hidden="true"><use href="#icon-plus"></use></svg>Add file input</button>
+            <label for="operation-choice">Step</label><select id="operation-choice"></select>
+            <button type="button" id="workflow-add-step"><svg class="icon" aria-hidden="true"><use href="#icon-plus"></use></svg>Add step</button>
+            <button type="button" id="workflow-add-output"><svg class="icon" aria-hidden="true"><use href="#icon-plus"></use></svg>Add result</button>
+            <button type="button" id="workflow-validate">Check workflow</button>
+          </div>
+          <details>
+            <summary>Edit script</summary>
+            <label>Workflow script <textarea id="workflow-source" maxlength="24576" rows="9" spellcheck="false"></textarea></label>
+            <div class="workflow-tools">
+              <button type="button" id="workflow-load-source">Read script</button>
+              <label>Open .oouu file <input type="file" id="workflow-import" accept=".oouu"></label>
+              <button type="button" id="workflow-export"><svg class="icon" aria-hidden="true"><use href="#icon-arrow-down-tray"></use></svg>Download script</button>
+            </div>
+          </details>
+          <p id="workflow-status" role="status"></p>
+        </details>
         <section aria-labelledby="history-title" class="history">
           <h2 id="history-title" tabindex="-1">Run history</h2>
           <fieldset id="run-controls" aria-labelledby="history-title">

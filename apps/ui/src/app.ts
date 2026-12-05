@@ -6,6 +6,8 @@ import type { ImportEmailDraft, Run, SetupReport } from "./contract.js";
 import { attachModelDownload } from "./model_downloads.js";
 import type { DownloadRequest } from "./model_downloads.js";
 import { icon, iconAction } from "./icons.js";
+import { WorkflowEditor } from "./workflow_editor.js";
+import type { WorkspaceRequest } from "./workflow_editor.js";
 
 const SESSION_KEY = "oouu.preview.session";
 
@@ -133,7 +135,8 @@ async function request(
   token: string,
   method: "GET" | "POST" = "GET",
   headers: Readonly<Record<string, string>> = {},
-  body: File | null = null,
+  body: BodyInit | null = null,
+  requireSuccess = true,
 ): Promise<Response> {
   const response = await fetch(path, {
     method,
@@ -146,11 +149,20 @@ async function request(
     cache: "no-store",
     signal: AbortSignal.timeout(7000),
   });
-  if (!response.ok) {
+  if (requireSuccess && !response.ok) {
     throw new RequestFailed(response.status);
   }
   return response;
 }
+
+const workspaceRequest: WorkspaceRequest = (path, data, headers) => {
+  if (session.kind !== "paired") return Promise.reject(new Error("Pair your browser to open the workspace."));
+  const file = data instanceof File;
+  return request(path, session.token, data ? "POST" : "GET",
+    { ...headers, ...(data ? { "Content-Type": file ? "application/octet-stream" : "application/json" } : {}) },
+    file ? data : data ? JSON.stringify(data) : null, false);
+};
+new WorkflowEditor(workspaceRequest);
 
 async function perform(action: () => Promise<void>, failure: string) {
   if (runControls.disabled) {
