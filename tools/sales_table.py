@@ -15,6 +15,15 @@ _ORDER_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
 
 
 @dataclass(frozen=True)
+class SalesColumns:
+    source: tuple[str, ...]
+    by_role: tuple[str, ...]
+
+
+CANONICAL_COLUMNS = SalesColumns(tuple(HEADER), tuple(HEADER))
+
+
+@dataclass(frozen=True)
 class SalesSummary:
     source_sha256: str
     source_lines: tuple[int, ...]
@@ -23,11 +32,13 @@ class SalesSummary:
 
 def summarize_rows(
     rows: Iterable[tuple[int, list[str]]], data: bytes, *, source: str, position: str,
+    columns: SalesColumns = CANONICAL_COLUMNS,
 ) -> SalesSummary:
     records = iter(rows)
     header = next(records, None)
-    if header is None or header[1] != HEADER:
-        raise SpecError(f"{source} requires the header {','.join(HEADER)}")
+    if header is None or tuple(header[1]) != columns.source:
+        raise SpecError(f"{source} requires the header {','.join(columns.source)}")
+    indices = tuple(columns.source.index(name) for name in columns.by_role)
     order_ids: set[str] = set()
     amounts: list[str] = []
     lines: list[int] = []
@@ -35,7 +46,7 @@ def summarize_rows(
         location = f"{source} {position} {line}"
         if len(row) != len(HEADER):
             raise SpecError(f"{location} requires exactly three fields")
-        order_id, currency, amount = row
+        order_id, currency, amount = (row[index] for index in indices)
         if not _ORDER_ID.fullmatch(order_id):
             raise SpecError(f"{location} has an invalid order ID")
         if order_id in order_ids:

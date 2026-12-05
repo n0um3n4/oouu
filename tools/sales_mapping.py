@@ -3,6 +3,8 @@
 from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import StrEnum
+import json
+from pathlib import Path
 
 
 HEADER_POLICY = "sales-header-evidence-v1"
@@ -15,11 +17,7 @@ class SalesField(StrEnum):
     AMOUNT = "amount"
 
 
-_HEADER_ALIASES = {
-    SalesField.ORDER_ID: frozenset({"order_id", "order_number", "id_pedido", "folio_pedido", "numero_pedido"}),
-    SalesField.CURRENCY: frozenset({"currency", "currency_code", "iso_currency", "moneda", "codigo_moneda"}),
-    SalesField.AMOUNT: frozenset({"amount", "sale_amount", "importe_venta", "monto_venta"}),
-}
+_HEADER_ALIASES = json.loads(Path(__file__).with_name(f"{HEADER_POLICY}.json").read_text(encoding="utf-8"))
 
 
 @dataclass(frozen=True)

@@ -304,7 +304,7 @@ impl SalesImports {
         respond: oneshot::Sender<Reply>,
         permit: OwnedSemaphorePermit,
     ) {
-        let (format, digest) = (identity.format, identity.source);
+        let format = identity.format;
         let accepted = json(
             StatusCode::ACCEPTED,
             object!({ "id": identity.key.as_str() }).to_string(),
@@ -317,7 +317,7 @@ impl SalesImports {
         let reply = match admission {
             Admission::Start(ticket) => {
                 let _ = respond.send(accepted);
-                let result = transfer(&self.socket, format, snapshot, digest).await;
+                let result = transfer(&self.socket, format, snapshot).await;
                 let write = ReceiptWrite {
                     ticket,
                     result,
@@ -393,12 +393,7 @@ fn error(status: StatusCode, message: &'static str) -> Reply {
 }
 
 #[cfg(unix)]
-async fn transfer(
-    path: &Path,
-    format: Format,
-    data: Bytes,
-    digest: ArtifactId,
-) -> Option<ImportCompletion> {
+async fn transfer(path: &Path, format: Format, data: Bytes) -> Option<ImportCompletion> {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::UnixStream;
     use tokio::time::timeout;
@@ -425,14 +420,14 @@ async fn transfer(
         b"rejected\n" => Some(ImportCompletion::Rejected),
         b"low_memory\n" => Some(ImportCompletion::LowMemory),
         b"unavailable\n" => Some(ImportCompletion::Unavailable),
-        bytes => SalesSummary::parse(format, digest, bytes.strip_prefix(b"ok\n")?)
+        bytes => SalesSummary::for_snapshot(format, &data, bytes.strip_prefix(b"ok\n")?)
             .ok()
             .map(ImportCompletion::Complete),
     }
 }
 
 #[cfg(not(unix))]
-async fn transfer(_: &Path, _: Format, _: Bytes, _: ArtifactId) -> Option<ImportCompletion> {
+async fn transfer(_: &Path, _: Format, _: Bytes) -> Option<ImportCompletion> {
     None
 }
 
@@ -813,14 +808,16 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn refuses_oversized_malformed_and_wrong_digest_responses() {
+    async fn refuses_oversized_malformed_and_unbound_responses() {
         let temp = directory();
         let path = temp.path().join("broker.sock");
         let listener = UnixListener::bind(&path).unwrap();
         let data = Bytes::from_static(b"csv");
         let digest = ArtifactId::of(&data);
-        let summary = object!({"source_sha256": digest.to_string(), "source_lines": [2],
+        let mut summary = object!({"source_sha256": digest.to_string(), "source_lines": [2],
             "csv_contract": "synthetic-sales-csv-v1", "rows": 1, "currency": "MXN", "total": "1.001"});
+        let malformed = format!("ok\n{summary}").into_bytes();
+        summary["total"] = "1.00".into();
         let mut oversized = b"ok\n".to_vec();
         oversized.resize(MAX_SUMMARY_BYTES + 4, b' ');
         for (response, expected) in [
@@ -832,6 +829,7 @@ mod tests {
             (b"ok\n{".to_vec(), None),
             (b"low_memory\nunexpected".to_vec(), None),
             (b"ok\n{\"source_sha256\":\"wrong\"}".to_vec(), None),
+            (malformed, None),
             (format!("ok\n{summary}").into_bytes(), None),
             (Vec::new(), None),
         ] {
@@ -841,7 +839,7 @@ mod tests {
                 peer.write_all(&response).await.unwrap();
             };
             let (outcome, ()) = timeout(Duration::from_secs(2), async {
-                tokio::join!(transfer(&path, Format::Csv, data.clone(), digest), server)
+                tokio::join!(transfer(&path, Format::Csv, data.clone()), server)
             })
             .await
             .unwrap();

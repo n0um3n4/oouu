@@ -3,6 +3,7 @@ FROM docker.io/library/python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2c
 WORKDIR /app
 COPY scripts/demo.py /app/scripts/demo.py
 COPY tools/__init__.py tools/spec_harness.py tools/sales_table.py tools/sales_csv.py \
+     tools/sales_mapping.py tools/sales-header-evidence-v1.json \
      tools/sales_preview.py tools/sales_source.py tools/sales_xlsx.py \
      tools/xlsx_package.py tools/xlsx_sheet.py /app/tools/
 USER 10001:10001

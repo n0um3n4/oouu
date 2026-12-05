@@ -1,0 +1,5 @@
+{
+  "order_id": ["order_id", "order_number", "id_pedido", "folio_pedido", "numero_pedido"],
+  "currency": ["currency", "currency_code", "iso_currency", "moneda", "codigo_moneda"],
+  "amount": ["amount", "sale_amount", "importe_venta", "monto_venta"]
+}

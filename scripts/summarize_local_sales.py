@@ -80,7 +80,7 @@ class SalesWorker:
             except subprocess.CalledProcessError as error:
                 raise SnapshotRejected(
                     f"Could not verify the {format.upper()} sales summary. Check the file format, "
-                    "order_id,currency,amount header, MXN amounts and 1,000-row limit."
+                    "the order ID, currency and amount columns, MXN amounts, and the 1,000-row limit."
                 ) from error
 
 

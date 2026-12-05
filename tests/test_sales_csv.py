@@ -10,7 +10,7 @@ import sys
 from tempfile import TemporaryDirectory
 import unittest
 
-from tools.sales_csv import CONTRACT_ID, MAX_SOURCE_BYTES, summarize_sales
+from tools.sales_csv import CONTRACT_ID, MAPPED_CONTRACT_ID, MAX_SOURCE_BYTES, summarize_sales
 from tools.sales_preview import VerifiedSalesReport, draft_sales_email
 from tools.spec_harness import SpecError
 
@@ -92,11 +92,52 @@ class SalesCsvTests(unittest.TestCase):
                 self.assertEqual(rejected.stdout, b"")
                 self.assertIn(error, rejected.stderr)
 
+    def test_worker_reports_recognized_columns_in_any_order(self) -> None:
+        command = [sys.executable, str(ROOT / "scripts" / "demo.py"), "--worker"]
+        request = b'{"schema_version":1,"operation":"sales.summarize"}\n'
+        source = (ROOT / "examples" / "sales-mapped.fixture.csv").read_bytes()
+        for snapshot, columns in (
+            (source, {"order_id": "folio_pedido", "currency": "codigo_moneda", "amount": "importe_venta"}),
+            (source.replace(b"importe_venta,codigo_moneda,folio_pedido", b'"amount",iso_currency,order_number'),
+             {"order_id": "order_number", "currency": "iso_currency", "amount": "amount"}),
+            (source.replace(b"importe_venta,codigo_moneda,folio_pedido", b"amount,currency,order_id"),
+             {"order_id": "order_id", "currency": "currency", "amount": "amount"}),
+        ):
+            with self.subTest(columns=columns):
+                result = subprocess.run(command, input=request + snapshot, capture_output=True, check=True)
+                header, payload = result.stdout.split(b"\n", 1)
+                self.assertEqual(json.loads(header), {"schema_version": 1, "result": "sales.summarize"})
+                self.assertEqual(json.loads(payload), {
+                    "csv_contract": MAPPED_CONTRACT_ID, "source_columns": columns,
+                    "source_sha256": sha256(snapshot).hexdigest(), "source_lines": [2, 3],
+                    "rows": 2, "currency": "MXN", "total": "0.09",
+                })
+
+    def test_worker_refuses_uncertain_headers_and_invalid_mapped_rows(self) -> None:
+        command = [sys.executable, str(ROOT / "scripts" / "demo.py"), "--worker"]
+        request = b'{"schema_version":1,"operation":"sales.summarize"}\n'
+        cases = (
+            (b"", b"exactly three headers"),
+            (b"amount,currency,customer_id\n", b"recognized header for order_id"),
+            (b"order_id,order_id,currency\n", b"recognized header for order_id"),
+            (b"order_id,folio_pedido,currency\n", b"recognized header for order_id"),
+            (b"order_id,currency,amount,date\n", b"exactly three headers"),
+            (b"monto_venta,moneda,id_pedido\n0.10,MXN\n", b"requires exactly three fields"),
+            (b"monto_venta,moneda,id_pedido\n0.10,USD,a\n", b"requires currency MXN"),
+        )
+        for snapshot, expected in cases:
+            with self.subTest(snapshot=snapshot):
+                result = subprocess.run(command, input=request + snapshot, capture_output=True, check=False)
+                self.assertEqual(result.returncode, 1)
+                self.assertEqual(result.stdout, b"")
+                self.assertIn(expected, result.stderr)
+
     def test_demo_reports_same_input_digest_and_does_not_change_source(self) -> None:
         with TemporaryDirectory() as directory:
             root = Path(directory)
             for name in ("examples/sales.fixture.csv", "scripts/demo.py",
-                         "tools/sales_csv.py", "tools/sales_preview.py", "tools/sales_table.py",
+                         "tools/sales_csv.py", "tools/sales_mapping.py", "tools/sales-header-evidence-v1.json",
+                         "tools/sales_preview.py", "tools/sales_table.py",
                          "tools/sales_source.py", "examples/sales-previous.fixture.csv",
                          "tools/sales_xlsx.py", "tools/xlsx_package.py", "tools/xlsx_sheet.py",
                          "tools/spec_harness.py", "tools/__init__.py"):

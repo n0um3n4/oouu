@@ -53,6 +53,8 @@ The API binds the latest receipt to the request key, upload format and source di
 
 The trusted Linux launcher recovers its single Docker worker before starting a new import session in the same private state directory. The lease binds the slot to its Docker engine, container identity and read-only mount. When the user supplies `--state-dir`, the journal commits admission before dispatch and stores the verified summary with its SHA-256 digest. Reopening the journal marks an unfinished receipt `interrupted`. A paired client can read the latest retained result. Each new accepted upload replaces the receipt, and source bytes are processed in memory. [Local isolation decision](adrs/ADR-011.md) · [Journal decision](adrs/ADR-004.md)
 
+The version 1 `sales.summarize` frame accepts a CSV snapshot. A summary for canonical headings in canonical order uses `synthetic-sales-csv-v1`. With recognized aliases or a different column order, it uses `synthetic-sales-csv-v2` and includes `source_columns` with keys `order_id`, `currency`, and `amount` and their original headings as values. Before accepting a live summary, Rust checks the declared headings against the shared policy and the selected bytes. [Header policy](../tools/sales-header-evidence-v1.json)
+
 The version 1 `sales.summarize_xlsx` fixture operation accepts a workbook snapshot up to 1 MiB after the header. The response records the snapshot SHA-256, the `Sales` worksheet, source row numbers, and the exact MXN total under `synthetic-sales-xlsx-v1`. Formula cells with cached values fail the operation.
 
 ## 5. Capability records

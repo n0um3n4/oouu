@@ -111,15 +111,17 @@ Build the Rust driver with `cargo build --locked -p oouu-core --bin sales_fixtur
 
 Run `make fixture-worker-check` as a non-root user on a Linux Docker host. It checks the reviewed preview, exact CSV and XLSX summaries, rejection of cached formulas, and memory-limit enforcement in a disposable 32 MiB container. It also checks journal replay and the Rust XLSX result through a read-only worker socket mount. The fixture driver uses `sales_fixture isolated <socket-path> [artifact-directory]` with a worker provisioned by a trusted launcher.
 
-Use `sales_fixture summarize-csv isolated <socket-path>` or `sales_fixture summarize-xlsx isolated <socket-path>` with selected bytes on standard input and a pre-provisioned worker. The preview accepts up to 1 MiB and 1,000 data rows with the fixed `order_id,currency,amount` header. CSV uses UTF-8 and comma delimiters. XLSX requires one visible `Sales` sheet with supported values. Rust checks the result frame, source digest, coordinates, and exact MXN result format before printing the summary. A Python interpreter path is available for synthetic tests.
+Use `sales_fixture summarize-csv isolated <socket-path>` or `sales_fixture summarize-xlsx isolated <socket-path>` with selected bytes on standard input and a pre-provisioned worker. The preview accepts up to 1 MiB and 1,000 data rows. CSV uses UTF-8 and comma delimiters. Each file needs exactly one recognized heading for order ID, currency, and sale amount. The columns may appear in any order. When the CSV differs from the canonical `order_id,currency,amount` order and spelling, the summary names the original headings in `source_columns`. [Supported headings](tools/sales-header-evidence-v1.json)
+
+XLSX requires one visible `Sales` sheet with the canonical columns and supported values. Rust validates the worker frame, source digest, coordinates, CSV headings, and exact MXN result format. A Python interpreter path is available for synthetic tests.
 
 On a non-root Linux account with a local Docker engine, run the complete import preview with a bundled CSV.
 
 ```sh
-OOUU_SALES_FORMAT=csv OOUU_SALES_INPUT=examples/sales-previous.fixture.csv make sales-import
+OOUU_SALES_FORMAT=csv OOUU_SALES_INPUT=examples/sales-mapped.fixture.csv make sales-import
 ```
 
-Set `OOUU_SALES_INPUT` to one selected local file and `OOUU_SALES_FORMAT` to `csv` or `xlsx`. The launcher captures a stable byte snapshot and checks for 128 MiB of available memory above existing preview reservations on the Docker engine. It supplies the snapshot through a private socket and prints the verified JSON after worker cleanup. The original file stays outside the container. The command keeps the snapshot in memory and makes summary retention an explicit choice by the caller.
+The demo maps `folio_pedido`, `codigo_moneda`, and `importe_venta` and totals MXN 0.09. Set `OOUU_SALES_INPUT` to one selected local file and `OOUU_SALES_FORMAT` to `csv` or `xlsx`. The launcher captures a stable byte snapshot and checks for 128 MiB of available memory above existing preview reservations on the Docker engine. It supplies the snapshot through a private socket and prints the verified JSON after worker cleanup. The original file stays outside the container. The command keeps the snapshot in memory and makes summary retention an explicit choice by the caller.
 
 Run `make compose-preview-check` on a local Linux Docker host with Compose to build the two pinned images and run the fixture with networking disabled in both containers. The check removes its temporary project and replays the saved preview from a fresh core container. See the [Linux Compose preview result](quality/linux-compose-preview-smoke.json).
 

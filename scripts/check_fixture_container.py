@@ -30,6 +30,8 @@ WORKER_FILES = (
     "tools/__init__.py",
     "tools/spec_harness.py",
     "tools/sales_csv.py",
+    "tools/sales_mapping.py",
+    "tools/sales-header-evidence-v1.json",
     "tools/sales_preview.py",
     "tools/sales_source.py",
     "tools/sales_table.py",

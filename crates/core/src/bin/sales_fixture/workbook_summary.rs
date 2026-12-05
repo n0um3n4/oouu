@@ -3,7 +3,6 @@
 use std::io::{self, Read};
 use std::time::{Duration, Instant};
 
-use oouu_core::artifact::ArtifactId;
 pub(super) use oouu_core::sales_summary::SalesFormat as Format;
 use oouu_core::sales_summary::SalesSummary;
 
@@ -51,13 +50,14 @@ fn checked_payload<'a>(format: Format, source: &[u8], response: &'a [u8]) -> io:
             "invalid sales summary response header",
         )
     })?;
-    SalesSummary::parse(format, ArtifactId::of(source), payload)?;
+    SalesSummary::for_snapshot(format, source, payload)?;
     Ok(payload)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use oouu_core::artifact::ArtifactId;
     use serde_json::json;
 
     #[test]

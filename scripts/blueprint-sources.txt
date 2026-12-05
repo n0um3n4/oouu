@@ -137,6 +137,7 @@ examples/demos/volunteer-signups.csv
 examples/demos/workflow.json
 examples/model_manifest.fixture.json
 examples/model_residency.fixture.json
+examples/sales-mapped.fixture.csv
 examples/sales-previous.fixture.csv
 examples/sales.fixture.csv
 examples/spreadsheet_report_deterministic.json
@@ -217,6 +218,7 @@ tests/test_xlsx_package.py
 tests/test_xlsx_sheet.py
 tools/__init__.py
 tools/sales_csv.py
+tools/sales-header-evidence-v1.json
 tools/sales_mapping.py
 tools/sales_preview.py
 tools/sales_source.py

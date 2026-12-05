@@ -1,6 +1,7 @@
 //! Verify sales summaries before displaying or retaining them.
 
 use std::io;
+use std::sync::LazyLock;
 
 use serde::{Deserialize, Serialize};
 
@@ -8,6 +9,12 @@ use crate::artifact::ArtifactId;
 
 pub const MAX_SUMMARY_BYTES: usize = 64 * 1024;
 const MAX_DATA_ROWS: usize = 1_000;
+// Three normalized aliases and their optional CSV quotes fit on one short line.
+const MAX_HEADER_BYTES: usize = 128;
+static SALES_HEADER_ALIASES: LazyLock<SourceColumns<Vec<String>>> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../tools/sales-header-evidence-v1.json"))
+        .expect("the bundled sales header policy must be valid")
+});
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SalesFormat {
@@ -32,9 +39,25 @@ struct CsvSummary {
     source_sha256: String,
     source_lines: Vec<usize>,
     csv_contract: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    source_columns: Option<SourceColumns<String>>,
     rows: usize,
     currency: String,
     total: String,
+}
+
+#[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+struct SourceColumns<T> {
+    order_id: T,
+    currency: T,
+    amount: T,
+}
+
+impl<T> SourceColumns<T> {
+    fn fields(&self) -> [&T; 3] {
+        [&self.order_id, &self.currency, &self.amount]
+    }
 }
 
 #[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -58,6 +81,14 @@ impl SalesSummary {
         format == expected && digest == &source.to_string()
     }
 
+    /// Verify a live worker response against the immutable selected bytes.
+    pub fn for_snapshot(format: SalesFormat, source: &[u8], payload: &[u8]) -> io::Result<Self> {
+        let summary = Self::parse(format, ArtifactId::of(source), payload)?;
+        summary.verify_source_columns(source)?;
+        Ok(summary)
+    }
+
+    /// Verify the report fields and digest of a retained summary.
     pub fn parse(format: SalesFormat, source: ArtifactId, payload: &[u8]) -> io::Result<Self> {
         let invalid = |message| io::Error::new(io::ErrorKind::InvalidData, message);
         if payload.len() > MAX_SUMMARY_BYTES {
@@ -67,8 +98,15 @@ impl SalesSummary {
             SalesFormat::Csv => {
                 let report: CsvSummary = serde_json::from_slice(payload)
                     .map_err(|_| invalid("invalid CSV worker summary fields"))?;
-                if report.csv_contract != "synthetic-sales-csv-v1" {
-                    return Err(invalid("unsupported CSV summary contract"));
+                match (report.csv_contract.as_str(), &report.source_columns) {
+                    ("synthetic-sales-csv-v1", None) => {}
+                    ("synthetic-sales-csv-v2", Some(columns))
+                        if columns
+                            .fields()
+                            .into_iter()
+                            .zip(SALES_HEADER_ALIASES.fields())
+                            .all(|(name, aliases)| aliases.contains(name)) => {}
+                    _ => return Err(invalid("unsupported CSV summary contract or columns")),
                 }
                 Report::Csv(report)
             }
@@ -114,6 +152,43 @@ impl SalesSummary {
         }
         Ok(Self(report))
     }
+
+    fn verify_source_columns(&self, source: &[u8]) -> io::Result<()> {
+        let Report::Csv(summary) = &self.0 else {
+            return Ok(());
+        };
+        let first_line = source[..source.len().min(MAX_HEADER_BYTES + 1)]
+            .split(|byte| matches!(byte, b'\r' | b'\n'))
+            .next()
+            .unwrap_or_default();
+        let mismatch = || {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                "sales worker columns do not match the snapshot header",
+            )
+        };
+        if first_line.len() > MAX_HEADER_BYTES {
+            return Err(mismatch());
+        }
+        // Allowed names contain only normalized ASCII characters. Each heading
+        // can be bare or quoted and occupies one comma-delimited field.
+        let line = std::str::from_utf8(first_line).map_err(|_| mismatch())?;
+        let header = line.split(',').map(|name| match name.as_bytes() {
+            [b'"', .., b'"'] => &name[1..name.len() - 1],
+            _ => name,
+        });
+        let matches = match &summary.source_columns {
+            None => header.eq(["order_id", "currency", "amount"]),
+            Some(columns) => {
+                header.clone().count() == 3
+                    && columns
+                        .fields()
+                        .into_iter()
+                        .all(|name| header.clone().filter(|field| *field == name).count() == 1)
+            }
+        };
+        matches.then_some(()).ok_or_else(mismatch)
+    }
 }
 
 fn valid_total(total: &str) -> bool {
@@ -141,6 +216,69 @@ fn valid_total(total: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn checks_mapped_csv_claims_against_the_selected_header() {
+        let source = include_bytes!("../../../examples/sales-mapped.fixture.csv");
+        let payload = |snapshot: &[u8], contract, columns: Option<serde_json::Value>| {
+            let mut report = json!({
+                "source_sha256": ArtifactId::of(snapshot).to_string(), "source_lines": [2, 3],
+                "csv_contract": contract, "rows": 2, "currency": "MXN", "total": "0.09",
+            });
+            if let Some(columns) = columns {
+                report["source_columns"] = columns;
+            }
+            serde_json::to_vec(&report).unwrap()
+        };
+        let mapping = json!({
+            "order_id": "folio_pedido", "currency": "codigo_moneda", "amount": "importe_venta",
+        });
+        let mapped = "synthetic-sales-csv-v2";
+        for snapshot in [
+            source.as_slice(),
+            b"\"importe_venta\",codigo_moneda,folio_pedido\r\n0.09,MXN,a\r\n0.00,MXN,b\r\n",
+        ] {
+            let body = payload(snapshot, mapped, Some(mapping.clone()));
+            let summary = SalesSummary::for_snapshot(SalesFormat::Csv, snapshot, &body).unwrap();
+            assert_eq!(
+                serde_json::to_value(summary).unwrap()["source_columns"],
+                mapping
+            );
+        }
+
+        for (contract, columns) in [
+            ("synthetic-sales-csv-v1", None),
+            ("synthetic-sales-csv-v1", Some(mapping.clone())),
+            (mapped, None),
+            (
+                mapped,
+                Some(json!({
+                    "order_id": "folio_pedido", "currency": "importe_venta", "amount": "codigo_moneda",
+                })),
+            ),
+            (
+                mapped,
+                Some(json!({
+                    "order_id": "folio_pedido", "currency": "codigo_moneda", "amount": "monto_venta",
+                })),
+            ),
+        ] {
+            let body = payload(source, contract, columns);
+            assert!(SalesSummary::for_snapshot(SalesFormat::Csv, source, &body).is_err());
+        }
+        for snapshot in [
+            b"importe_venta,folio_pedido,folio_pedido\n".as_slice(),
+            b"importe_venta,codigo_moneda,folio_pedido,fecha\n",
+            b"importe_venta,codigo_moneda,\"folio_pedido",
+            b"\xef\xbb\xbfimporte_venta,codigo_moneda,folio_pedido\n",
+            b"\xff,codigo_moneda,folio_pedido\n",
+            &[b'a'; MAX_HEADER_BYTES + 1],
+        ] {
+            let body = payload(snapshot, mapped, Some(mapping.clone()));
+            assert!(SalesSummary::for_snapshot(SalesFormat::Csv, snapshot, &body).is_err());
+        }
+    }
 
     #[test]
     fn total_requires_canonical_signed_minor_units() {

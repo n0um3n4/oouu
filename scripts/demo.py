@@ -13,9 +13,11 @@ from typing import BinaryIO
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from tools.sales_csv import CONTRACT_ID, CURRENCY, MAX_SOURCE_BYTES, SalesSummary, summarize_sales  # noqa: E402
+from tools.sales_csv import CONTRACT_ID, CURRENCY, HEADER, MAPPED_CONTRACT_ID, MAX_SOURCE_BYTES  # noqa: E402
+from tools.sales_csv import SalesSummary, summarize_csv_import  # noqa: E402
 from tools.sales_preview import VerifiedSalesReport, draft_sales_email  # noqa: E402
 from tools.sales_source import SOURCE_NAME, read_sales_fixture  # noqa: E402
+from tools.sales_table import CANONICAL_COLUMNS  # noqa: E402
 from tools.sales_xlsx import CONTRACT_ID as XLSX_CONTRACT_ID, summarize_sales_xlsx  # noqa: E402
 from tools.spec_harness import SpecError  # noqa: E402
 from tools.xlsx_sheet import SHEET_NAME  # noqa: E402
@@ -45,7 +47,12 @@ def build_preview(data: bytes) -> dict[str, object]:
 
 
 def build_summary(data: bytes) -> dict[str, object]:
-    return summary_fields(summarize_sales(data))
+    summary, columns = summarize_csv_import(data)
+    fields = summary_fields(summary)
+    if columns != CANONICAL_COLUMNS:
+        fields["csv_contract"] = MAPPED_CONTRACT_ID
+        fields["source_columns"] = dict(zip(HEADER, columns.by_role, strict=True))
+    return fields
 
 
 def build_xlsx_summary(data: bytes) -> dict[str, object]:
