@@ -122,3 +122,11 @@ pub(crate) fn library_error(error: LibraryError) -> Reply {
     }
     response
 }
+
+#[test]
+fn full_queue_prompts_a_bounded_retry_and_rejects_invalid_pages() {
+    let reply = library_error(LibraryError::Full);
+    assert_eq!(reply.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(reply.headers().get("retry-after").unwrap(), "1");
+    assert!(LibraryRequest::parse(&Method::GET, "/api/tasks?after=-1").is_none());
+}

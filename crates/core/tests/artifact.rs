@@ -97,3 +97,23 @@ fn reopens_by_canonical_id_and_rejects_invalid_storage() {
         ErrorKind::InvalidData
     );
 }
+
+#[test]
+fn refuses_to_open_a_document_store_over_a_file_and_checks_large_input_bytes() {
+    let root = tempfile::tempdir().unwrap();
+    let input_path = root.path().join("task-inputs");
+    std::fs::write(&input_path, b"synthetic placeholder").unwrap();
+    assert!(ArtifactStore::open_snapshots(root.path()).is_err());
+    std::fs::remove_file(input_path).unwrap();
+    let inputs = ArtifactStore::open_snapshots(root.path()).unwrap();
+    let bytes = vec![1; 1024 * 1024];
+    let id = inputs.publish(&bytes).unwrap().id;
+    assert_eq!(inputs.read(id).unwrap(), bytes);
+    assert!(inputs.publish(&vec![0; 1024 * 1024 + 1]).is_err());
+    std::fs::write(
+        root.path().join("task-inputs").join(format!("{id}.blob")),
+        vec![0; 1024 * 1024 + 1],
+    )
+    .unwrap();
+    assert!(inputs.read(id).is_err());
+}

@@ -193,3 +193,32 @@ fn validates_encoded_names_before_capturing_a_snapshot() {
         assert!(decode_name(name).is_none(), "{name}");
     }
 }
+
+#[tokio::test]
+async fn rejects_missing_or_invalid_file_labels_and_oversized_uploads() {
+    use http_body_util::Full;
+    assert!(ActivityRequest::parse(&Method::OPTIONS, "/api/activity/1").is_none());
+    let root = tempfile::tempdir().unwrap();
+    let state = TaskState::open(root.path()).unwrap();
+    for (filename, size, expected) in [
+        (None, 0, StatusCode::BAD_REQUEST),
+        (Some("malformed%q0.csv"), 0, StatusCode::BAD_REQUEST),
+        (
+            Some("large.csv"),
+            MAX_SNAPSHOT_BYTES + 1,
+            StatusCode::PAYLOAD_TOO_LARGE,
+        ),
+    ] {
+        let mut request = Request::builder();
+        if let Some(filename) = filename {
+            request = request.header("x-oouu-filename", filename);
+        }
+        let reply = ActivityRequest::File(1, "orders".into())
+            .reply(
+                state.clone(),
+                request.body(Full::new(Bytes::from(vec![0; size]))).unwrap(),
+            )
+            .await;
+        assert_eq!(reply.status(), expected);
+    }
+}

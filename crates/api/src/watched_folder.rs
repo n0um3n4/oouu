@@ -213,10 +213,28 @@ mod tests {
             path: root.path().join("folder.sock"),
         };
         let listener = UnixListener::bind(&folder.path).unwrap();
+        listener.set_nonblocking(true).unwrap();
         const CSV: &[u8] = include_bytes!("../../../examples/sales-previous.fixture.csv");
         let worker = std::thread::spawn(move || {
-            for _ in 0..3 {
-                let (mut client, _) = listener.accept().unwrap();
+            for number in 0..6 {
+                let deadline = std::time::Instant::now() + Duration::from_secs(3);
+                let (mut client, _) = loop {
+                    match listener.accept() {
+                        Ok(peer) => break peer,
+                        Err(error)
+                            if error.kind() == io::ErrorKind::WouldBlock
+                                && std::time::Instant::now() < deadline =>
+                        {
+                            std::thread::sleep(Duration::from_millis(10));
+                        }
+                        Err(error) => {
+                            panic!("No folder test request for exchange {number}. {error}")
+                        }
+                    }
+                };
+                client
+                    .set_read_timeout(Some(Duration::from_secs(3)))
+                    .unwrap();
                 let mut input = Vec::new();
                 client.read_to_end(&mut input).unwrap();
                 let request: Value = serde_json::from_slice(&input).unwrap();
@@ -224,6 +242,13 @@ mod tests {
                     "identity" => br#"{"identity":"12:34"}"#.to_vec(),
                     "list" => {
                         assert_eq!(request["prefix"], "sales-");
+                        if number == 4 {
+                            let pretend = ArtifactId::of(b"different").to_string();
+                            let response =
+                                json!({"files": [{"name": "sales-week.csv", "digest": pretend}]});
+                            client.write_all(response.to_string().as_bytes()).unwrap();
+                            continue;
+                        }
                         json!({"files":[{"name":"sales-week.csv","digest":ArtifactId::of(CSV).to_string()}]}).to_string().into_bytes()
                     }
                     "read" => {
@@ -265,7 +290,10 @@ mod tests {
             .set_task_schedule(task.id, task.revision, &rule, 0)
             .unwrap()[0];
         assert!(local.library.admit_scheduled(due).unwrap());
+        let job = local.library.waiting_watches().unwrap().pop().unwrap();
         folder.scan(&local, due).unwrap();
+        folder.scan_one(&local, &job, due).unwrap();
+        assert!(folder.scan_one(&local, &job, due).is_err());
         assert!(
             local
                 .library
