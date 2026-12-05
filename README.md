@@ -8,15 +8,15 @@ oouu runs on your computer and opens in your usual browser. Try a task with samp
 
 ## Start the Docker preview
 
-The Linux x86-64 Docker bundle keeps your tasks, schedules, and results between starts. Open the folder containing **compose.yaml** and run this command.
+The Linux x86-64 bundle keeps your tasks, schedules, and results between starts. Install and start Docker Engine with Docker Compose. Extract the bundle, open a terminal in its folder, and run the launcher. [Docker Engine installation](https://docs.docker.com/engine/install/)
 
 ```sh
-docker compose up
+./start-oouu
 ```
 
-Open the address printed by oouu and enter the pairing code. Leave oouu running for scheduled tasks. Press **Ctrl+C** to stop and use the same bundle to start again.
+The launcher loads the included images on the first start. Open the address printed by oouu, enter the pairing code, and select **Pair browser**. Leave oouu running for scheduled tasks. Press **Ctrl+C** to stop and use the same bundle to start again.
 
-If you have the source folder, build the bundle once with **make package-preview**. It prints the command to start oouu. Building needs internet access to fetch the pinned images and dependencies. Starting the built bundle uses the images already on your computer. If someone shared a bundle with you, run **docker load -i images.tar** from its folder once to load the images.
+If you have the source folder, use **make package-preview** to build a bundle. Building needs internet access to fetch the pinned images and dependencies.
 
 ## Local browser preview
 
@@ -80,7 +80,7 @@ Models are saved in `~/.local/share/oouu/models` by default. The downloadable mo
 
 ## Import a sales file
 
-For your own spreadsheet, install and start Docker Engine on the same computer. Use your regular Linux account with access to Docker. After the one-time `npm` setup above, stop oouu if it's running and run this command in the oouu folder. [Docker Engine installation](https://docs.docker.com/engine/install/)
+The Docker bundle includes spreadsheet imports. If you started from source, stop oouu and run this command in the source folder after the one-time `npm` setup.
 
 ```sh
 make browser-imports
@@ -102,7 +102,7 @@ Use one file up to **1 MiB (1,048,576 bytes)** with up to **1,000 data rows**. E
 
 ## Keep your work
 
-The basic start commands keep history for the current session. Download reports and drafts you want to keep before stopping oouu.
+The Docker bundle saves your work between starts. Keep the same bundle and its Docker data. In the source preview, download reports and drafts you want to keep before stopping oouu.
 
 To keep history between sessions, stop oouu after the first launch and use this command to start it again.
 

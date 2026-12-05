@@ -1,0 +1,44 @@
+#!/bin/sh
+set -eu
+
+fail() {
+    printf '%s\n' "$1" >&2
+    exit 1
+}
+
+cd "$(dirname "$0")"
+command -v docker >/dev/null 2>&1 || fail 'Install Docker Engine and Docker Compose first.'
+endpoint=${DOCKER_HOST:-}
+if [ -z "$endpoint" ] || [ -n "${DOCKER_CONTEXT:-}" ]; then
+    endpoint=$(docker context inspect --format '{{.Endpoints.docker.Host}}' 2>/dev/null) ||
+        fail 'Choose a local Docker context.'
+fi
+case "$endpoint" in
+    unix:///*) ;;
+    *) fail 'Choose a Docker engine on this computer.' ;;
+esac
+unset DOCKER_CONTEXT
+export DOCKER_HOST="$endpoint"
+
+platform=$(docker info --format '{{.OSType}} {{.Architecture}}' 2>/dev/null) ||
+    fail 'Start Docker and check that your account can access it.'
+case "$platform" in
+    'linux x86_64' | 'linux amd64') ;;
+    *) fail 'Use a Linux x86-64 Docker engine for this bundle.' ;;
+esac
+images=$(docker compose config --images) ||
+    fail 'Install Docker Compose and open the folder containing the full oouu bundle.'
+[ -n "$images" ] || fail 'Extract the oouu bundle again.'
+
+has_images() {
+    printf '%s\n' "$images" | while IFS= read -r image; do
+        docker image inspect "$image" >/dev/null 2>&1 || exit 1
+    done
+}
+
+if ! has_images; then
+    [ -f images.tar ] || fail 'Extract the bundle with its images.tar file.'
+    docker image load --input images.tar
+    has_images || fail 'The image archive does not match this bundle.'
+fi
+exec docker compose up

@@ -181,7 +181,7 @@ OOUU_PACKAGE_DIR ?= dist/oouu-docker
 
 package-preview: ## Build an immutable local Docker Compose bundle.
 	"$(PYTHON)" -B -m scripts.package_preview "$(OOUU_PACKAGE_DIR)" --export-images
-	@printf 'Start oouu with docker compose --project-directory %s up\n' "$(OOUU_PACKAGE_DIR)"
+	@printf 'Start oouu with %s/start-oouu\n' "$(OOUU_PACKAGE_DIR)"
 
 package-preview-check: ## Exercise the packaged browser and the isolated spreadsheet worker.
 	@oouu_test_package="$$(mktemp -d)"; \

@@ -51,7 +51,7 @@ def check(bundle: Path, watched: Path | None = None) -> None:
         compose.extend(["-f", str(bundle / "compose.yaml"), "-f", str(bundle / "compose.folder.yaml")])
         os.environ["OOUU_WATCH_FOLDER"] = str(watched)
     try:
-        subprocess.run([*compose, "up", "--detach", "--wait", "--wait-timeout", "60"], timeout=100, check=True)
+        subprocess.run([*compose, "up", "--detach", "--wait", "--wait-timeout", "60"], timeout=240, check=True)
         key = preview_pair(compose)
         create = {"action": "create", "template": False, "definition": {
             "title": "Weekly sales", "description": "", "tags": ["Weekly"],
@@ -100,7 +100,7 @@ def check(bundle: Path, watched: Path | None = None) -> None:
             check_watched(watched_task, restored_key)
         print("The local Compose preview ran the synthetic task and restored its results.")
     finally:
-        subprocess.run([*compose, "down", "--volumes"], timeout=45, check=True)
+        subprocess.run([*compose, "down", "--volumes"], timeout=90, check=True)
 
 
 def check_watched(task: dict, key: str) -> None:

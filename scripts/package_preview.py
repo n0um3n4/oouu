@@ -4,6 +4,7 @@ import argparse
 from pathlib import Path
 import shutil
 import subprocess
+from tempfile import TemporaryDirectory
 
 from scripts.check_fixture_container import ROOT, WORKER_FILES, build_image
 from scripts.check_preview_compose import require_local_docker, require_worker_host
@@ -18,6 +19,8 @@ def app_sources(root: Path) -> tuple[str, ...]:
 
 
 def package(output: Path, root: Path = ROOT, *, export_images: bool = False) -> None:
+    if output.exists() or output.is_symlink():
+        raise FileExistsError(f"Choose a new bundle directory. {output} already exists.")
     engine = require_local_docker()
     environment = engine.environment()
     report = require_worker_host(environment, compose=True)
@@ -33,18 +36,23 @@ def package(output: Path, root: Path = ROOT, *, export_images: bool = False) -> 
         root, dockerfile="deploy/watched-folder.Dockerfile",
         files=("scripts/serve_watched_folder.py",), env=environment,
     )
-    output.mkdir(parents=True, exist_ok=False)
-    shutil.copyfile(root / "deploy/compose.package.yaml", output / "compose.yaml")
-    shutil.copyfile(root / "deploy/compose.folder.yaml", output / "compose.folder.yaml")
-    (output / ".env").write_text(
-        f"OOUU_APP_IMAGE={app}\nOOUU_SPREADSHEET_IMAGE={spreadsheet}\nOOUU_FOLDER_IMAGE={folder}\n",
-        encoding="ascii",
-    )
-    if export_images:
-        subprocess.run(
-            ["docker", "image", "save", "--output", str(output / "images.tar"), app, spreadsheet, folder],
-            env=environment, timeout=180, check=True,
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix=".oouu-bundle-", dir=output.parent) as staging:
+        bundle = Path(staging) / "bundle"
+        bundle.mkdir()
+        shutil.copyfile(root / "deploy/compose.package.yaml", bundle / "compose.yaml")
+        shutil.copyfile(root / "deploy/compose.folder.yaml", bundle / "compose.folder.yaml")
+        shutil.copy2(root / "deploy/start-oouu", bundle / "start-oouu")
+        (bundle / ".env").write_text(
+            f"OOUU_APP_IMAGE={app}\nOOUU_SPREADSHEET_IMAGE={spreadsheet}\nOOUU_FOLDER_IMAGE={folder}\n",
+            encoding="ascii",
         )
+        if export_images:
+            subprocess.run(
+                ["docker", "image", "save", "--output", str(bundle / "images.tar"), app, spreadsheet, folder],
+                env=environment, timeout=300, check=True,
+            )
+        bundle.rename(output)
 
 
 if __name__ == "__main__":
