@@ -52,14 +52,22 @@ cover column mapping. Production agent workflows require a supervised
 runtime and role and full-workflow qualification.
 [Pinned comparison model](https://huggingface.co/ggml-org/Qwen3-1.7B-GGUF/blob/daeb8e2d528a760970442092f6bf1e55c3b659eb/Qwen3-1.7B-Q4_K_M.gguf)
 
+### Real-user pilot
+
+The release owner reported that testers completed all available workflows,
+found them straightforward, and encountered zero issues. This is the owner's
+report of workflow completion and ease of use. The owner confirmed Ubuntu
+24.04 LTS on x86-64 with Docker as the initial supported environment and
+GitHub Releases as the download channel.
+
 ### Stable release decision
 
 The candidate remains at release-candidate status. Production publication
 requires the owner's release signing identity and review of the applicable
-supply-chain findings and support matrix. A real-user pilot must supply
-observations for setup, everyday tasks, and recovery. The Linux VM verifies
-the tested Docker tuple. Other advertised environments and hardware tiers
-need their own evidence.
+supply-chain findings. Production agent workflows still require supervised
+execution and role and workflow qualification. The Linux VM verifies
+the tested Docker tuple. Other environments and hardware tiers need their
+own evidence before being advertised.
 [Pilot procedure](../docs/engineering/RELEASE_OPERATIONS.md#observe-the-first-pilot) ·
 [Acceptance matrix](../docs/ACCEPTANCE_MATRIX.md)
 
