@@ -32,7 +32,8 @@ const file = join(root, "docs/media/sales-import-demo.gif");
 
 async function fingerprint() {
   const paths = execFileSync("git", ["ls-files", "-z", "--", "apps/ui", "crates",
-    "deploy", "examples", "scripts", "tools", "workers", "schemas", "Cargo.lock",
+    "deploy", "examples", "scripts", "tools", "workers", "schemas", "models/catalog",
+    "quality/demo-result.json", "Cargo.lock",
     "Cargo.toml", "Makefile", "oouu.png", "rust-toolchain.toml"], { cwd: root, encoding: "utf8" });
   const hash = createHash("sha256");
   for (const path of paths.split("\0").filter(Boolean)) {
