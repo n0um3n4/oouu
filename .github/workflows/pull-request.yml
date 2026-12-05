@@ -75,5 +75,7 @@ jobs:
         run: make fixture-worker-check PYTHON="$RUNNER_TEMP/policy-venv/bin/python"
       - name: Verify browser spreadsheet imports through Docker
         run: make browser-imports-check PYTHON="$RUNNER_TEMP/policy-venv/bin/python"
+      - name: Verify the README demo against the paired browser
+        run: make readme-gif-check PYTHON="$RUNNER_TEMP/policy-venv/bin/python"
       - name: Verify the offline two-service Compose preview
         run: make compose-preview-check PYTHON="$RUNNER_TEMP/policy-venv/bin/python"

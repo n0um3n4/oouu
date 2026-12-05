@@ -1,0 +1,143 @@
+import assert from "node:assert/strict";
+import { execFileSync, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
+import { once } from "node:events";
+import { readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
+import gifenc from "gifenc";
+import { chromium } from "playwright";
+import pngjs from "pngjs";
+import { downloadSalesDraft, readPreviewSession, root } from "./browser-preview.mjs";
+
+const { GIFEncoder, applyPalette, quantize } = gifenc;
+const { PNG } = pngjs;
+const [mode, python] = process.argv.slice(2);
+assert.ok(["--write", "--check"].includes(mode) && python, "Expected --write or --check and a Python interpreter");
+const file = join(root, "docs/media/sales-import-demo.gif");
+
+async function fingerprint() {
+  const paths = execFileSync("git", ["ls-files", "-z", "--", "apps/ui", "crates",
+    "deploy", "examples", "scripts", "tools", "workers", "schemas", "Cargo.lock",
+    "Cargo.toml", "Makefile", "oouu.png", "rust-toolchain.toml"], { cwd: root, encoding: "utf8" });
+  const hash = createHash("sha256");
+  for (const path of paths.split("\0").filter(Boolean)) {
+    hash.update(path).update("\0");
+    hash.update(createHash("sha256").update(await readFile(join(root, path))).digest());
+  }
+  return hash.digest("hex");
+}
+
+function withFingerprint(bytes, digest) {
+  const comment = Buffer.from(`oouu source SHA-256 ${digest}`, "ascii");
+  assert.equal(bytes.at(-1), 0x3b, "Expected GIF trailer");
+  return Buffer.concat([bytes.subarray(0, -1), Buffer.from([0x21, 0xfe, comment.length]),
+    comment, Buffer.from([0, 0x3b])]);
+}
+
+async function preparePage(browser, origin, code) {
+  const page = await browser.newPage({
+    viewport: { width: 900, height: 652 }, deviceScaleFactor: 1, locale: "en-US", timezoneId: "UTC",
+    reducedMotion: "reduce", colorScheme: "light",
+  });
+  await page.route("**/*", (route) => new URL(route.request().url()).origin === origin
+    ? route.continue() : route.abort());
+  await page.goto(origin);
+  const pairing = page.getByLabel("Pairing code");
+  await pairing.fill(code);
+  await page.getByRole("button", { name: "Pair browser" }).click();
+  await page.getByRole("button", { name: "Summarize file" }).waitFor();
+  assert.equal(await pairing.inputValue(), "");
+  const font = await readFile(fileURLToPath(new URL(
+    "../node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2", import.meta.url,
+  )));
+  await page.evaluate(async (bytes) => {
+    const face = new FontFace("Capture Inter", new Uint8Array(bytes), { weight: "100 900" });
+    document.fonts.add(await face.load());
+    document.documentElement.style.fontFamily = '"Capture Inter", sans-serif';
+    for (const element of document.querySelectorAll("pre, code, .digest")) {
+      element.style.fontFamily = '"Capture Inter", sans-serif';
+    }
+    const caption = document.createElement("div");
+    caption.id = "recording-caption";
+    caption.setAttribute("aria-hidden", "true");
+    Object.assign(caption.style, {
+      position: "fixed", inset: "auto 0 0", boxSizing: "border-box", minHeight: "48px",
+      color: "white", background: "var(--ink, #18121d)", padding: "10px 24px",
+      fontSize: "19px", fontWeight: "650", pointerEvents: "none", zIndex: "3000",
+    });
+    document.body.append(caption);
+    document.activeElement?.blur();
+    await document.fonts.ready;
+  }, [...font]);
+  return page;
+}
+
+async function render(page) {
+  const gif = GIFEncoder();
+  async function frame(caption, milliseconds) {
+    await page.locator("#recording-caption").evaluate((node, text) => { node.textContent = text; }, caption);
+    const { width, height, data } = PNG.sync.read(await page.screenshot({ animations: "disabled", caret: "hide" }));
+    const palette = quantize(data, 256);
+    gif.writeFrame(applyPalette(data, palette), width, height, { palette, delay: milliseconds, repeat: 0 });
+  }
+  const input = page.getByLabel("Sales spreadsheet");
+  const submit = page.getByRole("button", { name: "Summarize file" });
+  const check = page.getByRole("button", { name: "Check import" });
+  await input.setInputFiles(join(root, "examples", "sales-previous.fixture.csv"));
+  await submit.hover();
+  await frame("Choose the sample sales file and select Summarize file", 2500);
+  await submit.click();
+  await check.waitFor();
+  await check.hover();
+  await frame("Check the import to see the result", 2300);
+  const deadline = performance.now() + 150_000;
+  while (await check.isVisible()) {
+    assert.ok(performance.now() < deadline, "The spreadsheet worker took too long");
+    await check.click();
+    await page.locator("#import-controls:enabled").waitFor();
+    if (await check.isVisible()) await delay(500);
+  }
+  assert.equal(await page.locator("#import-status").textContent(), "Sales summary verified.");
+  assert.equal(await page.locator("#import-total").textContent(), "MXN 3.50");
+  assert.equal(await page.locator("#import-rows").textContent(), "2");
+  await page.locator("#import-status").evaluate((node) => node.scrollIntoView({ block: "start" }));
+  await page.mouse.move(895, 2);
+  await frame("The two sales add up to MXN 3.50", 2500);
+  await page.getByText("Review email draft", { exact: true }).click();
+  const download = page.getByRole("link", { name: "Download email draft (.txt)" });
+  await download.evaluate((node) => node.scrollIntoView({ block: "center" }));
+  await download.hover();
+  await frame("Open the email draft and download it", 3500);
+  const text = await downloadSalesDraft(page);
+  assert.ok(text.startsWith("Subject: Sales summary\n") && text.includes("Total: MXN 3.50\n"));
+  gif.finish();
+  return gif.bytes();
+}
+
+const digest = await fingerprint();
+const child = spawn(python, ["-B", "-m", "scripts.launch_preview", "--demos-only", "--imports"], {
+  cwd: root, stdio: ["ignore", "pipe", "inherit"],
+});
+const exited = once(child, "exit");
+let browser;
+try {
+  const { origin, code } = await Promise.race([
+    readPreviewSession(child, true),
+    exited.then(([status]) => { throw new Error(`Preview stopped during setup (${status})`); }),
+    delay(180_000, undefined, { ref: false }).then(() => { throw new Error("Preview startup timed out"); }),
+  ]);
+  browser = await chromium.launch({ args: ["--font-render-hinting=none"] });
+  const page = await preparePage(browser, origin, code);
+  const bytes = withFingerprint(await render(page), digest);
+  if (mode === "--write") {
+    await writeFile(file, bytes);
+  } else if (!(await readFile(file)).equals(bytes)) {
+    throw new Error("The README demo differs from the recorded browser flow. Run make readme-gif.");
+  }
+} finally {
+  await browser?.close();
+  if (child.exitCode === null && child.signalCode === null) child.kill("SIGINT");
+  await exited;
+}

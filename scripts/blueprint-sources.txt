@@ -21,6 +21,7 @@ apps/ui/tests/browser-preview.mjs
 apps/ui/tests/browser.test.mjs
 apps/ui/tests/contract.test.mjs
 apps/ui/tests/import_crash_fixture.py
+apps/ui/tests/readme-gif.mjs
 apps/ui/tsconfig.json
 crates/api/Cargo.toml
 crates/api/src/assets.rs
