@@ -290,6 +290,7 @@ docs/adrs/ADR-015.md
 docs/adrs/ADR-016.md
 docs/adrs/ADR-017.md
 docs/adrs/ADR-018.md
+docs/adrs/ADR-019.md
 examples/oouu/check-spending.oouu
 examples/oouu/bills.oouu
 examples/oouu/home-maintenance.oouu

@@ -28,6 +28,7 @@ These records capture recommended decisions for the proposed framework. They are
 | [ADR-016](ADR-016.md) | Saved spending column choices | [RFC-004](../rfcs/RFC-004.md) |
 | [ADR-017](ADR-017.md) | Review status belongs to a run | [RFC-003](../rfcs/RFC-003.md) |
 | [ADR-018](ADR-018.md) | Verify Linux release archives before installation | [RFC-008](../rfcs/RFC-008.md) |
+| [ADR-019](ADR-019.md) | Bundled time-zone data for saved schedules | [RFC-003](../rfcs/RFC-003.md) |
 
 ## How to maintain these records
 

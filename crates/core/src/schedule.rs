@@ -1,7 +1,8 @@
 //! Calendar repeats with an explicit time zone and a persisted due time.
 
-use chrono::{DateTime, Datelike, Days, NaiveDate, NaiveTime, TimeDelta, TimeZone, Utc};
-use chrono_tz::Tz;
+use jiff::civil::{Date, Time};
+use jiff::tz::{AmbiguousOffset, TimeZone};
+use jiff::{Timestamp, ToSpan};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -23,8 +24,8 @@ pub enum Repeat {
 #[derive(Debug)]
 pub struct Schedule {
     repeat: Repeat,
-    time: NaiveTime,
-    zone: Tz,
+    time: Time,
+    zone: TimeZone,
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -49,18 +50,11 @@ impl ScheduleRule {
             }
             _ => {}
         }
-        let time = self
-            .time
-            .parse::<NaiveTime>()
-            .or_else(|_| NaiveTime::parse_from_str(&self.time, "%H:%M"))
-            .map_err(|_| "Choose a time.")?;
+        let time = Time::strptime("%H:%M", &self.time).map_err(|_| "Choose a time.")?;
         if self.time.len() != 5 {
             return Err("Use hours and minutes for the time.");
         }
-        let zone = self
-            .zone
-            .parse()
-            .map_err(|_| "Choose a supported time zone.")?;
+        let zone = TimeZone::get(&self.zone).map_err(|_| "Choose a supported time zone.")?;
         Ok(Schedule {
             repeat: self.repeat.clone(),
             time,
@@ -93,16 +87,13 @@ impl Schedule {
     }
 
     fn find(&self, instant: i64, future: bool) -> Option<i64> {
-        let date = DateTime::<Utc>::from_timestamp(instant, 0)?
-            .with_timezone(&self.zone)
-            .date_naive();
+        let date = self
+            .zone
+            .to_datetime(Timestamp::from_second(instant).ok()?)
+            .date();
         for offset in 0..=35 {
-            let days = Days::new(offset);
-            let day = if future {
-                date.checked_add_days(days)?
-            } else {
-                date.checked_sub_days(days)?
-            };
+            let signed_offset = if future { offset } else { -offset };
+            let day = date.checked_add(signed_offset.days()).ok()?;
             if self.on_date(day) {
                 let Some(at) = self.on_clock(day) else {
                     continue;
@@ -115,27 +106,24 @@ impl Schedule {
         None
     }
 
-    fn on_date(&self, date: NaiveDate) -> bool {
+    fn on_date(&self, date: Date) -> bool {
         match &self.repeat {
             Repeat::Daily => true,
-            Repeat::Weekly { days } => days.contains(&(date.weekday().number_from_monday() as u8)),
-            Repeat::Monthly { day } => {
-                date.day() == *day
-                    || (date.day() < *day
-                        && date
-                            .succ_opt()
-                            .is_some_and(|next| next.month() != date.month()))
+            Repeat::Weekly { days } => {
+                days.contains(&(date.weekday().to_monday_one_offset() as u8))
             }
+            Repeat::Monthly { day } => date.day() as u32 == (*day).min(date.days_in_month() as u32),
         }
     }
 
-    fn on_clock(&self, date: NaiveDate) -> Option<i64> {
-        let mut at = date.and_time(self.time);
+    fn on_clock(&self, date: Date) -> Option<i64> {
+        let mut at = date.to_datetime(self.time);
         loop {
-            if let Some(instant) = self.zone.from_local_datetime(&at).earliest() {
-                return Some(instant.timestamp());
+            let instant = self.zone.to_ambiguous_timestamp(at);
+            if !matches!(instant.offset(), AmbiguousOffset::Gap { .. }) {
+                return Some(instant.earlier().ok()?.as_second());
             }
-            at = at.checked_add_signed(TimeDelta::minutes(1))?;
+            at = at.checked_add(1.minute()).ok()?;
             if at.date() != date {
                 return None;
             }
@@ -148,7 +136,7 @@ mod tests {
     use super::*;
 
     fn epoch(value: &str) -> i64 {
-        DateTime::parse_from_rfc3339(value).unwrap().timestamp()
+        value.parse::<Timestamp>().unwrap().as_second()
     }
 
     fn schedule(repeat: Repeat, time: &str, zone: &str) -> Schedule {
@@ -207,6 +195,15 @@ mod tests {
         let first = epoch("2026-11-01T05:30:00Z");
         assert_eq!(fall.next_after(first - 1), Some(first));
         assert_eq!(fall.next_after(first), Some(epoch("2026-11-02T06:30:00Z")));
+    }
+
+    #[test]
+    fn skips_a_local_date_entirely_removed_by_a_time_zone_change() {
+        let daily = schedule(Repeat::Daily, "08:00", "Pacific/Apia");
+        assert_eq!(
+            daily.next_after(epoch("2011-12-29T20:00:00Z")),
+            Some(epoch("2011-12-30T18:00:00Z"))
+        );
     }
 
     #[test]

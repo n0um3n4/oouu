@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::fmt::Write;
 use std::io;
 
-use chrono::NaiveDate;
+use jiff::civil::Date;
 
 use crate::artifact::ArtifactId;
 use crate::calendar::read_events;
@@ -61,7 +61,7 @@ pub(crate) fn plan(calendar: &[u8], notes: &[u8]) -> io::Result<Review> {
             )
         };
         let (day, reminder) = text.split_once('|').ok_or_else(invalid)?;
-        let day = NaiveDate::parse_from_str(day.trim(), "%Y-%m-%d").map_err(|_| invalid())?;
+        let day = Date::strptime("%Y-%m-%d", day.trim()).map_err(|_| invalid())?;
         let reminder = reminder.trim();
         if reminder.is_empty() || reminder.len() > 240 || reminder.chars().any(char::is_control) {
             return Err(invalid());

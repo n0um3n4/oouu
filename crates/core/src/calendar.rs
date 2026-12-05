@@ -3,18 +3,26 @@
 use std::collections::BTreeSet;
 use std::io;
 
-use chrono::{DateTime, NaiveDate, NaiveDateTime, TimeZone, Utc};
-use chrono_tz::Tz;
+use jiff::Timestamp;
+use jiff::civil::{Date, DateTime};
+use jiff::tz::TimeZone;
 
 use crate::sales_summary::MAX_SNAPSHOT_BYTES;
 
 #[derive(Debug)]
 enum Stamp {
-    Day(NaiveDate),
+    Day(Date),
     Timed {
-        instant: DateTime<Utc>,
+        instant: EventInstant,
         local: String,
     },
+}
+
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+struct EventInstant {
+    timestamp: Timestamp,
+    // A calendar leap second follows its corresponding POSIX second.
+    leap_second: bool,
 }
 
 impl Stamp {
@@ -39,11 +47,11 @@ impl Event {
     pub fn when(&self) -> String {
         match (&self.start, &self.end) {
             (Stamp::Day(start), Some(Stamp::Day(end)))
-                if end.pred_opt().as_ref() != Some(start) =>
+                if end.yesterday().as_ref().ok() != Some(start) =>
             {
                 format!(
                     "{start} through {} (all day)",
-                    end.pred_opt().unwrap_or(*start)
+                    end.yesterday().unwrap_or(*start)
                 )
             }
             (Stamp::Timed { .. }, Some(end)) => {
@@ -62,7 +70,7 @@ impl Event {
         }
     }
 
-    fn span(&self) -> Option<(DateTime<Utc>, DateTime<Utc>)> {
+    fn span(&self) -> Option<(EventInstant, EventInstant)> {
         let (Stamp::Timed { instant: start, .. }, Some(Stamp::Timed { instant: end, .. })) =
             (&self.start, &self.end)
         else {
@@ -233,7 +241,7 @@ fn stamp<'a>(value: &str, params: impl Iterator<Item = &'a str>, line: usize) ->
         )
     };
     if date_only && zone.is_none() && value.len() == 8 {
-        return NaiveDate::parse_from_str(value, "%Y%m%d")
+        return Date::strptime("%Y%m%d", value)
             .map(Stamp::Day)
             .map_err(|_| invalid());
     }
@@ -241,24 +249,28 @@ fn stamp<'a>(value: &str, params: impl Iterator<Item = &'a str>, line: usize) ->
     if date_only || clock.len() != 15 {
         return Err(invalid());
     }
-    let wall = NaiveDateTime::parse_from_str(clock, "%Y%m%dT%H%M%S").map_err(|_| invalid())?;
-    let (instant, label) = match (value.ends_with('Z'), zone) {
-        (true, None) => (wall.and_utc(), "UTC"),
-        (false, Some(name)) => {
-            let tz = name.parse::<Tz>().map_err(|_| invalid())?;
-            let instant = tz.from_local_datetime(&wall).single().ok_or_else(|| {
-                at(
-                    line,
-                    "The event time is ambiguous or missing in its time zone.",
-                )
-            })?;
-            (instant.to_utc(), name)
-        }
+    let wall = DateTime::strptime("%Y%m%dT%H%M%S", clock).map_err(|_| invalid())?;
+    let label = match (value.ends_with('Z'), zone) {
+        (true, None) => "UTC",
+        (false, Some(name)) => name,
         _ => return Err(invalid()),
     };
+    let zone = TimeZone::get(label).map_err(|_| invalid())?;
+    let timestamp = zone
+        .to_ambiguous_timestamp(wall)
+        .unambiguous()
+        .map_err(|_| {
+            at(
+                line,
+                "The event time is ambiguous or missing in its time zone.",
+            )
+        })?;
     Ok(Stamp::Timed {
-        instant,
-        local: format!("{} {label}", wall.format("%Y-%m-%d %H:%M")),
+        instant: EventInstant {
+            timestamp,
+            leap_second: clock.ends_with("60"),
+        },
+        local: format!("{} {label}", wall.strftime("%Y-%m-%d %H:%M")),
     })
 }
 
@@ -338,6 +350,14 @@ mod tests {
         assert_eq!(events.len(), 1);
         assert_eq!(events[0].when(), "2026-12-07 through 2026-12-08 (all day)");
         assert!(!events[0].overlaps(&events[0]));
+    }
+
+    #[test]
+    fn orders_a_calendar_leap_second_between_adjacent_seconds() {
+        let before = "BEGIN:VEVENT\nUID:before\nSUMMARY:Before\nDTSTART:20161231T235959Z\nDTEND:20161231T235960Z\nEND:VEVENT";
+        let after = "BEGIN:VEVENT\nUID:after\nSUMMARY:After\nDTSTART:20161231T235960Z\nDTEND:20170101T000000Z\nEND:VEVENT";
+        let events = read_events(calendar(&format!("{before}\n{after}")).as_bytes()).unwrap();
+        assert!(!events[0].overlaps(&events[1]));
     }
 
     #[test]

@@ -32,6 +32,11 @@ These findings are inputs to the release review. Cargo Audit reported two
 unmaintained dependencies, Chrono and Chrono-TZ. [RustSec Chrono advisory](https://rustsec.org/advisories/RUSTSEC-2026-0543.html) ·
 [RustSec Chrono-TZ advisory](https://rustsec.org/advisories/RUSTSEC-2026-0555.html)
 
+The source now uses Jiff 1.1.0 and the bundled IANA database for calendar
+imports and repeats. Cargo Audit reported zero vulnerabilities and zero
+warnings for the migrated lockfile. Tests covered daylight-saving changes,
+leap seconds, saved repeats, and the browser flows. [Time-zone decision](../docs/adrs/ADR-019.md)
+
 ### Local model comparison
 
 Each profile completed three repeats of eight synthetic held-out cases per

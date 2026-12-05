@@ -2,7 +2,8 @@ use std::collections::BTreeMap;
 use std::fmt::Write;
 use std::io;
 
-use chrono::{Days, NaiveDate};
+use jiff::ToSpan;
+use jiff::civil::Date;
 use serde::{Deserialize, de::DeserializeOwned};
 
 use crate::artifact::ArtifactId;
@@ -68,8 +69,8 @@ pub(crate) fn maintenance(source: &[u8]) -> io::Result<Review> {
         }
         let serviced = date(&service.serviced, line)?;
         let next = serviced
-            .checked_add_days(Days::new(u64::from(service.repeat_days)))
-            .ok_or_else(|| at(line, "Choose an earlier service date or shorter interval."))?;
+            .checked_add(i64::from(service.repeat_days).days())
+            .map_err(|_| at(line, "Choose an earlier service date or shorter interval."))?;
         let detail = format!("Next service {next} · {reference}");
         unique(&mut facts, item, &detail, line)?;
         upcoming.push(DueDate {
@@ -129,8 +130,8 @@ pub(crate) fn short_text(text: &str, line: u64) -> io::Result<&str> {
     Ok(text)
 }
 
-pub(crate) fn date(value: &str, line: u64) -> io::Result<NaiveDate> {
-    NaiveDate::parse_from_str(value, "%Y-%m-%d").map_err(|_| at(line, "Use a date as YYYY-MM-DD."))
+pub(crate) fn date(value: &str, line: u64) -> io::Result<Date> {
+    Date::strptime("%Y-%m-%d", value).map_err(|_| at(line, "Use a date as YYYY-MM-DD."))
 }
 
 pub(crate) fn amount(value: &str, currency: &str, line: u64) -> io::Result<i128> {

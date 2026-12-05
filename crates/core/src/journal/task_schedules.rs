@@ -156,15 +156,15 @@ impl Library {
                 Err(error) => return Err(error),
             };
             if let Some(first) = due.missed_since {
-                let date = chrono::DateTime::from_timestamp(first, 0)
-                    .ok_or(JournalError::InvalidRecord)?;
+                let timestamp =
+                    jiff::Timestamp::from_second(first).map_err(|_| JournalError::InvalidRecord)?;
+                let date = jiff::tz::TimeZone::UTC.to_datetime(timestamp).date();
                 event(
                     &write,
                     run,
                     now,
                     &format!(
-                        "Earlier repeats since {} were missed while oouu was unavailable.",
-                        date.format("%Y-%m-%d")
+                        "Earlier repeats since {date} were missed while oouu was unavailable."
                     ),
                 )?;
             }
