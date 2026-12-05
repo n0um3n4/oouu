@@ -54,7 +54,7 @@ def app_sources(root: Path) -> tuple[str, ...]:
     inventory = (root / "scripts/blueprint-sources.txt").read_text(encoding="utf-8").splitlines()
     return tuple(
         path for path in inventory if path.startswith(("crates/", "apps/ui/", "examples/", "models/catalog/"))
-        or path in ("Cargo.toml", "Cargo.lock", "tools/sales-header-evidence-v1.json", "quality/demo-result.json")
+        or path in ("Cargo.toml", "Cargo.lock", "LICENSE", "tools/sales-header-evidence-v1.json", "quality/demo-result.json")
     )
 
 
@@ -88,18 +88,19 @@ def package(output: Path, root: Path = ROOT, *, export_images: bool = False) -> 
                       network="default", timeout=900, env=environment)
     spreadsheet = build_image(
         root, dockerfile="deploy/packaged-worker.Dockerfile",
-        files=(*WORKER_FILES, "scripts/serve_packaged_sales.py", "scripts/forward_packaged_browser.py"), env=environment,
+        files=(*WORKER_FILES, "scripts/serve_packaged_sales.py", "scripts/forward_packaged_browser.py"),
+        network="default", env=environment,
     )
     folder = build_image(
         root, dockerfile="deploy/watched-folder.Dockerfile",
-        files=("scripts/serve_watched_folder.py",), env=environment,
+        files=("scripts/serve_watched_folder.py",), network="default", env=environment,
     )
     downloader = build_image(
         root, dockerfile="deploy/models.Dockerfile",
         files=("scripts/serve_packaged_models.py", "scripts/cpu_workspace.py", "scripts/download_model.py",
                "scripts/model_transfer.py", "scripts/smoke_local_model.py",
                "models/catalog/qwen2.5-0.5b-q4-k-m.json", "models/catalog/qwen2.5-1.5b-q4-k-m.json"),
-        env=environment,
+        network="default", env=environment,
     )
     images = {"app": app, "spreadsheet": spreadsheet, "folder": folder, "models": downloader}
     tagged = {role: tag_image(role, image, environment) for role, image in images.items()}

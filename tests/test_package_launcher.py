@@ -11,6 +11,7 @@ import subprocess
 import tarfile
 from tempfile import TemporaryDirectory
 from time import monotonic, sleep
+import tomllib
 import unittest
 
 from scripts.check_fixture_container import ROOT
@@ -120,7 +121,8 @@ class PackageLauncherTests(unittest.TestCase):
         write_bundle_manifest(self.folder, ROOT, {"app": "sha256:" + "1" * 64})
         with (self.folder / "manifest.json").open(encoding="utf-8") as receipt:
             manifest = json.load(receipt)
-        self.assertEqual(manifest["version"], "1.0.0-rc.1")
+        with (ROOT / "crates/api/Cargo.toml").open("rb") as source:
+            self.assertEqual(manifest["version"], tomllib.load(source)["package"]["version"])
         self.assertEqual(manifest["platform"], "linux-x86_64")
         with archive.open("rb") as payload:
             digest = file_digest(payload, "sha256").hexdigest()

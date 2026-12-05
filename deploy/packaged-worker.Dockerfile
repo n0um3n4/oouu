@@ -1,4 +1,7 @@
-FROM docker.io/library/python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64
+FROM docker.io/library/python:3.12-slim-trixie@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends --only-upgrade libzstd1=1.5.7+dfsg-1+deb13u1 \
+    && rm -rf /var/lib/apt/lists/*
 RUN install -d -m 0700 -o 10001 -g 10001 /ipc
 WORKDIR /app
 COPY scripts/demo.py scripts/serve_packaged_sales.py scripts/forward_packaged_browser.py /app/scripts/
