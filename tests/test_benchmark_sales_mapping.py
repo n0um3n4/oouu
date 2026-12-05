@@ -31,7 +31,7 @@ class SalesMappingBenchmarkTests(unittest.TestCase):
         with patch.object(candidate, "perf_counter_ns", side_effect=[1_000, 19_001_000]):
             report = candidate.benchmark(self.archive, self.model)
         self.evaluate.assert_called_once_with(self.archive, self.model, candidate=candidate.CpuCandidate.SMALL,
-                                              held_out_passes=1)
+                                              held_out_passes=1, language=candidate.MappingLanguage.ENGLISH)
         self.assertEqual(report["measurements"], {"elapsed_ms": 19, "max_waited_child_rss_kib": 1024})
         self.assertEqual(report["conditions"]["network_interfaces"], ["lo"])
         self.assertEqual(report["conditions"]["completion_network_namespace"], "private")
@@ -64,14 +64,15 @@ class SalesMappingBenchmarkTests(unittest.TestCase):
         args = ["benchmark_sales_mapping.py", str(self.archive), str(self.model)]
         with patch.object(sys, "argv", args), patch("builtins.print") as output, \
              patch.dict(candidate.os.environ, {"OOUU_MODEL_CANDIDATE": "qwen2.5-1.5b-q4-k-m",
-                                               "OOUU_MODEL_HELD_OUT_PASSES": "3"}):
+                                               "OOUU_MODEL_HELD_OUT_PASSES": "3",
+                                               "OOUU_MODEL_EVAL_LANGUAGE": "es"}):
             candidate.main()
         report = json.loads(output.call_args.args[0])
         self.assertEqual(report["evaluation"], self.evaluation)
         self.assertEqual(report["cpu_candidate"], "qwen2.5-1.5b-q4-k-m")
         self.assertEqual(report["conditions"]["held_out_passes"], 3)
         self.evaluate.assert_called_once_with(self.archive, self.model, candidate=candidate.CpuCandidate.REFERENCE,
-                                              held_out_passes=3)
+                                              held_out_passes=3, language=candidate.MappingLanguage.SPANISH)
         with patch.object(sys, "argv", args), patch.object(candidate.platform, "uname") as uname, \
                 patch("sys.stderr"):
             uname.return_value = SimpleNamespace(system="Darwin", machine="arm64")
@@ -82,6 +83,13 @@ class SalesMappingBenchmarkTests(unittest.TestCase):
     def test_cli_accepts_only_pinned_candidate_names(self) -> None:
         args = ["benchmark_sales_mapping.py", str(self.archive), str(self.model),
                 "--candidate", "./custom.json"]
+        with patch.object(sys, "argv", args), patch("sys.stderr"), self.assertRaises(SystemExit) as raised:
+            candidate.main()
+        self.assertEqual(raised.exception.code, 2)
+        self.evaluate.assert_not_called()
+
+    def test_cli_rejects_unknown_languages_before_evaluation(self) -> None:
+        args = ["benchmark_sales_mapping.py", str(self.archive), str(self.model), "--language", "fr"]
         with patch.object(sys, "argv", args), patch("sys.stderr"), self.assertRaises(SystemExit) as raised:
             candidate.main()
         self.assertEqual(raised.exception.code, 2)

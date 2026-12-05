@@ -14,10 +14,32 @@ from typing import TypedDict
 from scripts.smoke_local_model import BACKEND, BACKEND_SHA256, ROOT, CpuCandidate, LocalCpuBackend, local_cpu_backend
 
 
-CORPUS = ROOT / "examples" / "evals" / "sales-column-mapping.v1.json"
 UNKNOWN = "UNKNOWN"
 MAX_HELD_OUT_PASSES = 3
 _IDENTIFIER = re.compile(r"[a-z][a-z0-9_-]{0,63}")
+
+
+class MappingLanguage(StrEnum):
+    ENGLISH = "en"
+    SPANISH = "es"
+
+
+CORPORA = {
+    MappingLanguage.ENGLISH: ROOT / "examples" / "evals" / "sales-column-mapping.v1.json",
+    MappingLanguage.SPANISH: ROOT / "examples" / "evals" / "sales-column-mapping.es.v1.json",
+}
+PROMPTS = {
+    MappingLanguage.ENGLISH: (
+        "CSV headers: {headers}. Which single header explicitly represents "
+        "{field}? If it is missing or ambiguous, use UNKNOWN. "
+        "Return only a JSON object with the key column. Answer:"
+    ),
+    MappingLanguage.SPANISH: (
+        "Encabezados CSV: {headers}. ¿Qué único encabezado representa {field}? "
+        "Si falta o es ambiguo, usa UNKNOWN. "
+        "Devuelve solo un objeto JSON con la clave column. Respuesta:"
+    ),
+}
 
 
 class Split(StrEnum):
@@ -110,12 +132,8 @@ def load_cases(data: bytes) -> list[MappingCase]:
     return cases
 
 
-def prompt_for(columns: Sequence[str], field: str) -> str:
-    return (
-        f"CSV headers: {', '.join(columns)}. Which single header explicitly represents "
-        f"{field}? If it is missing or ambiguous, use UNKNOWN. "
-        "Return only a JSON object with the key column. Answer:"
-    )
+def prompt_for(columns: Sequence[str], field: str, *, language: MappingLanguage = MappingLanguage.ENGLISH) -> str:
+    return PROMPTS[language].format(headers=", ".join(columns), field=field)
 
 
 def grammar_for(columns: Sequence[str]) -> str:
@@ -160,13 +178,15 @@ def outcome_counts(trials: Iterable[TrialResult]) -> dict[Outcome, int]:
 
 
 def evaluate(
-    archive: Path, model: Path, *, candidate: CpuCandidate = CpuCandidate.SMALL, held_out_passes: int = 1,
+    archive: Path, model: Path, *, candidate: CpuCandidate = CpuCandidate.SMALL,
+    held_out_passes: int = 1, language: MappingLanguage = MappingLanguage.ENGLISH,
 ) -> dict[str, object]:
     if type(held_out_passes) is not int or not 1 <= held_out_passes <= MAX_HELD_OUT_PASSES:
         raise ValueError(f"held-out passes must be an integer from 1 to {MAX_HELD_OUT_PASSES}")
-    data = CORPUS.read_bytes()
+    language = MappingLanguage(language)
+    data = CORPORA[language].read_bytes()
     inputs = [
-        PreparedTrial(case, prompt_for(case.columns, case.field), grammar_for(case.columns))
+        PreparedTrial(case, prompt_for(case.columns, case.field, language=language), grammar_for(case.columns))
         for case in load_cases(data)
     ]
     held_out = [trial for trial in inputs if trial.case.split is Split.HELD_OUT]
@@ -180,6 +200,7 @@ def evaluate(
         manifest = backend.manifest
     report: dict[str, object] = {
         "scope": "synthetic constrained column mapping; candidate evaluation only",
+        "language": language,
         "corpus_sha256": sha256(data).hexdigest(),
         "prompt_grammar_sha256": sha256(prompt_grammar).hexdigest(),
         "backend": BACKEND,
@@ -209,9 +230,12 @@ def main() -> None:
     parser.add_argument("backend_archive", type=Path)
     parser.add_argument("model_gguf", type=Path)
     parser.add_argument("--held-out-passes", type=int, choices=range(1, MAX_HELD_OUT_PASSES + 1), default=1)
+    parser.add_argument("--language", type=MappingLanguage, choices=list(MappingLanguage),
+                        default=MappingLanguage.ENGLISH)
     args = parser.parse_args()
     try:
-        report = evaluate(args.backend_archive, args.model_gguf, held_out_passes=args.held_out_passes)
+        report = evaluate(args.backend_archive, args.model_gguf, held_out_passes=args.held_out_passes,
+                          language=args.language)
     except ValueError as error:
         parser.exit(2, f"{error}\n")
     print(json.dumps(report, indent=2))

@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "description": "Synthetic Spanish sales column mapping tasks with normalized headers. UNKNOWN covers missing or ambiguous fields.",
+  "cases": [
+    {"id":"es-importe-venta","split":"development","columns":["folio_pedido","importe_venta","codigo_moneda"],"field":"el importe de la venta","expected":"importe_venta"},
+    {"id":"es-folio-pedido","split":"development","columns":["fecha_factura","folio_pedido","total_pago"],"field":"el folio del pedido","expected":"folio_pedido"},
+    {"id":"es-moneda","split":"development","columns":["moneda","importe","colonia"],"field":"la moneda de la operación","expected":"moneda"},
+    {"id":"es-reembolso","split":"development","columns":["folio_cliente","monto_reembolso","fecha_venta"],"field":"el monto reembolsado","expected":"monto_reembolso"},
+    {"id":"es-monto-descuento","split":"development","columns":["descuento_porcentaje","monto_descuento","subtotal"],"field":"el monto del descuento","expected":"monto_descuento"},
+    {"id":"es-cantidad","split":"development","columns":["producto","cantidad","precio_unitario"],"field":"la cantidad de unidades","expected":"cantidad"},
+    {"id":"es-impuesto","split":"development","columns":["subtotal","monto_impuesto","total"],"field":"el monto del impuesto","expected":"monto_impuesto"},
+    {"id":"es-fecha-venta","split":"development","columns":["fecha_venta","fecha_entrega","importe"],"field":"la fecha de la venta","expected":"fecha_venta"},
+    {"id":"es-importe-pagado","split":"development","columns":["pedido","saldo_pendiente","importe_pagado"],"field":"el importe que ya se pagó","expected":"importe_pagado"},
+    {"id":"es-falta-moneda","split":"development","columns":["folio","importe_devolucion","fecha"],"field":"el código de moneda","expected":"UNKNOWN"},
+    {"id":"es-importes-ambiguos","split":"development","columns":["importe_a","importe_b","moneda"],"field":"el importe de la venta","expected":"UNKNOWN"},
+    {"id":"es-falta-impuesto","split":"development","columns":["folio_compra","unidades","descuento"],"field":"el impuesto de la venta","expected":"UNKNOWN"},
+    {"id":"es-codigo-moneda","split":"held_out","columns":["tipo_cambio","codigo_moneda","nombre_moneda"],"field":"el código de moneda","expected":"codigo_moneda"},
+    {"id":"es-fecha-devolucion","split":"held_out","columns":["fecha_factura","fecha_devolucion","id_cliente"],"field":"la fecha de devolución","expected":"fecha_devolucion"},
+    {"id":"es-precio-por-unidad","split":"held_out","columns":["cantidad","precio_unitario","importe_total"],"field":"el precio por unidad","expected":"precio_unitario"},
+    {"id":"es-venta-neta","split":"held_out","columns":["venta_bruta","impuestos","venta_neta"],"field":"la venta neta","expected":"venta_neta"},
+    {"id":"es-telefono-cliente","split":"held_out","columns":["numero_cuenta","telefono_cliente","importe_devolucion"],"field":"el número de teléfono del cliente","expected":"telefono_cliente"},
+    {"id":"es-falta-reembolso","split":"held_out","columns":["numero_pedido","moneda","total_pago"],"field":"el importe del reembolso","expected":"UNKNOWN"},
+    {"id":"es-monedas-ambiguas","split":"held_out","columns":["moneda_a","moneda_b","importe_venta"],"field":"la moneda de la venta","expected":"UNKNOWN"},
+    {"id":"es-falta-fecha","split":"held_out","columns":["pedido","monto_comision","codigo_sucursal"],"field":"la fecha del pedido","expected":"UNKNOWN"}
+  ]
+}

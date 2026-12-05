@@ -101,6 +101,8 @@ The [recorded benchmark](quality/linux-model-candidate-benchmark.json) reports t
 
 Set `OOUU_MODEL_HELD_OUT_PASSES=3` on the benchmark command to run the full corpus once and its held-out cases twice more. The report records each held-out pass and identifies cases whose graded outcome or observed column changed. It also records the SHA-256 of the ordered case IDs, prompts, and grammars.
 
+Set `OOUU_MODEL_EVAL_LANGUAGE=es` to run the [Spanish column-mapping corpus](examples/evals/sales-column-mapping.es.v1.json) with localized prompts and normalized synthetic headers. Use `--language es` with the standalone evaluator. Reports identify the language and corpus digest. English is the default.
+
 Set `OOUU_MODEL_CANDIDATE=qwen2.5-1.5b-q4-k-m` and supply the pinned larger model file to measure it on the same corpus and CPU settings. [1.5B candidate manifest](models/catalog/qwen2.5-1.5b-q4-k-m.json) · [Recorded reference benchmark](quality/linux-model-reference-benchmark.json)
 
 Build the Rust driver with `cargo build --locked -p oouu-core --bin sales_fixture`, then run `python3 -m scripts.assist_sales_mapping BACKEND_ARCHIVE MODEL_GGUF` for the guided local fixture. The candidate sees the synthetic header names. The operator must type the supported amount column before the Rust demo calculates a report and unsent draft.

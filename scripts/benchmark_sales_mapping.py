@@ -8,7 +8,7 @@ import platform
 import socket
 from time import perf_counter_ns
 
-from scripts.evaluate_sales_mapping import MAX_HELD_OUT_PASSES, evaluate
+from scripts.evaluate_sales_mapping import MAX_HELD_OUT_PASSES, MappingLanguage, evaluate
 from scripts.smoke_local_model import (
     COMPLETION_TIMEOUT_SECONDS,
     CONTEXT_TOKENS,
@@ -21,7 +21,8 @@ from scripts.smoke_local_model import (
 
 
 def benchmark(
-    archive: Path, model: Path, *, candidate: CpuCandidate = CpuCandidate.SMALL, held_out_passes: int = 1,
+    archive: Path, model: Path, *, candidate: CpuCandidate = CpuCandidate.SMALL,
+    held_out_passes: int = 1, language: MappingLanguage = MappingLanguage.ENGLISH,
 ) -> dict:
     system = platform.uname()
     if (system.system, system.machine) != ("Linux", "x86_64"):
@@ -36,7 +37,7 @@ def benchmark(
         raise ValueError("run the benchmark in a fresh process without previous children")
 
     start = perf_counter_ns()
-    evaluation = evaluate(archive, model, candidate=candidate, held_out_passes=held_out_passes)
+    evaluation = evaluate(archive, model, candidate=candidate, held_out_passes=held_out_passes, language=language)
     elapsed = perf_counter_ns() - start
     peak_child_kib = getrusage(RUSAGE_CHILDREN).ru_maxrss
     if peak_child_kib <= 0:
@@ -87,10 +88,14 @@ def main() -> None:
         "--held-out-passes", type=int, choices=range(1, MAX_HELD_OUT_PASSES + 1),
         default=os.environ.get("OOUU_MODEL_HELD_OUT_PASSES", "1"),
     )
+    parser.add_argument(
+        "--language", type=MappingLanguage, choices=list(MappingLanguage),
+        default=os.environ.get("OOUU_MODEL_EVAL_LANGUAGE", MappingLanguage.ENGLISH),
+    )
     args = parser.parse_args()
     try:
         result = benchmark(args.backend_archive, args.model_gguf, candidate=args.candidate,
-                           held_out_passes=args.held_out_passes)
+                           held_out_passes=args.held_out_passes, language=args.language)
     except ValueError as error:
         parser.exit(2, f"{error}\n")
     print(json.dumps(result, indent=2))

@@ -118,6 +118,7 @@ docs/rfcs/RFC-005.md
 docs/rfcs/RFC-006.md
 docs/rfcs/RFC-007.md
 docs/rfcs/RFC-008.md
+examples/evals/sales-column-mapping.es.v1.json
 examples/evals/sales-column-mapping.v1.json
 examples/demos/repair-quotes.txt
 examples/demos/appointments.csv
