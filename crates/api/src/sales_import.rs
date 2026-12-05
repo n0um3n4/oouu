@@ -760,6 +760,9 @@ mod tests {
         set_permissions(root, Permissions::from_mode(0o700)).unwrap();
         symlink(&path, &link).unwrap();
         assert!(SalesImports::open(&link).is_err());
+        let alias = root.join("alias");
+        symlink(root, &alias).unwrap();
+        assert!(SalesImports::open(&alias.join("broker.sock")).is_err());
         assert!(SalesImports::open(&path).is_ok());
     }
 

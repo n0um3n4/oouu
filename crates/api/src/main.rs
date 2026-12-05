@@ -4,6 +4,8 @@ mod assets;
 mod demo_worker;
 mod history;
 mod library;
+#[cfg(unix)]
+mod model_broker;
 mod model_downloads;
 mod sales_import;
 mod session;
@@ -113,6 +115,16 @@ async fn run_preview() -> Result<(), Box<dyn Error>> {
             }
         })
         .transpose()?;
+    #[cfg(unix)]
+    let setup = if packaged && setup.is_none() {
+        setup::prepare_packaged(
+            std::env::var_os("OOUU_MODEL_SOCKET").map(std::path::PathBuf::from),
+            Path::new("/models"),
+        )
+        .await?
+    } else {
+        setup
+    };
     let root = directory.as_deref().map(Path::new);
     let assets = ui
         .as_ref()

@@ -28,9 +28,21 @@ pub(crate) struct DownloadTools {
 
 pub(crate) struct ModelDownloads {
     directory: PathBuf,
-    tools: DownloadTools,
+    source: DownloadSource,
     catalog: [ModelCandidate; 2],
     state: Arc<Mutex<Transfers>>,
+}
+
+enum DownloadSource {
+    Process(DownloadTools),
+    #[cfg(unix)]
+    Packaged(crate::model_broker::ModelBroker),
+}
+
+enum Transfer {
+    Process(Child),
+    #[cfg(unix)]
+    Packaged(crate::model_broker::ModelBroker, CpuCandidate),
 }
 
 #[derive(Default)]
@@ -89,7 +101,21 @@ impl ModelDownloads {
     ) -> Self {
         Self {
             directory,
-            tools,
+            source: DownloadSource::Process(tools),
+            catalog,
+            state: Arc::default(),
+        }
+    }
+
+    #[cfg(unix)]
+    pub(crate) fn packaged(
+        directory: PathBuf,
+        broker: crate::model_broker::ModelBroker,
+        catalog: [ModelCandidate; 2],
+    ) -> Self {
+        Self {
+            directory,
+            source: DownloadSource::Packaged(broker),
             catalog,
             state: Arc::default(),
         }
@@ -121,31 +147,8 @@ impl ModelDownloads {
         if state.active.is_some() {
             return StatusCode::CONFLICT;
         }
-        let tools = &self.tools;
         let kind = [CpuCandidate::Small, CpuCandidate::Reference][index];
-        let child = Command::new(&tools.setpriv)
-            .args(["--pdeathsig", "KILL", "--"])
-            .arg(&tools.python)
-            .args([
-                "-B",
-                "-E",
-                "-S",
-                "-m",
-                "scripts.download_model",
-                kind.cli_name(),
-            ])
-            .arg(kind.manifest_digest().to_string())
-            .arg(&self.directory)
-            .arg(&tools.cache_identity)
-            .arg(std::process::id().to_string())
-            .current_dir(&tools.source)
-            .env_clear()
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .kill_on_drop(true)
-            .spawn();
-        let Ok(child) = child else {
+        let Ok(job) = self.source.launch(&self.directory, kind) else {
             state.outcome[index] = Some(Status::Unavailable);
             return StatusCode::SERVICE_UNAVAILABLE;
         };
@@ -156,7 +159,7 @@ impl ModelDownloads {
         });
         let shared = Arc::clone(&self.state);
         tokio::spawn(async move {
-            let outcome = supervise(child, receive, DOWNLOAD_DEADLINE).await;
+            let outcome = job.run(receive, DOWNLOAD_DEADLINE).await;
             let mut state = shared.lock().unwrap();
             state.outcome[index] = Some(outcome);
             state.active = None;
@@ -198,6 +201,57 @@ impl ModelDownloads {
     }
 }
 
+impl DownloadSource {
+    fn launch(&self, directory: &Path, kind: CpuCandidate) -> std::io::Result<Transfer> {
+        let tools = match self {
+            Self::Process(tools) => tools,
+            #[cfg(unix)]
+            Self::Packaged(broker) => return Ok(Transfer::Packaged(broker.clone(), kind)),
+        };
+        Command::new(&tools.setpriv)
+            .args(["--pdeathsig", "KILL", "--"])
+            .arg(&tools.python)
+            .args([
+                "-B",
+                "-E",
+                "-S",
+                "-m",
+                "scripts.download_model",
+                kind.cli_name(),
+            ])
+            .arg(kind.manifest_digest().to_string())
+            .arg(directory)
+            .arg(&tools.cache_identity)
+            .arg(std::process::id().to_string())
+            .current_dir(&tools.source)
+            .env_clear()
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .kill_on_drop(true)
+            .spawn()
+            .map(Transfer::Process)
+    }
+}
+
+impl Transfer {
+    async fn run(self, pause: oneshot::Receiver<()>, deadline: Duration) -> Status {
+        match self {
+            Self::Process(child) => supervise(child, pause, deadline).await,
+            #[cfg(unix)]
+            Self::Packaged(broker, kind) => tokio::select! {
+                biased;
+                result = timeout(deadline, broker.download(kind)) => match result {
+                    Ok(Ok(exit)) => Status::from_exit(Some(exit)),
+                    Ok(Err(_)) => Status::Unavailable,
+                    Err(_) => Status::TransferFailed,
+                },
+                _ = pause => Status::Paused,
+            },
+        }
+    }
+}
+
 pub(crate) fn cached_model(directory: &Path, candidate: &ModelCandidate) -> (bool, u64) {
     let name = candidate.artifact_name();
     let size = candidate.size_bytes();
@@ -234,6 +288,56 @@ mod tests {
     use super::*;
     use oouu_core::model_candidate::evaluation_candidates;
     use std::os::unix::fs::PermissionsExt;
+
+    #[tokio::test]
+    async fn packaged_jobs_report_failures_and_release_the_socket_on_pause() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::UnixListener;
+
+        let root = tempfile::tempdir().unwrap();
+        fs::set_permissions(root.path(), fs::Permissions::from_mode(0o700)).unwrap();
+        let path = root.path().join("models.sock");
+        let listener = UnixListener::bind(&path).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+        let broker = crate::model_broker::ModelBroker(path);
+        let kind = CpuCandidate::Small;
+        let candidate = format!("{} {}\n", kind.cli_name(), kind.manifest_digest());
+        for (reply, expected) in [
+            (Some("10\n"), Status::TransferFailed),
+            (Some("bad\n"), Status::Unavailable),
+            (None, Status::Paused),
+        ] {
+            let (pause, signal) = oneshot::channel();
+            let active = tokio::spawn(
+                Transfer::Packaged(broker.clone(), kind).run(signal, Duration::from_secs(3)),
+            );
+            let (mut stream, _) = timeout(Duration::from_secs(2), listener.accept())
+                .await
+                .unwrap()
+                .unwrap();
+            let mut request = vec![0; candidate.len()];
+            stream.read_exact(&mut request).await.unwrap();
+            assert_eq!(request, candidate.as_bytes());
+            if let Some(reply) = reply {
+                stream.write_all(reply.as_bytes()).await.unwrap();
+                drop(stream);
+            } else {
+                pause.send(()).unwrap();
+                assert_eq!(
+                    stream.read_u8().await.unwrap_err().kind(),
+                    std::io::ErrorKind::UnexpectedEof
+                );
+            }
+            assert_eq!(active.await.unwrap(), expected);
+        }
+        let (_pause, signal) = oneshot::channel();
+        assert_eq!(
+            Transfer::Packaged(broker, kind)
+                .run(signal, Duration::from_millis(10))
+                .await,
+            Status::TransferFailed
+        );
+    }
 
     #[tokio::test]
     async fn admits_one_pinned_download_and_releases_it_after_pause() {

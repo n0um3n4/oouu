@@ -114,6 +114,38 @@ fn prepare_json(input: &[u8]) -> io::Result<PreparedSetup> {
     Ok(PreparedSetup { body, downloads })
 }
 
+#[cfg(unix)]
+pub(crate) async fn prepare_packaged(
+    socket: Option<PathBuf>,
+    directory: &std::path::Path,
+) -> io::Result<Option<PreparedSetup>> {
+    let Some(socket) = socket else {
+        return Ok(None);
+    };
+    let broker = crate::model_broker::ModelBroker(socket);
+    let candidates = evaluation_candidates()?;
+    let space = broker.free_bytes().await;
+    let model_storage = match space {
+        Ok(available_bytes) => serde_json::json!({
+            "status": "passed",
+            "details": { "directory": directory, "available_bytes": available_bytes },
+        }),
+        Err(_) => serde_json::json!({
+            "status": "blocked",
+            "action": "Restart oouu with model downloads enabled to open model storage.",
+        }),
+    };
+    let response = serde_json::json!({
+        "report": { "schema_version": 1, "mode": "packaged", "model_storage": model_storage },
+        "evaluation_candidates": candidates,
+    });
+    let body = serde_json::to_vec(&response)?.into();
+    let downloads = space
+        .ok()
+        .map(|_| ModelDownloads::packaged(directory.to_owned(), broker, candidates));
+    Ok(Some(PreparedSetup { body, downloads }))
+}
+
 fn invalid(message: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message)
 }
@@ -122,6 +154,63 @@ fn invalid(message: &str) -> io::Error {
 mod tests {
     use super::*;
     use serde_json::{Value, json};
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn packaged_setup_reports_only_storage_and_catalog_status() {
+        use std::os::unix::fs::PermissionsExt;
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::UnixListener;
+
+        let directory = tempfile::tempdir().unwrap();
+        let cache = directory.path();
+        std::fs::set_permissions(cache, std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(prepare_packaged(None, cache).await.unwrap().is_none());
+        let path = cache.join("models.sock");
+        let missing = prepare_packaged(Some(path.clone()), cache)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(missing.downloads.is_none());
+        let reply: Value = serde_json::from_slice(&missing.body).unwrap();
+        assert_eq!(reply["report"]["model_storage"]["status"], "blocked");
+
+        let listener = UnixListener::bind(&path).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        let worker = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut request = [0; 8];
+            stream.read_exact(&mut request).await.unwrap();
+            assert_eq!(&request, b"storage\n");
+            stream
+                .write_all(br#"{"available_bytes":1073741824}"#)
+                .await
+                .unwrap();
+        });
+        let setup = prepare_packaged(Some(path), cache).await.unwrap().unwrap();
+        let reply: Value = serde_json::from_slice(&setup.body).unwrap();
+        assert_eq!(reply["report"]["mode"], "packaged");
+        assert_eq!(
+            reply["report"]["model_storage"]["details"]["available_bytes"],
+            1073741824
+        );
+        assert!(reply.get("evaluation_recommendation").is_none());
+        let downloads = setup.downloads.unwrap();
+        assert_eq!(
+            downloads.reply(&hyper::Method::GET, "unknown").status(),
+            hyper::StatusCode::NOT_FOUND
+        );
+        let candidate = "qwen2.5-0.5b-instruct-q4-k-m";
+        assert_eq!(
+            downloads.reply(&hyper::Method::GET, candidate).status(),
+            hyper::StatusCode::OK
+        );
+        assert_eq!(
+            downloads.reply(&hyper::Method::POST, candidate).status(),
+            hyper::StatusCode::ACCEPTED
+        );
+        worker.await.unwrap();
+    }
 
     #[test]
     fn rejects_incomplete_and_oversized_reports_on_the_launcher_pipe() {
