@@ -1,0 +1,8 @@
+oouu 1
+workflow sales-to-email
+input orders: csv
+step sales = sales.summarize(file: orders)
+step report = sales.report(summary: sales.summary)
+step draft = sales.draft(summary: sales.summary)
+output report = report.text
+output email-draft = draft.text

@@ -1,0 +1,7 @@
+oouu 1
+workflow positive-sales
+input orders: csv
+step all-sales = sales.read(file: orders)
+step positive = sales.filter-positive(rows: all-sales.rows)
+step totals = sales.group-currency(rows: positive.rows)
+output report = totals.text

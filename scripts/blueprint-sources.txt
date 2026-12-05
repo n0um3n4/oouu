@@ -268,3 +268,8 @@ apps/ui/icons/plus.svg
 apps/ui/icons/sparkles.svg
 apps/ui/icons/table-cells.svg
 apps/ui/icons/x-mark.svg
+crates/api/src/workflows.rs
+crates/core/src/oouu/source.rs
+docs/adrs/ADR-015.md
+examples/oouu/positive-sales.oouu
+examples/oouu/sales-to-email.oouu

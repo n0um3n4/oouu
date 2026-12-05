@@ -1035,3 +1035,67 @@ fn serves_only_the_bounded_ui_files_with_a_same_origin_policy() {
     std::os::unix::fs::symlink(root.join("private.txt"), script).unwrap();
     fail_at_startup();
 }
+
+#[test]
+fn paired_editors_round_trip_scripts_and_graphs() {
+    let preview = Preview::launch(None, None);
+    assert!(
+        preview
+            .request("GET", "/api/workflows", "")
+            .starts_with("HTTP/1.1 401 ")
+    );
+    let auth = preview.pair();
+    let catalog: Value =
+        serde_json::from_str(body(&preview.request("GET", "/api/workflows", &auth))).unwrap();
+    let source = catalog["templates"][0]["source"].as_str().unwrap();
+    let validate = |input: Value, content_type: &str, headers: &str| {
+        let json = input.to_string();
+        preview.request_body(
+            "POST",
+            "/api/workflows/validate",
+            &format!(
+                "Origin: {}\r\n{headers}Content-Type: {content_type}\r\nContent-Length: {}\r\n",
+                preview.origin,
+                json.len()
+            ),
+            json.as_bytes(),
+        )
+    };
+    let input = serde_json::json!({"source": source});
+    assert!(validate(input.clone(), "application/json", "").starts_with("HTTP/1.1 401 "));
+    assert!(validate(input.clone(), "text/plain", &auth).starts_with("HTTP/1.1 415 "));
+    let result = validate(input, "application/json", &auth);
+    assert!(result.starts_with("HTTP/1.1 200 "));
+    let result: Value = serde_json::from_str(body(&result)).unwrap();
+    let graph = validate(
+        serde_json::json!({"graph": result["graph"]}),
+        "application/json",
+        &auth,
+    );
+    assert_eq!(serde_json::from_str::<Value>(body(&graph)).unwrap(), result);
+    assert!(
+        validate(
+            serde_json::json!({"source": "oouu 2"}),
+            "application/json",
+            &auth
+        )
+        .starts_with("HTTP/1.1 422 ")
+    );
+    assert!(
+        validate(
+            serde_json::json!({"source": "", "graph": result["graph"]}),
+            "application/json",
+            &auth
+        )
+        .starts_with("HTTP/1.1 400 ")
+    );
+    assert!(
+        validate(
+            serde_json::json!({"source": "z".repeat(70_000)}),
+            "application/json",
+            &auth
+        )
+        .starts_with("HTTP/1.1 413 ")
+    );
+    preview.stop();
+}

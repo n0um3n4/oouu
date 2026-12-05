@@ -7,6 +7,7 @@ mod model_downloads;
 mod sales_import;
 mod session;
 mod setup;
+mod workflows;
 
 use std::convert::Infallible;
 use std::error::Error;
@@ -307,6 +308,14 @@ impl LocalService {
                 }
                 _ => not_found(),
             };
+        }
+        if let Some(action) =
+            path.and_then(|path| workflows::WorkflowRequest::parse(request.method(), path))
+        {
+            if !bearer(headers).is_some_and(|token| self.session.authorizes(token, now)) {
+                return unauthorized();
+            }
+            return action.reply(request).await;
         }
         if request.method() == Method::POST
             && (headers.contains_key(TRANSFER_ENCODING)

@@ -6,6 +6,10 @@ use std::num::{NonZeroU8, NonZeroU32};
 
 use serde::{Deserialize, Serialize};
 
+mod source;
+
+pub const MAX_SOURCE_BYTES: usize = 24 * 1024;
+
 use crate::workflow::{CompileError, NetworkMode, Step, StepId, StepKind, WorkflowV1};
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
