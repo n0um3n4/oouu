@@ -30,7 +30,7 @@ export class TaskActivity {
   private timer?: number;
 
   constructor(private readonly request: WorkspaceRequest,
-      private readonly copied: () => Promise<void>) {
+      private readonly changed: () => Promise<void>) {
     this.panel.addEventListener("toggle", () => {
       if (this.panel.open) void this.perform(() => this.refresh());
       else window.clearTimeout(this.timer);
@@ -47,6 +47,7 @@ export class TaskActivity {
     this.panel.open = true;
     await this.refresh();
     await this.open(run.id);
+    await this.changed();
   }
 
   async refresh(before?: number) {
@@ -90,7 +91,9 @@ export class TaskActivity {
 
   async revisit(id: number) {
     this.panel.open = true;
+    this.detail.replaceChildren();
     await this.open(id);
+    this.detail.querySelector<HTMLInputElement>('input[type="file"]')?.focus();
   }
 
   private async open(id: number) {
@@ -125,7 +128,7 @@ export class TaskActivity {
       tools.append(action(template ? "Save as template" : "Make a copy", "document-duplicate",
         () => void this.perform(async () => {
           await taskResponse(this.request("/api/activity/" + run.id + "/copy", { template }));
-          await this.copied();
+          await this.changed();
           this.status.textContent = template ? "Template saved." : "Task copied from this run.";
         })));
     }
@@ -133,6 +136,7 @@ export class TaskActivity {
       tools.append(action("Cancel run", "x-mark", () => void this.perform(async () => {
         await taskResponse(this.request("/api/activity/" + run.id + "/cancel", {}));
         await this.open(run.id);
+        await this.changed();
       })));
     }
     if (["finished", "failed", "cancelled", "interrupted", "skipped"].includes(run.state)) {
@@ -176,6 +180,7 @@ export class TaskActivity {
         "X-OOUU-Filename": encodeURIComponent(selected.name), "X-OOUU-Remember": String(checkbox.checked),
       }));
       await this.open(id);
+      await this.changed();
     }));
     field.append(label, remember, choose);
     return field;

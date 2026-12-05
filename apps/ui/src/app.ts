@@ -167,7 +167,7 @@ const workspaceRequest: WorkspaceRequest = (path, data, headers) => {
 };
 const workflowEditor = new WorkflowEditor(workspaceRequest);
 const taskActivity: TaskActivity = new TaskActivity(workspaceRequest, () => taskLibrary.refresh());
-const taskSchedule = new TaskSchedule(workspaceRequest);
+const taskSchedule = new TaskSchedule(workspaceRequest, () => taskLibrary.refresh());
 const taskLibrary: TaskLibrary = new TaskLibrary(workspaceRequest, workflowEditor, (task) => taskActivity.start(task),
   (task) => taskSchedule.open(task), (run) => taskActivity.revisit(run));
 

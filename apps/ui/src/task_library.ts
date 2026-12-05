@@ -3,7 +3,16 @@ import type { Icon } from "./icons.js";
 import type { WorkflowEditor, WorkspaceRequest } from "./workflow_editor.js";
 
 type Definition = { title: string; description: string; tags: string[]; source: string };
-export type Task = Definition & { id: number; revision: number; template: boolean; archived: boolean; copied_from: number | null; copied_run: number | null };
+export type Task = Definition & {
+  id: number;
+  revision: number;
+  template: boolean;
+  archived: boolean;
+  copied_from: number | null;
+  copied_run: number | null;
+  next_at: number | null;
+  waiting_run: number | null;
+};
 type Catalog = { tasks: Task[]; templates: Task[] };
 type Starter = { title: string; source: string };
 
@@ -172,7 +181,22 @@ export class TaskLibrary {
       tools.prepend(action("Run now", "play", () => void this.perform(() => this.start(task))),
         action("Repeat", "calendar-days", () => void this.perform(() => this.repeat(task))));
     }
-    card.append(title, details, tools);
+    card.append(title, details);
+    if (task.next_at !== null) {
+      const time = new Date(task.next_at * 1000);
+      const next = document.createElement("time");
+      next.dateTime = time.toISOString();
+      next.textContent = "Next run " + time.toLocaleString([], {
+        dateStyle: "medium", timeStyle: "short",
+      });
+      card.append(next);
+    }
+    const waiting = task.waiting_run;
+    if (waiting !== null) {
+      tools.prepend(action("Choose a file", "arrow-up-tray",
+        () => void this.perform(() => this.revisit(waiting))));
+    }
+    card.append(tools);
     const previous = task.copied_run;
     if (previous !== null) {
       card.append(action("Open original run", "eye", () => void this.perform(() => this.revisit(previous))));

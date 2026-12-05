@@ -636,10 +636,12 @@ test("Chromium pairs, reviews, cancels and safely recovers from errors", { timeo
   assert.equal(await starters.getByRole("listitem").count(), 1);
   await copy.getByRole("button", { name: "Run now", exact: true }).click();
   const activity = demoPage.locator("#task-activity");
+  await copy.getByRole("button", { name: "Choose a file" }).click();
   await activity.getByLabel("File for orders").setInputFiles(join(root, "examples/sales-previous.fixture.csv"));
   await activity.getByText("Reuse this file in future runs").click();
   await activity.getByRole("button", { name: "Use this file" }).click();
   await activity.getByText("The results are ready to open or download.", { exact: false }).waitFor();
+  await copy.getByRole("button", { name: "Choose a file" }).waitFor({ state: "hidden" });
   await activity.getByText("Review email draft", { exact: true }).click();
   await activity.getByText("Total: MXN 3.50", { exact: false }).filter({ visible: true }).waitFor();
   const [log] = await Promise.all([demoPage.waitForEvent("download"),
@@ -656,10 +658,13 @@ test("Chromium pairs, reviews, cancels and safely recovers from errors", { timeo
   await schedule.locator("#schedule-next > li").nth(2).waitFor();
   await schedule.getByRole("button", { name: "Save repeat" }).click();
   await schedule.getByText("Repeat saved.", { exact: true }).waitFor();
+  await copy.locator("time").waitFor();
   await schedule.getByRole("button", { name: "Pause repeat" }).click();
   await schedule.getByText("Repeats are paused.", { exact: true }).waitFor();
+  await copy.locator("time").waitFor({ state: "hidden" });
   await schedule.getByRole("button", { name: "Resume repeat" }).click();
   await schedule.getByText("Next run", { exact: true }).waitFor();
+  await copy.locator("time").waitFor();
   await activity.getByRole("button", { name: "Make a copy", exact: true }).click();
   await activity.getByText("Task copied from this run.", { exact: true }).waitFor();
   await starters.getByRole("button", { name: "Open original run", exact: true }).click();

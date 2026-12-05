@@ -26,7 +26,7 @@ export class TaskSchedule {
   private readonly upcoming = document.querySelector<HTMLOListElement>("#schedule-next")!;
   private readonly status = document.querySelector<HTMLElement>("#schedule-status")!;
 
-  constructor(private readonly request: WorkspaceRequest) {
+  constructor(private readonly request: WorkspaceRequest, private readonly changed: () => Promise<void>) {
     this.folder = new TaskFolder(request);
     this.frequency.addEventListener("change", () => this.displayFrequency());
     this.form.addEventListener("submit", (event) => {
@@ -41,6 +41,7 @@ export class TaskSchedule {
         const result = await taskResponse<{ next: number[] }>(this.request(this.path(task), data));
         if (action === "set") {
           await this.open(task);
+          await this.changed();
           this.status.textContent = "Repeat saved.";
         }
         this.showDates(result.next, rule.zone);
@@ -83,6 +84,7 @@ export class TaskSchedule {
     await this.perform(async () => {
       await taskResponse(this.request(this.path(task), { action }));
       await this.open(task);
+      await this.changed();
     });
   }
 

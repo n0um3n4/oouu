@@ -35,9 +35,13 @@ pub(super) const LINEAGE_MIGRATION: &str = "CREATE TABLE IF NOT EXISTS task_copi
 
 const SELECT_ITEM: &str = "SELECT task_library.id, task_library.template, task_library.archived,
     task_library.copied_from, task_revisions.id, task_revisions.title, task_revisions.description,
-    task_revisions.tags, task_revisions.source, task_copies.run_id
+    task_revisions.tags, task_revisions.source, task_copies.run_id, task_schedules.next_at,
+    CASE WHEN active.state = 'waiting' THEN active.id END
     FROM task_library JOIN task_revisions ON task_revisions.task_id = task_library.id
-    LEFT JOIN task_copies ON task_copies.task_id = task_library.id";
+    LEFT JOIN task_copies ON task_copies.task_id = task_library.id
+    LEFT JOIN task_schedules ON task_schedules.task_id = task_library.id
+    LEFT JOIN task_runs AS active ON active.task_id = task_library.id
+      AND active.state IN ('waiting', 'queued', 'running')";
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -88,6 +92,8 @@ pub struct Item {
     pub copied_from: Option<i64>,
     pub copied_run: Option<i64>,
     pub revision: i64,
+    pub next_at: Option<i64>,
+    pub waiting_run: Option<i64>,
     #[serde(flatten)]
     pub definition: Definition,
 }
@@ -206,6 +212,8 @@ impl Library {
             copied_from: parent,
             copied_run,
             revision,
+            next_at: None,
+            waiting_run: None,
             definition,
         })
     }
@@ -275,6 +283,8 @@ fn item(row: &Row<'_>) -> rusqlite::Result<Item> {
         copied_from: row.get(3)?,
         copied_run: row.get(9)?,
         revision: row.get(4)?,
+        next_at: row.get(10)?,
+        waiting_run: row.get(11)?,
         definition: Definition {
             title: row.get(5)?,
             description: row.get(6)?,
