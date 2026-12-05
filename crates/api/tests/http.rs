@@ -992,6 +992,7 @@ fn serves_only_the_bounded_ui_files_with_a_same_origin_policy() {
         ("/task_schedule.js", "task_schedule.js", "text/javascript"),
         ("/task_activity.js", "task_activity.js", "text/javascript"),
         ("/task_library.js", "task_library.js", "text/javascript"),
+        ("/today.js", "today.js", "text/javascript"),
         (
             "/workflow_editor.js",
             "workflow_editor.js",

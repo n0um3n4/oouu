@@ -8,12 +8,14 @@ import type { DownloadRequest } from "./model_downloads.js";
 import { icon, iconAction } from "./icons.js";
 import { TaskActivity } from "./task_activity.js";
 import { TaskSchedule } from "./task_schedule.js";
-import { TaskLibrary } from "./task_library.js";
+import { TaskLibrary, taskResponse } from "./task_library.js";
+import type { Task } from "./task_library.js";
+import { Today } from "./today.js";
 import { WorkflowEditor } from "./workflow_editor.js";
 import type { WorkspaceRequest } from "./workflow_editor.js";
 
 const SESSION_KEY = "oouu.preview.session";
-const viewTitles = { tasks: "Tasks", workflows: "Workflows", activity: "Activity", settings: "Settings" } as const;
+const viewTitles = { today: "Today", tasks: "Tasks", workflows: "Workflows", activity: "Activity", settings: "Settings" } as const;
 type WorkspaceView = keyof typeof viewTitles;
 
 type Session = { kind: "unpaired" } | { kind: "paired"; token: string };
@@ -40,6 +42,8 @@ const workspace = element("workspace", HTMLElement);
 const workspaceTitle = element("workspace-title", HTMLElement);
 const screens = workspace.querySelectorAll<HTMLElement>("[data-view]");
 const viewLinks = workspace.querySelectorAll<HTMLAnchorElement>(".workspace-nav a");
+const todayPanel = element("today", HTMLElement);
+const todayLink = element("today-link", HTMLAnchorElement);
 const tasksPanel = element("task-library", HTMLElement);
 const workflowPanel = element("workflow-editor", HTMLDetailsElement);
 const activityPanel = element("task-activity", HTMLElement);
@@ -106,13 +110,16 @@ const importMessages = {
 let session: Session = readSession();
 let importKey: string | undefined;
 let defaultView: WorkspaceView = "tasks";
+let viewRevision = 0;
 
 function viewFromAddress(): WorkspaceView {
   const name = location.hash.slice(1);
+  if (name === "today" && todayPanel.hidden) return defaultView;
   return Object.hasOwn(viewTitles, name) ? name as WorkspaceView : defaultView;
 }
 
 function renderWorkspace(focus = false) {
+  if (focus) viewRevision += 1;
   const view = viewFromAddress();
   if (view !== "tasks") taskSchedule.close();
   workspaceTitle.textContent = viewTitles[view];
@@ -122,6 +129,7 @@ function renderWorkspace(focus = false) {
     else link.removeAttribute("aria-current");
   }
   if (view === "tasks" && !tasksPanel.hidden) void taskLibrary.activate();
+  if (view === "today" && !todayPanel.hidden) today.refresh();
   if (view === "workflows") workflowPanel.open = true;
   taskActivity.setActive(view === "activity" && !activityPanel.hidden);
   if (focus) workspaceTitle.focus();
@@ -214,12 +222,23 @@ const workflowEditor = new WorkflowEditor(workspaceRequest);
 const taskActivity: TaskActivity = new TaskActivity(workspaceRequest, () => taskLibrary.refresh());
 const taskSchedule = new TaskSchedule(workspaceRequest, () => taskLibrary.refresh());
 const taskLibrary: TaskLibrary = new TaskLibrary(workspaceRequest, workflowEditor, async (task) => {
+  const requestedFrom = viewRevision;
   await taskActivity.start(task);
-  navigate("activity");
+  if (requestedFrom === viewRevision) navigate("activity");
 }, (task) => taskSchedule.open(task), (run) => {
   navigate("activity");
   return taskActivity.revisit(run);
 }, () => navigate("workflows"), () => navigate("tasks"));
+const today = new Today(todayPanel, workspaceRequest, (run) => {
+  navigate("activity");
+  return taskActivity.revisit(run);
+}, async (task) => {
+  await taskLibrary.correct(await taskResponse<Task>(workspaceRequest("/api/tasks/" + task)));
+}, async (task) => {
+  const item = await taskResponse<Task>(workspaceRequest("/api/tasks/" + task));
+  navigate("tasks");
+  await taskSchedule.open(item);
+});
 
 async function perform(action: () => Promise<void>, failure: string) {
   if (runControls.disabled) {
@@ -577,6 +596,8 @@ async function loadWorkspace(token: string) {
   const catalogue = parseDemoCatalogue(await response.json());
   demoChoice.replaceChildren(...catalogue.map(({ id, title }) => new Option(title, id)));
   const savedTasks = catalogue.length > 0;
+  todayPanel.hidden = !savedTasks;
+  todayLink.hidden = !savedTasks;
   demoControls.hidden = !savedTasks;
   tasksPanel.hidden = !savedTasks;
   activityPanel.hidden = !savedTasks;
@@ -585,7 +606,7 @@ async function loadWorkspace(token: string) {
   const availability = parseImportAvailability(await imports.json());
   importForm.hidden = !availability.enabled;
   setupNext.hidden ||= availability.enabled;
-  defaultView = savedTasks || availability.enabled ? "tasks" : "activity";
+  defaultView = savedTasks ? "today" : availability.enabled ? "tasks" : "activity";
   renderWorkspace();
   if (availability.latest !== undefined) {
     setImportKey(availability.latest);

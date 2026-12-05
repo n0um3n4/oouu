@@ -114,9 +114,13 @@ export class TaskLibrary {
     });
   }
 
-  private edit(draft: Draft = { kind: "blank" }) {
+  correct(task: Task): Promise<void> {
+    return this.edit({ kind: "edit", task });
+  }
+
+  private async edit(draft: Draft = { kind: "blank" }) {
     if (this.fields.disabled) return;
-    void this.perform(async () => {
+    await this.perform(async () => {
       const task = draft.kind === "edit" ? draft.task : undefined;
       const initial = draft.kind === "starter" ? draft.starter : task;
       if (initial) await this.editor.openSource(initial.source);

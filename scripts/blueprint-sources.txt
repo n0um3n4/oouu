@@ -288,6 +288,7 @@ crates/core/src/journal/task_runs/files.rs
 crates/api/src/task_runner.rs
 crates/api/src/task_activity.rs
 apps/ui/src/task_library.ts
+apps/ui/src/today.ts
 apps/ui/src/task_activity.ts
 crates/core/src/schedule.rs
 crates/core/src/spending.rs

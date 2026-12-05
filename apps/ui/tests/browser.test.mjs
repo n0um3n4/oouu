@@ -44,7 +44,7 @@ async function stallRun(t, directory) {
 
 async function collectApplicationCoverage(page, origin, report) {
   const entries = await page.coverage.stopJSCoverage();
-  for (const script of ["app.js", "model_downloads.js", "icons.js", "workflow_editor.js", "task_library.js", "task_activity.js", "task_schedule.js", "task_folder.js"]) {
+  for (const script of ["app.js", "model_downloads.js", "icons.js", "workflow_editor.js", "task_library.js", "task_activity.js", "task_schedule.js", "task_folder.js", "today.js"]) {
     const entry = entries.find(({ url }) => url === `${origin}/${script}`);
     assert.ok(entry?.source, `Chromium did not report ${script}`);
     const converter = v8ToIstanbul(join(dist, script), 0, { source: entry.source });
@@ -253,7 +253,7 @@ async function exerciseImports(t, context, directory, report) {
   const page = await context.newPage();
   page.setDefaultTimeout(5000);
   await page.coverage.startJSCoverage();
-  await page.goto(origin);
+  await page.goto(origin + "/#tasks");
   const file = page.getByLabel("Sales spreadsheet");
   const submit = page.getByRole("button", { name: "Summarize file" });
   const check = page.getByRole("button", { name: "Check import" });
@@ -508,8 +508,9 @@ test("Chromium pairs, reviews, cancels and safely recovers from errors", { timeo
   const demoCode = demoPage.getByLabel("Pairing code");
   await demoCode.fill(demo.code);
   await demoCode.press("Enter");
+  await demoPage.getByRole("heading", { name: "Today", exact: true }).waitFor();
   const tab = (name) => demoPage.getByRole("link", { name, exact: true });
-  await demoPage.locator('.workspace-nav a[href="#tasks"][aria-current="page"]').waitFor();
+  await demoPage.locator('.workspace-nav a[href="#today"][aria-current="page"]').waitFor();
   await tab("Activity").press("Enter");
   await demoPage.getByRole("heading", { name: "Activity", exact: true }).waitFor();
   assert.equal(new URL(demoPage.url()).hash, "#activity");
@@ -833,13 +834,25 @@ test("Chromium pairs, reviews, cancels and safely recovers from errors", { timeo
   await demoPage.getByLabel("Money spent appears as").selectOption("positive");
   await taskDetails.getByRole("button", { name: "Save task", exact: true }).click();
   await spending.getByRole("button", { name: "Run now", exact: true }).click();
+  await tab("Today").click();
+  const waitingForStatement = demoPage.locator("#today-waiting > li").filter({ hasText: "Check my spending" });
+  await waitingForStatement.getByRole("button", { name: "Choose a file" }).click();
   await activity.getByLabel("File for statement").setInputFiles(statement);
   await activity.getByRole("button", { name: "Use this file" }).click();
   await activity.getByText("Review spending-report", { exact: true }).click();
   await activity.getByText(/Money out 25\.85  Money in 5\.50  Net out 20\.35/).waitFor();
-  await tab("Tasks").click();
-  await spending.getByRole("button", { name: "Edit", exact: true }).click();
+  await tab("Today").click();
+  const reviewSpending = demoPage.locator("#today-review > li").filter({ hasText: "Check my spending" });
+  await demoPage.locator("#today-upcoming").getByText("Copy of Sales report and email draft", { exact: true }).waitFor();
+  await reviewSpending.getByRole("button", { name: "Open source" }).click();
+  await activity.getByText("Review spending-report", { exact: true }).waitFor();
+  await tab("Today").click();
+  await reviewSpending.getByRole("button", { name: "Correct", exact: true }).click();
   assert.equal(await dateColumn.inputValue(), "Posted");
+  await tab("Today").click();
+  await reviewSpending.getByRole("button", { name: "Mark done" }).click();
+  await demoPage.getByText("Marked as reviewed.", { exact: true }).waitFor();
+  await reviewSpending.waitFor({ state: "detached" });
   await collectApplicationCoverage(demoPage, demo.origin, report);
   await demo.stop();
   const restored = execFileSync(fixture, ["copy-state", stateDirectory, directory], {

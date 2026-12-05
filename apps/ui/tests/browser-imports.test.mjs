@@ -116,7 +116,7 @@ async function pair(browser, preview, foreign) {
     foreign.add(origin);
     return route.abort();
   });
-  await page.goto(preview.origin);
+  await page.goto(preview.origin + "/#tasks");
   const pairing = page.getByLabel("Pairing code");
   await pairing.fill(preview.code);
   await pairing.press("Enter");

@@ -29,12 +29,31 @@
       <p id="notice" role="status"></p>
       <div id="workspace" hidden>
         <nav class="workspace-nav" aria-label="Workspace">
+          <a href="#today" id="today-link" hidden><svg class="icon" aria-hidden="true"><use href="#icon-calendar-days"></use></svg>Today</a>
           <a href="#tasks"><svg class="icon" aria-hidden="true"><use href="#icon-table-cells"></use></svg>Tasks</a>
           <a href="#workflows"><svg class="icon" aria-hidden="true"><use href="#icon-link"></use></svg>Workflows</a>
           <a href="#activity"><svg class="icon" aria-hidden="true"><use href="#icon-eye"></use></svg>Activity</a>
           <a href="#settings"><svg class="icon" aria-hidden="true"><use href="#icon-cog-6-tooth"></use></svg>Settings</a>
         </nav>
         <h1 id="workspace-title" class="workspace-title" tabindex="-1">Tasks</h1>
+        <section id="today" class="workspace-panel" data-view="today" data-inactive hidden aria-label="Today overview">
+          <button type="button" id="today-refresh" class="icon-action" aria-label="Refresh Today" data-tip="Refresh Today"><svg class="icon" aria-hidden="true"><use href="#icon-arrow-path"></use></svg></button>
+          <p id="today-status" role="status"></p>
+          <div class="today-grid">
+            <section aria-labelledby="today-waiting-title">
+              <h2 id="today-waiting-title">Waiting for files</h2>
+              <ul id="today-waiting"></ul>
+            </section>
+            <section aria-labelledby="today-review-title">
+              <h2 id="today-review-title" tabindex="-1">Ready to review</h2>
+              <ul id="today-review"></ul>
+            </section>
+            <section aria-labelledby="today-upcoming-title">
+              <h2 id="today-upcoming-title">Upcoming repeats</h2>
+              <ul id="today-upcoming"></ul>
+            </section>
+          </div>
+        </section>
         <section id="settings-note" class="workspace-panel" data-view="settings" data-inactive aria-labelledby="settings-note-title" hidden>
           <h2 id="settings-note-title">Device and models</h2>
           <p>Open oouu in setup mode to check model storage and see the available downloads.</p>

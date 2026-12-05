@@ -483,6 +483,32 @@ button:disabled {
   min-inline-size: 0;
 }
 
+.today-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  gap: .8rem;
+}
+
+.today-grid ul {
+  display: grid;
+  gap: .5rem;
+  padding: 0;
+  list-style: none;
+}
+
+.today-grid li {
+  padding: .7rem;
+  border: 1px solid var(--line);
+  border-radius: .4rem;
+  background: var(--field);
+  overflow-wrap: anywhere;
+}
+
+.today-grid :is(p, time) {
+  flex: 1 0 100%;
+  margin-block: .25rem;
+}
+
 .workflow-nodes {
   display: grid;
   gap: .55rem;

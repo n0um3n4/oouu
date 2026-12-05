@@ -58,7 +58,7 @@ async function preparePage(browser, origin, code) {
   });
   await page.route("**/*", (route) => new URL(route.request().url()).origin === origin
     ? route.continue() : route.abort());
-  await page.goto(origin);
+  await page.goto(origin + "/#tasks");
   const pairing = page.getByLabel("Pairing code");
   await pairing.fill(code);
   await page.getByRole("button", { name: "Pair browser" }).click();
@@ -166,6 +166,14 @@ async function render(page) {
   assert.equal(await spendingDate.inputValue(), "Date");
   await spendingDate.hover();
   await frame("Match your spending columns once and reuse them", 3000);
+  await page.getByRole("button", { name: "Save task", exact: true }).click();
+  await page.getByRole("listitem").filter({ hasText: /^Check my spending/ })
+    .getByRole("button", { name: "Run now", exact: true }).click();
+  await page.getByRole("link", { name: "Today", exact: true }).click();
+  await page.locator("#today-waiting").getByText("Check my spending", { exact: true }).waitFor();
+  await page.locator("#today").evaluate((node) => node.scrollIntoView({ block: "start" }));
+  await page.mouse.move(895, 2);
+  await frame("See which tasks need a file or a review", 3000);
   gif.finish();
   return gif.bytes();
 }
