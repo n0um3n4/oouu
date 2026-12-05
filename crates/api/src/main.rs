@@ -8,6 +8,8 @@ mod model_downloads;
 mod sales_import;
 mod session;
 mod setup;
+mod task_activity;
+mod task_runner;
 mod workflows;
 
 use std::convert::Infallible;
@@ -51,6 +53,7 @@ struct LocalService {
     session: Session,
     history: Option<Arc<History>>,
     library: Option<Library>,
+    tasks: Option<task_runner::TaskState>,
     assets: Option<Assets>,
     imports: Option<Arc<SalesImports>>,
     setup: Option<setup::PreparedSetup>,
@@ -141,6 +144,15 @@ async fn run_preview() -> Result<(), Box<dyn Error>> {
         .map(|path| History::open(path, worker.as_ref().map(DemoWorker::queue)))
         .transpose()?
         .map(Arc::new);
+    let imports = imports.map(Arc::new);
+    let tasks = root
+        .filter(|_| worker.is_some())
+        .map(task_runner::TaskState::open)
+        .transpose()?;
+    let task_worker = tasks
+        .clone()
+        .map(|tasks| task_runner::TaskRunner::start(tasks, imports.clone()))
+        .transpose()?;
     println!("{origin}");
     println!("Pairing code {pairing_code}");
     let service = Arc::new(LocalService {
@@ -152,7 +164,8 @@ async fn run_preview() -> Result<(), Box<dyn Error>> {
             .filter(|_| worker.is_some())
             .map(|root| Library::new(&root.join("runs.sqlite3"))),
         assets,
-        imports: imports.map(Arc::new),
+        imports,
+        tasks,
         setup,
     });
     let result = tokio::select! {
@@ -160,6 +173,9 @@ async fn run_preview() -> Result<(), Box<dyn Error>> {
         result = tokio::signal::ctrl_c() => result,
         result = launcher_closed(watch_launcher) => result,
     };
+    if let Some(task_worker) = task_worker {
+        task_worker.shutdown().await?;
+    }
     if let Some(worker) = worker {
         worker.shutdown().await?;
     }
@@ -333,6 +349,17 @@ impl LocalService {
                 None => library::unavailable(),
             };
         }
+        if let Some(action) =
+            path.and_then(|path| task_activity::ActivityRequest::parse(request.method(), path))
+        {
+            if !bearer(headers).is_some_and(|token| self.session.authorizes(token, now)) {
+                return unauthorized();
+            }
+            return match &self.tasks {
+                Some(tasks) => action.reply(tasks.clone(), request).await,
+                None => library::unavailable(),
+            };
+        }
         if request.method() == Method::POST
             && (headers.contains_key(TRANSFER_ENCODING)
                 || (headers.contains_key(CONTENT_LENGTH)
@@ -486,6 +513,7 @@ mod tests {
             session: Session::new(Instant::now()).unwrap().0,
             history: None,
             library: None,
+            tasks: None,
             assets: None,
             imports: None,
             setup: None,

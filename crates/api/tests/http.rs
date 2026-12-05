@@ -1157,3 +1157,67 @@ fn saved_tasks_require_pairing_and_can_be_copied_as_templates() {
     );
     preview.stop();
 }
+
+#[test]
+fn a_paired_task_finds_its_verified_results_in_activity() {
+    use oouu_core::journal::library::{Definition, Library};
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("runs.sqlite3");
+    drop(RunJournal::open(&path).unwrap());
+    let task = Library::new(&path)
+        .create(
+            Definition {
+                title: "Weekly sales".into(),
+                description: "".into(),
+                tags: vec!["Sales".into()],
+                source: include_str!("../../../examples/oouu/sales-to-email.oouu").into(),
+            },
+            false,
+        )
+        .unwrap();
+    let preview = Preview::start(Some(directory.path()), None, true);
+    let auth = preview.pair();
+    let post = format!("{auth}Origin: {}\r\n", preview.origin);
+    let run = preview.request(
+        "POST",
+        &format!("/api/tasks/{}/run", task.id),
+        &format!("{post}Idempotency-Key: 0123456789abcdef0123456789abcdef\r\n"),
+    );
+    let run: Value = serde_json::from_str(body(&run)).unwrap();
+    let activity = format!("/api/activity/{}", run["id"]);
+    assert!(
+        preview
+            .request("GET", &activity, "")
+            .starts_with("HTTP/1.1 401 ")
+    );
+    let data = include_bytes!("../../../examples/sales-previous.fixture.csv");
+    let headers = format!(
+        "{post}X-OOUU-Filename: sales%20week.csv\r\nX-OOUU-Remember: true\r\nContent-Length: {}\r\n",
+        data.len()
+    );
+    let reply = preview.request_body("POST", &format!("{activity}/files/orders"), &headers, data);
+    assert!(reply.starts_with("HTTP/1.1 200 "), "{reply}");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let reply: Value =
+            serde_json::from_str(body(&preview.request("GET", &activity, &auth))).unwrap();
+        if reply["run"]["state"] == "finished" {
+            assert_eq!(reply["files"]["orders"], "sales week.csv");
+            assert!(
+                reply["results"][0]["text"]
+                    .as_str()
+                    .unwrap()
+                    .contains("MXN 3.50")
+            );
+            break;
+        }
+        assert!(Instant::now() < deadline, "{reply}");
+        std::thread::sleep(Duration::from_millis(40));
+    }
+    assert!(
+        preview
+            .request("GET", "/api/activity?before=100", &auth)
+            .starts_with("HTTP/1.1 200 ")
+    );
+    preview.stop();
+}

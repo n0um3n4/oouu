@@ -12,7 +12,7 @@ impl Compiled {
             let line = line.trim();
             (!line.is_empty() && !line.starts_with('#')).then_some((index + 1, line))
         });
-        if !lines.next().is_some_and(|(_, line)| line == "oouu 1") {
+        if lines.next().is_none_or(|(_, line)| line != "oouu 1") {
             return Err(Diagnostic::graph("Start the script with oouu 1."));
         }
         let Some((_, name)) = lines.next().and_then(|(line, value)| {

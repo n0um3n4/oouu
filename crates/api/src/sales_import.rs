@@ -169,6 +169,11 @@ impl Receipts {
 }
 
 impl SalesImports {
+    pub(crate) async fn summarize_workflow(&self, bytes: &[u8]) -> Option<ImportCompletion> {
+        let _slot = self.capacity.clone().try_acquire_owned().ok()?;
+        transfer(&self.socket, Format::Xlsx, Bytes::copy_from_slice(bytes)).await
+    }
+
     pub(crate) fn open(path: &Path) -> io::Result<Self> {
         #[cfg(unix)]
         {

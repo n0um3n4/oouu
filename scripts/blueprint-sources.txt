@@ -280,3 +280,5 @@ apps/ui/src/workflow_editor.ts
 crates/api/src/library.rs
 crates/core/src/journal/task_runs.rs
 crates/core/src/journal/task_runs/files.rs
+crates/api/src/task_runner.rs
+crates/api/src/task_activity.rs
