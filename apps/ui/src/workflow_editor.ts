@@ -53,8 +53,13 @@ export class WorkflowEditor {
   private readonly templates = control("workflow-example", HTMLSelectElement);
   private catalog?: Catalog;
   private graph?: Graph;
+  private catalogRequest: Promise<void> | undefined;
+  private revision = 0;
 
   constructor(private readonly request: WorkspaceRequest) {
+    for (const field of [this.name, this.source]) {
+      field.addEventListener("input", () => { this.revision += 1; });
+    }
     new ResizeObserver(() => this.drawConnections()).observe(this.flow);
     this.flow.addEventListener("keydown", (event) => {
       if (event.key !== "Escape" || this.selection.kind !== "output") return;
@@ -64,7 +69,7 @@ export class WorkflowEditor {
       port?.focus();
     });
     this.panel.addEventListener("toggle", () => {
-      if (this.panel.open && !this.catalog) void this.perform(() => this.prepare());
+      if (this.panel.open && !this.catalog) void this.perform(() => this.loadCatalog());
     });
     this.templates.addEventListener("change", () => void this.perform(async () => {
       const chosen = this.templates.value;
@@ -100,7 +105,7 @@ export class WorkflowEditor {
   }
 
   async open() {
-    if (!this.catalog) await this.prepare();
+    if (!this.catalog) await this.loadCatalog();
     this.panel.open = true;
   }
 
@@ -116,13 +121,20 @@ export class WorkflowEditor {
   }
 
   private async validate(data: object): Promise<Validation> {
+    const revision = ++this.revision;
     const response = await this.request("/api/workflows/validate", data);
     const value = await response.json() as Validation & { error?: string };
+    if (revision !== this.revision) throw new Error("Your workflow changed during the check. Check it again.");
     if (!response.ok) throw new Error(value.error ?? "Could not check the workflow.");
     this.source.value = value.source;
     this.show(value.graph);
     this.status.textContent = "The workflow is ready.";
     return value;
+  }
+
+  private loadCatalog(): Promise<void> {
+    this.catalogRequest ??= this.prepare().finally(() => { this.catalogRequest = undefined; });
+    return this.catalogRequest;
   }
 
   private async prepare() {
@@ -175,6 +187,7 @@ export class WorkflowEditor {
   }
 
   private render() {
+    this.revision += 1;
     const graph = this.graph;
     if (!graph) return;
     const choices = this.sources(graph);

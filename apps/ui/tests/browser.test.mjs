@@ -782,6 +782,40 @@ test("Chromium pairs, reviews, cancels and safely recovers from errors", { timeo
   await tab("Tasks").click();
   await starters.getByRole("button", { name: "Open original run", exact: true }).click();
   await activity.locator("#task-activity-status").filter({ hasText: "Ready to review" }).waitFor();
+  await tab("Workflows").click();
+  const workflowName = demoPage.getByLabel("Workflow name", { exact: true });
+  const validation = demo.origin + "/api/workflows/validate";
+  const pendingCheck = Promise.withResolvers();
+  const hold = async (request) => {
+    await pendingCheck.promise;
+    await request.continue();
+  };
+  await demoPage.route(validation, hold, { times: 1 });
+  try {
+    await Promise.all([
+      demoPage.waitForRequest(validation),
+      demoPage.getByRole("button", { name: "Check workflow", exact: true }).click(),
+    ]);
+    await workflowName.fill("recent-workflow");
+    pendingCheck.resolve();
+    await demoPage.getByText("Your workflow changed during the check. Check it again.", { exact: true }).waitFor();
+    assert.equal(await workflowName.inputValue(), "recent-workflow");
+  } finally {
+    pendingCheck.resolve();
+    await demoPage.unroute(validation, hold);
+  }
+  const saveEntry = demoPage.getByRole("button", { name: "Save as a task", exact: true });
+  const taskDetails = demoPage.getByRole("form", { name: "Task details" });
+  await saveEntry.click();
+  await taskDetails.getByRole("button", { name: "Cancel", exact: true }).click();
+  assert.equal(await saveEntry.evaluate((button) => document.activeElement === button), true);
+  assert.equal(await workflowName.inputValue(), "recent-workflow");
+  await saveEntry.click();
+  await taskDetails.getByLabel("Task name", { exact: true }).fill("Custom workflow");
+  await taskDetails.getByLabel("Tags separated by commas").fill("Custom");
+  await taskDetails.getByRole("button", { name: "Save task", exact: true }).click();
+  await demoPage.getByLabel("Find by name or tag").fill("Custom");
+  await starters.getByRole("heading", { name: "Custom workflow", exact: true }).waitFor();
   await collectApplicationCoverage(demoPage, demo.origin, report);
   await demo.stop();
   const restored = execFileSync(fixture, ["copy-state", stateDirectory, directory], {

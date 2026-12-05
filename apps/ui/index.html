@@ -197,19 +197,24 @@
         </section>
         <details id="workflow-editor" class="workspace-panel" data-view="workflows" data-inactive>
           <summary>Workflow steps</summary>
-          <form id="task-definition" hidden>
-            <label>Task name <input id="task-title" required maxlength="80"></label>
-            <label>What does it do? <input id="task-description" maxlength="256"></label>
-            <label>Tags separated by commas <input id="task-tags" maxlength="160"></label>
-            <div class="workflow-tools">
-              <button type="submit">Save task</button>
-              <button type="submit" id="task-save-template">Save as template</button>
-            </div>
+          <form id="task-definition" aria-labelledby="task-definition-title" hidden>
+            <h2 id="task-definition-title">Task details</h2>
+            <fieldset id="task-fields">
+              <label>Task name <input id="task-title" required maxlength="80"></label>
+              <label>What does it do? <input id="task-description" maxlength="256"></label>
+              <label>Tags separated by commas <input id="task-tags" maxlength="160"></label>
+              <div class="workflow-tools">
+                <button type="submit">Save task</button>
+                <button type="submit" id="task-save-template">Save as template</button>
+                <button type="button" id="task-cancel-edit" class="secondary-action">Cancel</button>
+              </div>
+            </fieldset>
             <p id="task-definition-status" role="status"></p>
           </form>
           <div class="workflow-tools">
             <label>Bundled workflow <select id="workflow-example"></select></label>
             <button type="button" id="workflow-new">New workflow</button>
+            <button type="button" id="workflow-save-task"><svg class="icon" aria-hidden="true"><use href="#icon-plus"></use></svg>Save as a task</button>
           </div>
           <label>Workflow name <input id="workflow-name" maxlength="64"></label>
           <div class="workflow-tools">

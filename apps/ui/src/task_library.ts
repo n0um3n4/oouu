@@ -43,6 +43,9 @@ export class TaskLibrary {
   private readonly status = field("task-status", HTMLElement);
   private readonly filters = field("task-filter", HTMLInputElement);
   private readonly form = field("task-definition", HTMLFormElement);
+  private readonly fields = field("task-fields", HTMLFieldSetElement);
+  private readonly definitionTitle = field("task-definition-title", HTMLElement);
+  private readonly saveEntry = field("workflow-save-task", HTMLButtonElement);
   private readonly formStatus = field("task-definition-status", HTMLElement);
   private readonly title = field("task-title", HTMLInputElement);
   private readonly description = field("task-description", HTMLInputElement);
@@ -65,12 +68,22 @@ export class TaskLibrary {
       });
     }
     field("task-new", HTMLButtonElement).addEventListener("click", () => this.edit());
+    this.saveEntry.addEventListener("click", () => this.edit());
+    field("task-cancel-edit", HTMLButtonElement).addEventListener("click", () => {
+      this.closeEdit();
+      this.saveEntry.focus();
+    });
+    field("workflow-new", HTMLButtonElement).addEventListener("click", () => this.closeEdit());
     this.filters.addEventListener("input", () => this.render());
     this.form.addEventListener("submit", (event) => {
       event.preventDefault();
       const template = (event.submitter as HTMLElement | null)?.id === "task-save-template";
+      if (this.fields.disabled) return;
+      this.fields.disabled = true;
       this.formStatus.textContent = "";
-      void this.perform(() => this.save(template), this.formStatus);
+      void this.perform(() => this.save(template), this.formStatus).finally(() => {
+        this.fields.disabled = false;
+      });
     });
   }
 
@@ -101,6 +114,7 @@ export class TaskLibrary {
   }
 
   private edit(task?: Task) {
+    if (this.fields.disabled) return;
     void this.perform(async () => {
       if (task) await this.editor.openSource(task.source);
       else await this.editor.open();
@@ -109,23 +123,32 @@ export class TaskLibrary {
       this.description.value = task?.description ?? "";
       this.tags.value = task?.tags.join(", ") ?? "";
       this.formStatus.textContent = "";
+      this.definitionTitle.textContent = task ? "Edit " + task.title : "Task details";
       this.form.hidden = false;
+      this.saveEntry.hidden = true;
       this.editWorkflow();
       this.title.focus();
     });
   }
 
+  private closeEdit() {
+    this.editing = undefined;
+    this.form.hidden = true;
+    this.saveEntry.hidden = false;
+  }
+
   private async save(template: boolean) {
-    const { source } = await this.editor.validateGraph();
-    const definition = {
-      title: this.title.value, description: this.description.value,
-      tags: this.tags.value.split(",").map((tag) => tag.trim()).filter(Boolean), source,
-    };
     const edit = this.editing;
+    const details = {
+      title: this.title.value, description: this.description.value,
+      tags: this.tags.value.split(",").map((tag) => tag.trim()).filter(Boolean),
+    };
+    const { source } = await this.editor.validateGraph();
+    const definition = { ...details, source };
     await taskResponse(this.request("/api/tasks", edit && !template
       ? { action: "update", id: edit.id, expected: edit.revision, definition }
       : { action: "create", definition, template }));
-    this.form.hidden = true;
+    this.closeEdit();
     this.showing = template || (edit?.template ?? false) ? "templates" : "tasks";
     this.status.textContent = template ? "Template saved." : "Task saved.";
     this.showTasks();

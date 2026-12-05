@@ -137,6 +137,12 @@ async function render(page) {
   await inputPort.click();
   assert.equal(await page.getByRole("combobox", { name: /^summary for report/ }).inputValue(), "sales.summary");
   await frame("Connect steps in a workflow of your own", 3000);
+  await page.getByRole("button", { name: "Save as a task", exact: true }).click();
+  const taskDetails = page.getByRole("form", { name: "Task details" });
+  await taskDetails.getByLabel("Task name", { exact: true }).fill("Weekly sales");
+  await taskDetails.getByRole("button", { name: "Save task", exact: true }).hover();
+  await frame("Name your workflow and save it as a task", 2800);
+  await taskDetails.getByRole("button", { name: "Cancel", exact: true }).click();
   await page.getByRole("link", { name: "Tasks", exact: true }).click();
   await page.getByRole("button", { name: "Templates", exact: true }).click();
   await page.getByRole("button", { name: "Use template" }).first().waitFor();

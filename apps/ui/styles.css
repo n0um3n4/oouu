@@ -878,3 +878,30 @@ button:disabled {
     color: Highlight;
   }
 }
+
+#task-definition {
+  margin-block: .75rem 1rem;
+  padding: .85rem;
+  border: 1px solid var(--line);
+  border-inline-start: 2px solid var(--teal);
+  border-radius: .4rem;
+  background: var(--field);
+}
+
+#task-definition h2 {
+  margin-block: 0 .7rem;
+}
+
+#task-fields label {
+  display: grid;
+  gap: .3rem;
+  margin-block-end: .65rem;
+}
+
+.secondary-action,
+#show-tasks[aria-pressed="false"],
+#show-templates[aria-pressed="false"] {
+  color: var(--ink);
+  background: var(--field);
+  border-color: var(--control-line);
+}
