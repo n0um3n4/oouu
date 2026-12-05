@@ -118,4 +118,8 @@ In setup mode the response also includes the service's `hardware` snapshot and p
 
 The optional `evaluation_recommendation` field describes the pinned Linux CPU evaluation. A `recommended` status includes its `candidate_id` and `estimated_memory_bytes`. An `unavailable` status includes an `unsupported_platform`, `unknown_memory`, or `insufficient_memory` reason. The browser displays a separate recommendation to use the built-in workflows for the example tasks and sales summaries.
 
+The setup report can include a `model_storage` check. Its public details contain the local `directory` and startup `available_bytes`. The interpreter, launcher, source paths, and directory identity travel only on the trusted startup pipe.
+
+Paired `GET /api/model-downloads/{candidate_id}` returns `status`, `received_bytes`, and `size_bytes`. A bodyless same-origin `POST` to that path starts or resumes the pinned artifact. A `POST` to the same path with `/pause` requests a pause. A conflicting operation receives HTTP 409. Only a setup session with model storage enabled accepts these operations. A transfer has a 30-minute total deadline and preserves the resumable file when paused or interrupted. A saved file discovered on startup needs verification before the service reports `verified`.
+
 A localhost session is authenticated. Approval requests require CSRF protection and exact operation binding. Render model/document content without arbitrary HTML or script execution. Never turn a model-generated URL into an automatic external navigation or connector call.

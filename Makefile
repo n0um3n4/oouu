@@ -14,7 +14,7 @@ help: ## Show implemented blueprint commands and future-runtime boundaries.
 	  'Preview checks: rust-check rust-coverage rust-branch-coverage rust-demo fixture-worker-check fixture-worker-coverage compose-preview-check ui-preview-check' \
 	  'Launch the isolated sales preview in a browser: compose-browser-preview' \
 	  'Run the bundled everyday workflow examples: demos or browser-demos' \
-	  'Run browser-setup to review local Linux prerequisites in the demo browser' \
+	  'Run browser-setup to review Linux prerequisites and get evaluation models' \
 	  'Summarize a selected CSV or XLSX in one offline worker: sales-import' \
 	  'Start the browser import preview on local Linux Docker: browser-imports' \
 	  'Check Chromium imports with the real offline Docker worker: browser-imports-check' \
@@ -122,7 +122,7 @@ browser-preview-assets: ## Build the Rust service and bundled TypeScript interfa
 browser-demos: browser-preview-assets ## Open an authenticated browser session for the bundled demos.
 	"$(PYTHON)" -m scripts.launch_preview --demos-only
 
-browser-setup: browser-preview-assets ## Open the demo browser with Linux spreadsheet setup checks.
+browser-setup: browser-preview-assets ## Open setup checks and model downloads in the demo browser.
 	"$(PYTHON)" -B -m scripts.launch_preview --setup
 
 browser-import-assets: browser-preview-assets

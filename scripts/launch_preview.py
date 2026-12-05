@@ -16,6 +16,7 @@ from typing import Literal, TypedDict
 
 from scripts.check_preview_compose import ROOT, completed_artifacts, require_local_docker, require_worker_host
 from scripts.import_worker_lease import LeaseError
+from scripts.model_storage import ModelStorage, prepare_model_storage
 from scripts.sales_import_broker import launch_imports
 
 
@@ -36,7 +37,7 @@ def run_setup_check[T](probe: Callable[[], T]) -> Passed[T] | Blocked:
         return {"status": "blocked", "action": str(error)}
 
 
-def setup_report(state: Path) -> dict[str, object]:
+def setup_report(state: Path, model_storage: Passed[ModelStorage] | Blocked) -> dict[str, object]:
     def storage() -> dict[str, str | int]:
         return {"available_bytes": probe_state(state)["available_bytes"]}
 
@@ -46,7 +47,10 @@ def setup_report(state: Path) -> dict[str, object]:
         fields = ("engine_version", "engine_memory_bytes", "required_container_memory_bytes")
         return {field: observed[field] for field in fields}
 
-    return {"schema_version": 1, "storage": run_setup_check(storage), "docker": run_setup_check(docker)}
+    return {
+        "schema_version": 1, "storage": run_setup_check(storage), "docker": run_setup_check(docker),
+        "model_storage": model_storage,
+    }
 
 
 def require_posix_state() -> None:
@@ -131,10 +135,12 @@ def preflight(*, demos_only: bool, state_dir: Path | None, imports: bool) -> dic
 
 def launch(
     root: Path = ROOT, *, demos_only: bool = False, state_dir: Path | None = None,
-    imports: bool = False, setup: bool = False,
+    imports: bool = False, setup: bool = False, model_directory: Path | None = None,
 ) -> int:
     if setup and imports:
         raise SystemExit("Choose --setup to check prerequisites or --imports to start spreadsheet imports.")
+    if model_directory is not None and not setup:
+        raise SystemExit("Select --setup to choose a model directory.")
     demos_only = demos_only or setup
     validate_state_option(demos_only, state_dir)
     binary = root / "target/debug/oouu-api"
@@ -154,7 +160,8 @@ def launch(
             if imports:
                 return launch_imports(root, command, Path(artifacts), retain=state_dir is not None)
             if setup:
-                payload = json.dumps(setup_report(Path(artifacts))).encode("utf-8")
+                model_storage = run_setup_check(lambda: prepare_model_storage(root, model_directory))
+                payload = json.dumps(setup_report(Path(artifacts), model_storage)).encode("utf-8")
                 return subprocess.run([*command, "--setup-report"], input=payload, cwd=root, check=False).returncode
             return subprocess.run(command, cwd=root, check=False).returncode
     except LeaseError as error:
@@ -167,14 +174,17 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     action = parser.add_mutually_exclusive_group()
     action.add_argument("--preflight", action="store_true", help="check host prerequisites for this preview mode")
-    action.add_argument("--setup", action="store_true", help="collect Linux spreadsheet setup checks when starting bundled demos")
+    action.add_argument("--setup", action="store_true", help="review local prerequisites and download evaluation models")
     parser.add_argument("--demos-only", action="store_true", help="serve the bundled examples")
     parser.add_argument("--state-dir", type=Path, help="keep demo runs and the latest import receipt in the chosen directory")
     parser.add_argument("--imports", action="store_true", help="enable one isolated sales import at a time")
+    parser.add_argument("--model-directory", type=Path, help="use a private model directory in setup mode")
     options = parser.parse_args()
     if options.preflight:
+        if options.model_directory is not None:
+            parser.error("--model-directory requires --setup")
         print(json.dumps(preflight(demos_only=options.demos_only, state_dir=options.state_dir,
                                    imports=options.imports), indent=2))
     else:
         sys.exit(launch(demos_only=options.demos_only, state_dir=options.state_dir,
-                        imports=options.imports, setup=options.setup))
+                        imports=options.imports, setup=options.setup, model_directory=options.model_directory))

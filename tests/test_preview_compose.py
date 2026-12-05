@@ -401,14 +401,16 @@ class PreviewComposeTests(unittest.TestCase):
             "engine_version": "28.5.2", "engine_memory_bytes": 536_870_912,
             "required_container_memory_bytes": 134_217_728,
         }
+        models = {"status": "blocked", "action": "Choose a private model directory."}
         with TemporaryDirectory() as directory, \
              patch.object(launcher, "probe_state", side_effect=SystemExit("Free space for OOUU.")), \
              patch.object(launcher, "require_local_docker", return_value=engine), \
              patch.object(launcher, "require_worker_host", return_value={**details, "scope": "synthetic"}) as check_host:
-            self.assertEqual(launcher.setup_report(Path(directory)), {
+            self.assertEqual(launcher.setup_report(Path(directory), models), {
                 "schema_version": 1,
                 "storage": {"status": "blocked", "action": "Free space for OOUU."},
                 "docker": {"status": "passed", "details": details},
+                "model_storage": models,
             })
             check_host.assert_called_once_with(engine.environment(), compose=False)
 
@@ -423,9 +425,11 @@ class PreviewComposeTests(unittest.TestCase):
             with patch.object(launcher, "completed_artifacts") as compose, \
                  patch.object(launcher, "launch_imports") as imports, \
                  patch.object(launcher, "require_local_docker", side_effect=SystemExit("Install local Docker.")), \
+                 patch("scripts.model_storage.which", return_value="/usr/bin/setpriv"), \
                  patch.object(launcher.subprocess, "run") as run, redirect_stdout(StringIO()):
                 run.return_value.returncode = 0
-                self.assertEqual(launcher.launch(root, setup=True), 0)
+                destination = root / "models"
+                self.assertEqual(launcher.launch(root, setup=True, model_directory=destination), 0)
                 (command,), options = run.call_args
                 self.assertEqual(command, [binary, "0", command[2], ui, "--run-demos", "--setup-report"])
                 self.assertFalse(command[2].exists())
@@ -433,10 +437,14 @@ class PreviewComposeTests(unittest.TestCase):
                 self.assertEqual(payload["storage"]["status"], "passed")
                 self.assertGreater(payload["storage"]["details"]["available_bytes"], 0)
                 self.assertEqual(payload["docker"], {"status": "blocked", "action": "Install local Docker."})
+                self.assertEqual(payload["model_storage"]["details"]["directory"], str(destination))
                 compose.assert_not_called()
                 imports.assert_not_called()
             with self.assertRaisesRegex(SystemExit, "Choose --setup"):
                 launcher.launch(root, setup=True, imports=True)
+            with self.assertRaisesRegex(SystemExit, "Select --setup"):
+                launcher.launch(root, demos_only=True, model_directory=root / "unused")
+            self.assertFalse((root / "unused").exists())
 
     def test_preflight_checks_only_the_selected_docker_requirements(self) -> None:
         with TemporaryDirectory() as directory, \

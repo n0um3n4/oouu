@@ -64,7 +64,9 @@ async function importFrame(server) {
 async function exerciseSetup(t, context, directory, python, coverageReport) {
   const env = { ...process.env, DOCKER_HOST: `unix://${join(directory, "missing-docker.sock")}` };
   delete env.DOCKER_CONTEXT;
-  const preview = await previewLauncher(t, python, ["-B", "-m", "scripts.launch_preview", "--setup"], env);
+  const preview = await previewLauncher(t, python, [
+    "-B", "-m", "scripts.launch_preview", "--setup", "--model-directory", join(directory, "models"),
+  ], env);
   const page = await context.newPage();
   page.setDefaultTimeout(5000);
   await page.setViewportSize({ width: 375, height: 720 });

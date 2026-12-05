@@ -192,6 +192,65 @@ fn setup_report_requires_pairing_and_the_listener_origin() {
     plain.stop();
 }
 
+#[test]
+fn authorizes_only_bodyless_model_downloads_for_catalog_entries() {
+    let root = tempfile::tempdir().unwrap();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_oouu-api"));
+    command.arg("0").arg(root.path()).arg("--setup-report");
+    // The missing executable exercises failure reporting without opening a network connection.
+    let report = serde_json::json!({
+        "schema_version": 1,
+        "storage": {"status": "blocked", "action": "Synthetic fixture"},
+        "docker": {"status": "blocked", "action": "Synthetic fixture"},
+        "model_storage": {"status": "passed", "details": {
+            "directory": root.path(), "available_bytes": 1_000_000_000,
+            "tools": {
+                "source": root.path(), "python": "/fixture/python", "setpriv": root.path().join("missing-setpriv"),
+                "cache_identity": "1:1",
+            },
+        }},
+    });
+    let preview = Preview::spawn_with_input(command, Some(report.to_string().as_bytes()));
+    let auth = preview.pair();
+    let response = preview.request("GET", "/api/setup", &auth);
+    let setup: Value = serde_json::from_str(body(&response)).unwrap();
+    let storage = &setup["report"]["model_storage"]["details"];
+    assert!(storage.get("tools").is_none());
+    assert_eq!(
+        storage["directory"].as_str().unwrap(),
+        root.path().to_str().unwrap()
+    );
+    let id = setup["evaluation_candidates"][0]["id"].as_str().unwrap();
+    let download = format!("/api/model-downloads/{id}");
+    let pause = format!("{download}/pause");
+    let origin = format!("Origin: {}\r\n", preview.origin);
+    let paired = format!("{auth}{origin}");
+    let body_headers = format!("{paired}Content-Length: 2\r\n");
+    let unexpected_body = preview.request_body("POST", &download, &body_headers, b"{}");
+    assert!(unexpected_body.starts_with("HTTP/1.1 400 "));
+    for (method, path, headers, status) in [
+        ("GET", download.as_str(), "", "401"),
+        ("POST", download.as_str(), origin.as_str(), "401"),
+        ("POST", download.as_str(), auth.as_str(), "403"),
+        (
+            "POST",
+            "/api/model-downloads/unpinned",
+            paired.as_str(),
+            "404",
+        ),
+        ("GET", download.as_str(), auth.as_str(), "200"),
+        ("POST", pause.as_str(), paired.as_str(), "409"),
+        ("POST", download.as_str(), paired.as_str(), "503"),
+    ] {
+        let response = preview.request(method, path, headers);
+        assert!(
+            response.starts_with(&format!("HTTP/1.1 {status} ")),
+            "{response}"
+        );
+    }
+    preview.stop();
+}
+
 #[tokio::test]
 async fn imports_only_the_paired_snapshot_with_bounded_admission() {
     use oouu_core::artifact::ArtifactId;
