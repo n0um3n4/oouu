@@ -293,3 +293,72 @@ fn family_workflow_checks_both_types_and_preserves_calendar_evidence() {
     assert!(execute(b"Friday | Unconfirmed date").is_err());
     assert!(execute(b"2026-12-11 | ").is_err());
 }
+
+#[test]
+fn personal_file_templates_run_the_same_steps_as_their_samples() {
+    fn run(source: &str, csvs: &[(&str, &[u8])]) -> String {
+        let files = csvs
+            .iter()
+            .map(|(name, bytes)| {
+                (
+                    (*name).into(),
+                    InputFile::new(PortType::Csv, bytes.to_vec()).unwrap(),
+                )
+            })
+            .collect();
+        Compiled::parse(source)
+            .unwrap()
+            .admit(files)
+            .unwrap()
+            .execute(|_| unreachable!(), |_, _| true)
+            .unwrap()
+            .remove(0)
+            .text
+    }
+    assert!(
+        run(
+            include_str!("../../../examples/oouu/bills.oouu"),
+            &[(
+                "bills",
+                include_bytes!("../../../examples/bills.fixture.csv")
+            )]
+        )
+        .contains("renews")
+    );
+    assert!(
+        run(
+            include_str!("../../../examples/oouu/home-maintenance.oouu"),
+            &[(
+                "service-log",
+                include_bytes!("../../../examples/home-maintenance.fixture.csv")
+            )]
+        )
+        .contains("Next service")
+    );
+    assert!(
+        run(
+            include_str!("../../../examples/oouu/pantry.oouu"),
+            &[(
+                "pantry",
+                include_bytes!("../../../examples/pantry.fixture.csv")
+            )]
+        )
+        .contains("Shopping list")
+    );
+    assert!(
+        run(
+            include_str!("../../../examples/oouu/returns.oouu"),
+            &[
+                (
+                    "receipts",
+                    include_bytes!("../../../examples/demos/purchase-receipts.csv")
+                ),
+                (
+                    "policy",
+                    include_bytes!("../../../examples/return-policy.fixture.csv")
+                ),
+            ]
+        )
+        .contains("Warranty through")
+    );
+}

@@ -151,6 +151,8 @@ examples/model_residency.fixture.json
 examples/sales-mapped.fixture.csv
 examples/bills.fixture.csv
 examples/home-maintenance.fixture.csv
+examples/pantry.fixture.csv
+examples/return-policy.fixture.csv
 examples/sales-previous.fixture.csv
 examples/sales.fixture.csv
 examples/spending.fixture.csv
@@ -285,6 +287,8 @@ docs/adrs/ADR-017.md
 examples/oouu/check-spending.oouu
 examples/oouu/bills.oouu
 examples/oouu/home-maintenance.oouu
+examples/oouu/pantry.oouu
+examples/oouu/returns.oouu
 examples/oouu/family-week.oouu
 examples/oouu/positive-sales.oouu
 examples/oouu/sales-to-email.oouu

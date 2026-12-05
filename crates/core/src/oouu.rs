@@ -77,6 +77,10 @@ pub enum Operation {
     Bills,
     #[serde(rename = "household.review-maintenance")]
     Maintenance,
+    #[serde(rename = "household.plan-meals")]
+    Pantry,
+    #[serde(rename = "household.review-returns")]
+    Returns,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -96,7 +100,7 @@ pub struct OperationSpec {
 }
 
 impl Operation {
-    pub fn specs() -> [OperationSpec; 10] {
+    pub fn specs() -> [OperationSpec; 12] {
         [
             Self::Summarize,
             Self::Report,
@@ -108,6 +112,8 @@ impl Operation {
             Self::PlanFamilyWeek,
             Self::Bills,
             Self::Maintenance,
+            Self::Pantry,
+            Self::Returns,
         ]
         .map(Self::spec)
     }
@@ -183,6 +189,20 @@ impl Operation {
                 "household.review-maintenance",
                 "Check home maintenance",
                 vec![port("file", &[Csv])],
+                "text",
+                Text,
+            ),
+            Self::Pantry => (
+                "household.plan-meals",
+                "Plan meals from the pantry",
+                vec![port("pantry", &[Csv])],
+                "text",
+                Text,
+            ),
+            Self::Returns => (
+                "household.review-returns",
+                "Check returns and warranties",
+                vec![port("receipts", &[Csv]), port("policies", &[Csv])],
                 "text",
                 Text,
             ),
@@ -410,7 +430,7 @@ mod tests {
             ["sales", "view"]
         );
         assert_eq!(plan.graph().inputs[0].kind.name(), "csv");
-        assert_eq!(Operation::specs().len(), 10);
+        assert_eq!(Operation::specs().len(), 12);
     }
 
     #[test]

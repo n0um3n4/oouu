@@ -1,7 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write;
 use std::io;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::{Source, Task, invalid};
@@ -38,9 +39,15 @@ pub(super) struct MealInputs {
 }
 
 pub(super) struct ReviewedMenu {
-    meals: Vec<Value>,
+    meals: Vec<ChosenMeal>,
     used: Inventory,
     shopping: Inventory,
+}
+
+#[derive(Serialize)]
+struct ChosenMeal {
+    day: String,
+    meal: String,
 }
 
 impl Task for MealPlan {
@@ -97,7 +104,10 @@ impl Task for MealPlan {
                 add(&mut used, key.clone(), served)?;
                 add(&mut shopping, key, ingredients.quantity - served)?;
             }
-            meals.push(json!({"day": choices.day, "meal": recipe.title}));
+            meals.push(ChosenMeal {
+                day: choices.day,
+                meal: recipe.title,
+            });
         }
         Ok(ReviewedMenu {
             meals,
@@ -109,6 +119,61 @@ impl Task for MealPlan {
     fn present(menu: Self::Verified<'_>) -> Value {
         json!({"meals": menu.meals, "pantry_used": list(menu.used), "shopping_list": list(menu.shopping)})
     }
+}
+
+pub(crate) fn pantry_review(source: &[u8]) -> io::Result<crate::household::Review> {
+    use crate::artifact::ArtifactId;
+    use crate::household::{csv_rows, short_text};
+
+    let choices = include_str!("../../../../examples/demos/meal-choices.json");
+    let mut pantry = Vec::new();
+    for (line, portion) in csv_rows::<Portion>(source)? {
+        short_text(&portion.item, line)?;
+        short_text(&portion.unit, line)?;
+        pantry.push(portion);
+    }
+    let inputs = MealInputs {
+        pantry,
+        days: serde_json::from_str(choices)?,
+    };
+    let ReviewedMenu {
+        meals,
+        used,
+        shopping,
+    } = MealPlan::verify(inputs)?;
+    let mut report = String::from("Pantry meal plan\n\n");
+    let mut facts = BTreeMap::new();
+    for meal in meals {
+        let _ = writeln!(report, "{} · {}", meal.day, meal.meal);
+        facts.insert(meal.day, meal.meal);
+    }
+    report.push_str("\nFrom the pantry\n");
+    for ((item, unit), amount) in used.into_iter().filter(|(_, amount)| *amount > 0) {
+        let _ = writeln!(report, "{item} · {amount} {unit}");
+    }
+    report.push_str("\nShopping list\n");
+    for ((item, unit), amount) in shopping.into_iter().filter(|(_, amount)| *amount > 0) {
+        let _ = writeln!(report, "{item} · {amount} {unit}");
+        facts.insert(format!("Shopping · {item}, {unit}"), amount.to_string());
+    }
+    let _ = writeln!(
+        report,
+        "\nPantry SHA-256: {}\nMeal choices SHA-256: {}",
+        ArtifactId::of(source),
+        ArtifactId::of(choices.as_bytes())
+    );
+    Ok((report, facts))
+}
+
+#[test]
+fn turns_a_selected_pantry_into_a_list_and_checks_its_values() {
+    let sample = include_bytes!("../../../../examples/pantry.fixture.csv");
+    let (report, facts) = pantry_review(sample).unwrap();
+    assert!(report.contains("From the pantry\n"));
+    assert!(report.contains("Shopping list\n"));
+    assert!(facts.contains_key("Monday"));
+    assert!(pantry_review(b"item,unit,quantity\nRice,cup,0\n").is_err());
+    assert!(pantry_review(b"item,unit,quantity\nRice,,2\n").is_err());
 }
 
 impl Portion {

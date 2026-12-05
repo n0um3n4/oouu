@@ -17,6 +17,8 @@ pub(crate) const POSITIVE: &str = include_str!("../../../examples/oouu/positive-
 const SPENDING: &str = include_str!("../../../examples/oouu/check-spending.oouu");
 const BILLS: &str = include_str!("../../../examples/oouu/bills.oouu");
 const MAINTENANCE: &str = include_str!("../../../examples/oouu/home-maintenance.oouu");
+const PANTRY: &str = include_str!("../../../examples/oouu/pantry.oouu");
+const RETURNS: &str = include_str!("../../../examples/oouu/returns.oouu");
 const FAMILY: &str = include_str!("../../../examples/oouu/family-week.oouu");
 
 pub(crate) enum WorkflowRequest {
@@ -58,6 +60,8 @@ impl WorkflowRequest {
                         {"title": "Check my spending", "source": SPENDING, "tags": ["Spending"], "setup": true},
                         {"title": "Check bills and renewals", "source": BILLS, "tags": ["Home"]},
                         {"title": "Plan home maintenance", "source": MAINTENANCE, "tags": ["Home"]},
+                        {"title": "Plan meals from the pantry", "source": PANTRY, "tags": ["Home"]},
+                        {"title": "Check returns and warranties", "source": RETURNS, "tags": ["Home"]},
                         {"title": "Plan the family week", "source": FAMILY, "tags": ["Family"]},
                     ],
                 })

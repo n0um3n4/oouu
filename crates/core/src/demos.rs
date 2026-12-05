@@ -2,12 +2,12 @@
 
 mod family;
 mod job;
-mod meals;
+pub(crate) mod meals;
 mod money;
 mod quotes;
 #[cfg(test)]
 mod regression;
-mod returns;
+pub(crate) mod returns;
 mod schedule;
 mod spending;
 mod volunteers;

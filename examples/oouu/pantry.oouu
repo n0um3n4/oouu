@@ -1,0 +1,5 @@
+oouu 1
+workflow pantry-meals
+input pantry: csv
+step meals = household.plan-meals(pantry: pantry)
+output meal-plan = meals.text

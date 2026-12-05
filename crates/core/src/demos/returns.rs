@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write;
 use std::io;
 
 use serde::{Deserialize, Serialize};
@@ -142,9 +143,107 @@ fn deadline(as_of: Date, purchase: Date, days: Option<u16>) -> io::Result<Deadli
     }
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PolicyRow {
+    shop: String,
+    return_days: Option<u16>,
+    warranty_days: Option<u16>,
+    required_documents: String,
+}
+
+pub(crate) fn receipt_review(
+    receipts: &[u8],
+    policies: &[u8],
+) -> io::Result<crate::household::Review> {
+    use crate::artifact::ArtifactId;
+    use crate::household::{at, csv_rows, short_text, unique};
+
+    let mut rules = BTreeMap::new();
+    for (line, policy) in csv_rows::<PolicyRow>(policies)? {
+        short_text(&policy.shop, line)?;
+        short_text(&policy.required_documents, line)?;
+        if rules.insert(policy.shop.clone(), (line, policy)).is_some() {
+            return Err(at(line, "List each shop policy once."));
+        }
+    }
+    let mut report = String::from("Returns and warranties\n");
+    let mut facts = BTreeMap::new();
+    for (line, receipt) in csv_rows::<Receipt>(receipts)? {
+        let id = short_text(&receipt.id, line)?;
+        let item = short_text(&receipt.item, line)?;
+        let shop = short_text(&receipt.shop, line)?;
+        let purchased = schedule::date(&receipt.purchase_date)
+            .map_err(|_| at(line, "Use a purchase date as YYYY-MM-DD."))?;
+        let rule = rules.get(shop);
+        let optional_day = |days| -> io::Result<String> {
+            match deadline(purchased, purchased, days)? {
+                Deadline::Open { through } | Deadline::Expired { through } => Ok(through),
+                Deadline::NeedsConfirmation => Ok("Check the store policy".into()),
+            }
+        };
+        let return_by = optional_day(rule.and_then(|(_, policy)| policy.return_days))?;
+        let warranty = optional_day(rule.and_then(|(_, policy)| policy.warranty_days))?;
+        let status = format!("{item} · Return through {return_by} · Warranty through {warranty}");
+        unique(&mut facts, id, &status, line)?;
+        let _ = writeln!(
+            report,
+            "\n{status}\nReceipt {id}, {shop} (receipt line {line})"
+        );
+        if let Some((policy_line, policy)) = rule {
+            let _ = writeln!(
+                report,
+                "Bring {} (policy line {policy_line})",
+                policy.required_documents
+            );
+        }
+        let _ = writeln!(
+            report,
+            "Draft to {shop}. Hello, I'd like to check my options for {item}. My receipt is {id}."
+        );
+    }
+    let _ = writeln!(
+        report,
+        "\nReceipts SHA-256: {}\nPolicies SHA-256: {}",
+        ArtifactId::of(receipts),
+        ArtifactId::of(policies)
+    );
+    Ok((report, facts))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ties_deadlines_and_a_draft_to_receipts_and_policies() {
+        let receipt = b"id,shop,item,purchase_date\n123,Harbor Shop,Lamp,2026-12-01\n";
+        let policy = include_bytes!("../../../../examples/return-policy.fixture.csv");
+        let (report, facts) = receipt_review(receipt, policy).unwrap();
+        assert!(report.contains("Return through 2026-12-31"));
+        assert!(report.contains("policy line 2"));
+        assert!(report.contains("My receipt is 123."));
+        assert!(facts["123"].contains("Lamp"));
+        let other = b"id,shop,item,purchase_date\n123,A different shop,Lamp,2026-12-01\n";
+        assert!(
+            receipt_review(other, policy)
+                .unwrap()
+                .0
+                .contains("Check the store policy")
+        );
+        assert!(
+            receipt_review(
+                b"id,shop,item,purchase_date\n123,Harbor Shop,Lamp,missing\n",
+                policy
+            )
+            .is_err()
+        );
+        let twice = format!(
+            "{}Harbor Shop,30,365,Receipt\n",
+            std::str::from_utf8(policy).unwrap()
+        );
+        assert!(receipt_review(receipt, twice.as_bytes()).is_err());
+    }
 
     #[test]
     fn deadline_is_inclusive_and_date_overflow_is_rejected() {

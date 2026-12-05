@@ -1,0 +1,6 @@
+oouu 1
+workflow return-deadlines
+input receipts: csv
+input policy: csv
+step decisions = household.review-returns(receipts: receipts, policies: policy)
+output return-checklist = decisions.text

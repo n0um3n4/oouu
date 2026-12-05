@@ -157,6 +157,14 @@ impl Admitted {
                     crate::household::maintenance(&file.bytes)
                         .map(|(text, facts)| Value::Reviewed(text, facts))
                 }
+                (Operation::Pantry, [Value::File(file)]) => {
+                    crate::demos::meals::pantry_review(&file.bytes)
+                        .map(|(text, facts)| Value::Reviewed(text, facts))
+                }
+                (Operation::Returns, [Value::File(receipts), Value::File(policies)]) => {
+                    crate::demos::returns::receipt_review(&receipts.bytes, &policies.bytes)
+                        .map(|(text, facts)| Value::Reviewed(text, facts))
+                }
                 _ => return Err(RunError::Connection),
             }
             .map_err(|error| RunError::Step {
