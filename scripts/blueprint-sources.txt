@@ -310,3 +310,5 @@ tests/test_package_launcher.py
 scripts/serve_packaged_models.py
 tests/test_packaged_models.py
 crates/api/src/model_broker.rs
+deploy/models.Dockerfile
+deploy/compose.models.yaml

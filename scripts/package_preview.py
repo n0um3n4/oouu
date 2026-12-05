@@ -36,20 +36,29 @@ def package(output: Path, root: Path = ROOT, *, export_images: bool = False) -> 
         root, dockerfile="deploy/watched-folder.Dockerfile",
         files=("scripts/serve_watched_folder.py",), env=environment,
     )
+    downloader = build_image(
+        root, dockerfile="deploy/models.Dockerfile",
+        files=("scripts/serve_packaged_models.py", "scripts/cpu_workspace.py", "scripts/download_model.py",
+               "scripts/model_transfer.py", "scripts/smoke_local_model.py",
+               "models/catalog/qwen2.5-0.5b-q4-k-m.json", "models/catalog/qwen2.5-1.5b-q4-k-m.json"),
+        env=environment,
+    )
     output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix=".oouu-bundle-", dir=output.parent) as staging:
         bundle = Path(staging) / "bundle"
         bundle.mkdir()
         shutil.copyfile(root / "deploy/compose.package.yaml", bundle / "compose.yaml")
         shutil.copyfile(root / "deploy/compose.folder.yaml", bundle / "compose.folder.yaml")
+        shutil.copyfile(root / "deploy/compose.models.yaml", bundle / "compose.models.yaml")
         shutil.copy2(root / "deploy/start-oouu", bundle / "start-oouu")
         (bundle / ".env").write_text(
-            f"OOUU_APP_IMAGE={app}\nOOUU_SPREADSHEET_IMAGE={spreadsheet}\nOOUU_FOLDER_IMAGE={folder}\n",
+            f"OOUU_APP_IMAGE={app}\nOOUU_SPREADSHEET_IMAGE={spreadsheet}\nOOUU_FOLDER_IMAGE={folder}\n"
+            f"OOUU_MODELS_IMAGE={downloader}\n",
             encoding="ascii",
         )
         if export_images:
             subprocess.run(
-                ["docker", "image", "save", "--output", str(bundle / "images.tar"), app, spreadsheet, folder],
+                ["docker", "image", "save", "--output", str(bundle / "images.tar"), app, spreadsheet, folder, downloader],
                 env=environment, timeout=300, check=True,
             )
         bundle.rename(output)

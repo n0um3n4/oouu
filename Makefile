@@ -187,7 +187,7 @@ package-preview-check: ## Exercise the packaged browser and the isolated spreads
 	@oouu_test_package="$$(mktemp -d)"; \
 	trap 'rm -rf -- "$$oouu_test_package"' 0; \
 	"$(PYTHON)" -B -m scripts.package_preview "$$oouu_test_package/compose" && \
-	"$(PYTHON)" -B -m scripts.check_packaged_preview "$$oouu_test_package/compose" --watch
+	"$(PYTHON)" -B -m scripts.check_packaged_preview "$$oouu_test_package/compose" --watch --models
 
 docker-check: package-preview-check ## Verify the local Docker preview.
 

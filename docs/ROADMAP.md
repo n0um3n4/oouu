@@ -126,6 +126,18 @@ Before an invited Linux x86-64 CPU pilot, qualify a model on a reviewed task cor
 
 The [Linux Compose fixture check](../quality/linux-compose-preview-smoke.json) ran that workflow in two offline containers and verified replay from a fresh Rust container. The paired developer browser shows saved totals, evidence, and draft emails. It requests durable cancellation for active runs. On Linux, the [preview command](DEVELOPER_WORKFLOW.md#prerequisites-and-commands) serves the verified Compose result from a temporary journal. Guided setup, task launch, and the inference supervisor remain consumer release gates.
 
+The Linux x86-64 Docker preview now has a single launcher for its packaged
+images. It runs the static `.oouu` editor, saved tasks and templates, calendar
+repeats, run history, and the explicitly connected watched folder. A separate
+opt-in service downloads pinned evaluation models. The default task execution
+uses checked, deterministic steps. [Using oouu](../README.md)
+
+Both pinned model candidates guessed on missing or ambiguous evidence in each
+held-out repeat. Building a verified workflow with two local AI roles requires
+passing the bilingual role and full-workflow evaluations. Clean-host
+installation, update and rollback evidence still controls production
+distribution. [Model evidence](../quality/model-eval)
+
 ## 5. Workstream sequencing
 
 ### Build a complete thin workflow first

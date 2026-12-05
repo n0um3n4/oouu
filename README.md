@@ -70,13 +70,19 @@ Open **Repeat** on your task. Under **Watched folder**, select **Connect folder*
 
 ## Download a model for evaluation
 
-Use `make browser-setup` as your start command after installing the packages above. Open the address from the terminal and pair your browser.
+To turn on model downloads in the Docker bundle, stop oouu and start it with this command from the bundle folder.
 
-1. Read **Model recommendation** to see which CPU candidate fits the available memory and model storage.
+```sh
+COMPOSE_FILE=compose.yaml:compose.models.yaml ./start-oouu
+```
+
+With a watched folder, use `COMPOSE_FILE=compose.yaml:compose.override.yaml:compose.models.yaml` to turn on both. From the source folder, use `make browser-setup`. Open the address from the terminal and pair your browser.
+
+1. Open **Linux preview setup** to see the evaluation models. The source setup also shows a recommendation based on available memory and storage.
 2. Select **Download** beside the candidate you want. The screen shows its size, license, and save location. oouu downloads it from Hugging Face and verifies the file before saving it.
 3. Use **Pause download** and **Resume download** if needed. After reopening setup, select **Verify saved file** to check a previously downloaded model.
 
-Models are saved in `~/.local/share/oouu/models` by default. The downloadable models are for CPU evaluation. The built-in workflows handle bundled examples and sales summaries.
+The Docker bundle keeps models in its own storage. The source setup saves them in `~/.local/share/oouu/models` by default. The downloadable models are for CPU evaluation. The built-in workflows handle bundled examples and sales summaries.
 
 ## Import a sales file
 

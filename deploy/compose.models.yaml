@@ -1,0 +1,38 @@
+services:
+  app:
+    environment:
+      OOUU_MODEL_SOCKET: /model-ipc/models.sock
+    volumes:
+      - models:/models:ro
+      - model-ipc:/model-ipc:ro
+    depends_on:
+      model-downloader:
+        condition: service_healthy
+
+  model-downloader:
+    image: ${OOUU_MODELS_IMAGE:?Load the oouu model downloader image}
+    pull_policy: never
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [model-downloads]
+    mem_limit: 96m
+    memswap_limit: 96m
+    cpus: 1
+    pids_limit: 16
+    volumes:
+      - models:/models
+      - model-ipc:/model-ipc
+    healthcheck:
+      test: ["CMD", "test", "-S", "/model-ipc/models.sock"]
+      interval: 2s
+      timeout: 1s
+      retries: 10
+
+volumes:
+  models:
+  model-ipc:
+
+networks:
+  model-downloads:

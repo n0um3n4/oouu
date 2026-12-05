@@ -18,7 +18,7 @@ RUN --network=none --mount=type=bind,target=/inputs --mount=type=cache,id=oouu-r
       --release --locked --offline --jobs 2 --bin oouu-api && cp /build/release/oouu-api /oouu-api
 
 FROM docker.io/library/debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
-RUN install -d -m 0700 -o 10001 -g 10001 /state /ipc /web
+RUN install -d -m 0700 -o 10001 -g 10001 /state /ipc /web /model-ipc /models
 COPY --from=build /oouu-api /usr/local/bin/oouu-api
 COPY --from=browser /source/dist /ui
 COPY apps/ui/icons/LICENSE /licenses/Heroicons-MIT
