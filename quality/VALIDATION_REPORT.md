@@ -1,5 +1,37 @@
 # Validation report
 
+## Linux 1.0.0-rc.1
+
+The release candidate was tested on Kali GNU/Linux Rolling (x86-64, kernel
+6.16.8+kali-amd64), with Docker Engine 28.5.2+dfsg4 and Docker Compose 5.1.3.
+The checks used bundled synthetic files and disposable state.
+
+| Check | Observed result |
+| --- | --- |
+| `make rust-check` | 222 tests passed, including migrations from journal versions 15 and 16, exact spending and invoice calculations, and publishing and reviewing dated results. Formatting and Clippy passed. |
+| `make rust-coverage` | Stable instrumentation covered 10,742 of 11,119 Rust workspace lines (96.61%). |
+| `make rust-branch-coverage` | Core covered 7,572 of 7,822 lines (96.80%) and 900 of 992 branches (90.73%). API covered 3,170 of 3,297 lines (96.15%) and 339 of 374 branches (90.64%). |
+| `make ui-preview-check` | Twelve contract tests covered 100% of lines and 99.51% of branches. Chromium end-to-end coverage was 94.68% of application lines and 99.09% of branches. Model download controls covered 97.84% of lines and 100% of branches. Chromium checked saved spending mappings, run comparisons, calendar imports and pasted notes, review status and dated results. |
+| `make check demo coverage` | 286 specification tests passed. The demo matched its checked-in result. The specification harness covered all 219 lines and 126 branches in its scope. |
+| `make fixture-worker-coverage` | The measured Python component scopes each covered at least 98.73% of lines and 95.00% of branches. |
+| `make browser-imports-check` | The browser verified exact results from isolated CSV and XLSX imports, rejection of malformed inputs, recovery of an interrupted import, and report and draft downloads after restart. |
+| `make preview-storage-check` | A full filesystem refused new work and paused writes. After space was freed, the import summary committed without a second broker request. |
+| Docker bundle smoke | The packaged UI paired, ran the Today sample, and passed desktop and narrow Chromium accessibility checks. Compose ran the isolated spreadsheet worker and preserved results across restart. A scheduled task used a file from the explicitly granted folder. The optional downloader exposed the pinned evaluation catalog. |
+| Packaged upgrade and backup restore | Upgraded the previous Linux preview in a disposable Compose project. The saved task, waiting run, and verified MXN 3.50 report survived. The previous app reopened the pre-upgrade backup in a fresh Compose volume and returned the same history and results. |
+
+The archive `oouu-1.0.0-rc.1-linux-x86_64.tar.gz` passed a checksum and extraction
+check against its manifest and the four saved image IDs. The extracted launcher
+passed the Chromium sample and accessibility checks again. The archive SHA-256 is
+`7b5c45dd8e6942d1c221e52eec26bd675e5d5440c94f2ee44de09d98950cc17f`.
+
+Stable 1.0.0 still requires a signed distribution and tested update path,
+qualification on clean supported hosts, and usability and recovery evidence
+from an invited pilot. The two downloadable CPU models remain evaluation
+candidates. They guessed on missing or ambiguous evidence during held-out
+tests. Production agent workflows still require model qualification and a
+supervised runtime. [Release gates](../docs/ROADMAP.md#6-release-gate-ownership) ·
+[Release operations](../docs/engineering/RELEASE_OPERATIONS.md#8-pilot-and-general-availability-gates)
+
 ## Local browser developer preview
 
 | Check | Observed result |
