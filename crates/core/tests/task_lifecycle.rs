@@ -81,6 +81,34 @@ fn schedule() -> ScheduleRule {
 }
 
 #[test]
+fn preserves_preview_tasks_and_open_runs_during_candidate_migration() {
+    for old in [15, 16] {
+        let state = TestState::new();
+        let task = state.task();
+        let run = state.library.start_run(task.id, &key(1), 1).unwrap();
+        drop(state._owner);
+        {
+            let previous = rusqlite::Connection::open(&state.path).unwrap();
+            previous
+                .execute_batch("DROP TABLE task_dates; DROP INDEX finished_run_revision;")
+                .unwrap();
+            if old == 15 {
+                previous.execute_batch("DROP TABLE task_reviews;").unwrap();
+            }
+            previous.pragma_update(None, "user_version", old).unwrap();
+        }
+        let _current = RunJournal::open(&state.path).unwrap();
+        let today = state.library.today().unwrap();
+        assert_eq!(today.waiting[0].id, run);
+        assert_eq!(
+            state.library.get(task.id).unwrap().definition.source,
+            task.definition.source
+        );
+        assert!(today.dates.is_empty());
+    }
+}
+
+#[test]
 fn reviews_a_date_once_and_keeps_a_changed_deadline_open() {
     use oouu_core::oouu::DueDate;
 

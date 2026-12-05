@@ -19,7 +19,11 @@ while [ "$#" -gt 0 ]; do
             oouu_selected_folder=$1
             ;;
         --help)
-            printf '%s\n' 'Usage: ./start-oouu [--choose-folder | --watch-folder PATH] [--no-browser]'
+            printf '%s\n' 'Usage: ./start-oouu [--choose-folder | --watch-folder PATH] [--no-browser] [--version]'
+            exit 0
+            ;;
+        --version)
+            cat "$(dirname "$0")/VERSION"
             exit 0
             ;;
         *) fail 'Run ./start-oouu --help to see startup options.' ;;
@@ -86,6 +90,11 @@ has_images() {
 
 if ! has_images; then
     [ -f images.tar ] || fail 'Extract the bundle with its images.tar file.'
+    if [ -f SHA256SUMS ]; then
+        oouu_image_sum=$(awk '$2 == "images.tar" { print $1 }' SHA256SUMS)
+        printf '%s  images.tar\n' "$oouu_image_sum" | sha256sum --check --status ||
+            fail 'The image archive failed verification. Extract a fresh bundle.'
+    fi
     docker image load --input images.tar
     has_images || fail 'The image archive does not match this bundle.'
 fi

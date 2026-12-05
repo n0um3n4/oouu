@@ -1,9 +1,12 @@
 """Build a local oouu bundle with immutable Compose image references."""
 
 import argparse
+from hashlib import file_digest
+import json
 from pathlib import Path
 import shutil
 import subprocess
+import tomllib
 from tempfile import TemporaryDirectory
 
 from scripts.check_fixture_container import ROOT, WORKER_FILES, build_image
@@ -15,6 +18,24 @@ def app_sources(root: Path) -> tuple[str, ...]:
     return tuple(
         path for path in inventory if path.startswith(("crates/", "apps/ui/", "examples/", "models/catalog/"))
         or path in ("Cargo.toml", "Cargo.lock", "tools/sales-header-evidence-v1.json", "quality/demo-result.json")
+    )
+
+
+def write_bundle_manifest(bundle: Path, root: Path, images: dict[str, str]) -> None:
+    with (root / "crates/api/Cargo.toml").open("rb") as source:
+        version = tomllib.load(source)["package"]["version"]
+    (bundle / "VERSION").write_text(version + "\n", encoding="ascii")
+    files = {}
+    for entry in sorted(bundle.iterdir()):
+        with entry.open("rb") as data:
+            files[entry.name] = file_digest(data, "sha256").hexdigest()
+    manifest = {
+        "schema_version": 1, "version": version, "platform": "linux-x86_64",
+        "images": images, "sha256": files,
+    }
+    (bundle / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    (bundle / "SHA256SUMS").write_text(
+        "".join(f"{digest}  {name}\n" for name, digest in files.items()), encoding="ascii",
     )
 
 
@@ -61,6 +82,9 @@ def package(output: Path, root: Path = ROOT, *, export_images: bool = False) -> 
                 ["docker", "image", "save", "--output", str(bundle / "images.tar"), app, spreadsheet, folder, downloader],
                 env=environment, timeout=300, check=True,
             )
+        write_bundle_manifest(bundle, root, {
+            "app": app, "spreadsheet": spreadsheet, "folder": folder, "models": downloader,
+        })
         bundle.rename(output)
 
 

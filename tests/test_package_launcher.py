@@ -1,5 +1,7 @@
 """Exercise the consumer entry point with a local Docker stub."""
 
+from hashlib import file_digest
+import json
 from pathlib import Path
 import os
 import shutil
@@ -9,6 +11,7 @@ from time import monotonic, sleep
 import unittest
 
 from scripts.check_fixture_container import ROOT
+from scripts.package_preview import write_bundle_manifest
 
 DOCKER = """#!/usr/bin/env python3
 import os
@@ -74,6 +77,29 @@ class PackageLauncherTests(unittest.TestCase):
         result = self.run_launcher()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("Linux x86-64", result.stderr)
+
+    def test_version_and_archive_verification(self) -> None:
+        (self.folder / "VERSION").write_text("1.0.0-rc.1\n", encoding="ascii")
+        self.assertEqual(self.run_launcher("--version").stdout.strip(), "1.0.0-rc.1")
+        (self.folder / "images.tar").write_bytes(b"synthetic test archive")
+        (self.folder / "SHA256SUMS").write_text("0" * 64 + "  images.tar\n", encoding="ascii")
+        rejected = self.run_launcher("--no-browser")
+        self.assertNotEqual(rejected.returncode, 0)
+        self.assertIn("failed verification", rejected.stderr)
+        self.assertFalse((self.folder / "loaded").exists())
+
+    def test_records_the_source_version_and_bundle_digests(self) -> None:
+        archive = self.folder / "images.tar"
+        archive.write_bytes(b"synthetic archive")
+        write_bundle_manifest(self.folder, ROOT, {"app": "sha256:" + "1" * 64})
+        with (self.folder / "manifest.json").open(encoding="utf-8") as receipt:
+            manifest = json.load(receipt)
+        self.assertEqual(manifest["version"], "1.0.0-rc.1")
+        self.assertEqual(manifest["platform"], "linux-x86_64")
+        with archive.open("rb") as payload:
+            digest = file_digest(payload, "sha256").hexdigest()
+        self.assertEqual(manifest["sha256"]["images.tar"], digest)
+        self.assertIn(digest + "  images.tar", (self.folder / "SHA256SUMS").read_text(encoding="ascii"))
 
     def test_rejects_a_remote_docker_endpoint_before_running_any_command(self) -> None:
         self.environment["DOCKER_HOST"] = "tcp://docker.example.invalid:2375"
