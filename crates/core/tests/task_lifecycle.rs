@@ -81,6 +81,53 @@ fn schedule() -> ScheduleRule {
 }
 
 #[test]
+fn today_keeps_schedules_waiting_files_and_review_status_separate() {
+    let state = TestState::new();
+    let library = &state.library;
+    let task = state.task();
+    let next = library
+        .set_task_schedule(task.id, task.revision, &schedule(), 0)
+        .unwrap()[0];
+    let run = library.start_run(task.id, &key(19), 1).unwrap();
+    let today = library.today().unwrap();
+    assert_eq!(today.upcoming[0].next_at, next);
+    assert_eq!(today.waiting[0].id, run);
+    assert!(today.review.is_empty());
+    assert!(matches!(
+        library.mark_reviewed(run, 1),
+        Err(LibraryError::Invalid(_))
+    ));
+    assert!(matches!(
+        library.mark_reviewed(i64::MAX, 1),
+        Err(LibraryError::Missing)
+    ));
+
+    state
+        .attach(run, "orders", "sales.csv", SALES, false)
+        .unwrap();
+    assert!(library.claim_run(&state.snapshots, 2).unwrap().is_some());
+    library
+        .finish_run(run, Err("Try the file again."), 3)
+        .unwrap();
+    assert_eq!(library.today().unwrap().review[0].id, run);
+    library.mark_reviewed(run, 4).unwrap();
+    library.mark_reviewed(run, 5).unwrap();
+    let reopened = Library::new(&state.path);
+    assert!(reopened.today().unwrap().review.is_empty());
+    let detail = reopened.details(run, &state.results).unwrap();
+    assert_eq!(
+        detail
+            .events
+            .iter()
+            .filter(|event| event.message == "You marked this run as reviewed.")
+            .count(),
+        1
+    );
+    library.pause_task_schedule(task.id).unwrap();
+    assert!(reopened.today().unwrap().upcoming.is_empty());
+}
+
+#[test]
 fn validates_names_tags_authority_and_library_limits() {
     let state = TestState::new();
     let library = &state.library;

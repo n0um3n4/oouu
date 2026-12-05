@@ -12,6 +12,7 @@ use crate::artifact::{ArtifactId, ArtifactStore};
 use crate::oouu::{Admitted, Compiled, RunOutput};
 
 mod files;
+pub(super) mod today;
 pub use files::FileSelection;
 
 pub(super) const VERSION: i64 = 11;

@@ -13,11 +13,13 @@ use crate::{Reply, json};
 
 pub(crate) enum ActivityRequest {
     List(i64),
+    Today,
     Details(i64),
     Run(i64),
     Cancel(i64),
     Copy(i64),
     Delete(i64),
+    Review(i64),
     File(i64, String),
 }
 
@@ -30,6 +32,9 @@ struct CopyRequest {
 impl ActivityRequest {
     pub(crate) fn parse(method: &Method, path: &str) -> Option<Self> {
         if method == Method::GET {
+            if path == "/api/today" {
+                return Some(Self::Today);
+            }
             if path == "/api/activity" {
                 return Some(Self::List(i64::MAX));
             }
@@ -58,6 +63,9 @@ impl ActivityRequest {
         if action == "cancel" {
             return Some(Self::Cancel(id));
         }
+        if action == "review" {
+            return Some(Self::Review(id));
+        }
         let port = action.strip_prefix("files/")?;
         oouu_core::workflow::StepId::new(port).ok()?;
         Some(Self::File(id, port.to_owned()))
@@ -69,6 +77,7 @@ impl ActivityRequest {
         B::Error: Into<Box<dyn std::error::Error + Send + Sync>>,
     {
         match self {
+            Self::Today => local(move || Ok(object!(state.library.today()?))).await,
             Self::List(before) => {
                 local(move || Ok(object!({"runs": state.library.recent_runs(before)?}))).await
             }
@@ -79,6 +88,13 @@ impl ActivityRequest {
                 local(move || {
                     state.library.delete_finished_run(id)?;
                     Ok(object!({"removed":true}))
+                })
+                .await
+            }
+            Self::Review(id) => {
+                local(move || {
+                    state.library.mark_reviewed(id, now())?;
+                    Ok(object!({"reviewed": true}))
                 })
                 .await
             }

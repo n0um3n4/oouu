@@ -26,6 +26,7 @@ These records capture recommended decisions for the proposed framework. They are
 | [ADR-014](ADR-014.md) | Curated model catalog and explainable automatic selection | [RFC-002](../rfcs/RFC-002.md), [RFC-006](../rfcs/RFC-006.md), [RFC-008](../rfcs/RFC-008.md) |
 | [ADR-015](ADR-015.md) | Typed OOUU source and graph editing | [RFC-006](../rfcs/RFC-006.md) |
 | [ADR-016](ADR-016.md) | Saved spending column choices | [RFC-004](../rfcs/RFC-004.md) |
+| [ADR-017](ADR-017.md) | Review status belongs to a run | [RFC-003](../rfcs/RFC-003.md) |
 
 ## How to maintain these records
 

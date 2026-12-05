@@ -274,6 +274,7 @@ crates/api/src/workflows.rs
 crates/core/src/oouu/source.rs
 docs/adrs/ADR-015.md
 docs/adrs/ADR-016.md
+docs/adrs/ADR-017.md
 examples/oouu/check-spending.oouu
 examples/oouu/positive-sales.oouu
 examples/oouu/sales-to-email.oouu
@@ -298,6 +299,7 @@ crates/api/src/watched_folder.rs
 scripts/launch_readme_preview.py
 apps/ui/src/task_folder.ts
 crates/core/src/journal/task_retention.rs
+crates/core/src/journal/task_runs/today.rs
 deploy/app.Dockerfile
 deploy/packaged-worker.Dockerfile
 deploy/compose.package.yaml

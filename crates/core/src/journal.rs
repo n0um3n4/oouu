@@ -25,7 +25,7 @@ pub mod task_runs;
 pub mod task_schedules;
 pub mod task_watch;
 
-const SCHEMA_VERSION: i64 = task_retention::VERSION;
+const SCHEMA_VERSION: i64 = task_runs::today::VERSION;
 const BUSY_TIMEOUT: Duration = Duration::from_millis(250);
 
 #[derive(Debug)]
@@ -266,6 +266,10 @@ impl RunJournal {
         if version < task_retention::VERSION {
             transaction.execute_batch(task_retention::MIGRATION)?;
             transaction.pragma_update(None, "user_version", task_retention::VERSION)?;
+        }
+        if version < task_runs::today::VERSION {
+            transaction.execute_batch(task_runs::today::MIGRATION)?;
+            transaction.pragma_update(None, "user_version", task_runs::today::VERSION)?;
         }
         transaction.commit()?;
         Ok(Self {
