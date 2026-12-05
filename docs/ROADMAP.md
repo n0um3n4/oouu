@@ -120,7 +120,7 @@ The Linux preview launcher can check host prerequisites before building assets. 
 
 The paired Linux setup view shows the storage check and Docker prerequisites for spreadsheet imports. It displays the launcher's remediation when a check is blocked and keeps the bundled demos available. [Setup demo](../README.md#local-browser-preview)
 
-The setup view also shows the preview process's Linux memory estimate and visible cgroup headroom alongside the pinned evaluation candidates' exact file sizes and license IDs. The CLI verifies a user-supplied byte stream against either pinned candidate. Candidate qualification remains an independent release gate. [Model strategy](MODEL_STRATEGY.md)
+The setup view recommends a pinned CPU evaluation model using the preview process's memory and model-storage estimates. It shows exact file sizes and license IDs and offers user-initiated downloads with pause, resume, and verification. A Linux browser session can show setup alongside isolated Docker spreadsheet imports. Candidate qualification remains an independent release gate. [Model strategy](MODEL_STRATEGY.md) · [Preview validation](../quality/VALIDATION_REPORT.md)
 
 Before an invited Linux x86-64 CPU pilot, qualify a model on a reviewed task corpus and verify production model and data worker scheduling, cancellation, recovery and resource admission. The pilot also needs guided setup, accessibility and backup recovery on a clean supported host. Signed distribution, upgrade and rollback evidence, additional platform qualification and observed pilot use remain release work.
 
