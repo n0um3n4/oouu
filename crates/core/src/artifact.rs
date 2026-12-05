@@ -99,6 +99,17 @@ impl ArtifactStore {
         Self::open_bounded(&root, crate::sales_summary::MAX_SNAPSHOT_BYTES)
     }
 
+    pub(crate) fn open_existing_snapshots(root: &Path) -> io::Result<Self> {
+        let inputs = root.join("task-inputs");
+        if !fs::symlink_metadata(&inputs)?.is_dir() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "invalid task input directory",
+            ));
+        }
+        Self::open_bounded(&inputs, crate::sales_summary::MAX_SNAPSHOT_BYTES)
+    }
+
     fn open_bounded(root: &Path, limit: usize) -> io::Result<Self> {
         let root = root.canonicalize()?;
         if !root.is_dir() {
