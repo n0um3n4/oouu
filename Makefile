@@ -2,7 +2,7 @@
 SHELL := /bin/sh
 PYTHON ?= $(if $(wildcard .venv/bin/python),.venv/bin/python,python3)
 
-.PHONY: help bootstrap test test-spec validate docs-check lint check demo coverage package clean \
+.PHONY: package-preview package-preview-check help bootstrap test test-spec validate docs-check lint check demo coverage package clean \
         runtime-check rust-check rust-coverage rust-demo worker-check ui-check benchmark docker-check \
         fixture-worker-check fixture-worker-coverage compose-preview-check ui-preview-check \
         compose-browser-preview demos browser-demos browser-setup browser-imports browser-import-assets browser-imports-check \
@@ -176,6 +176,18 @@ model-evidence-check: ## Audit a saved column-mapping benchmark supplied on stdi
 benchmark:
 	@printf '%s\n' 'BLOCKED: full workflow and hardware-tier benchmarks are pending. Use make model-candidate-benchmark for the synthetic CPU candidate.'
 	@exit 2
+
+OOUU_PACKAGE_DIR ?= dist/oouu-docker
+
+package-preview: ## Build an immutable local Docker Compose bundle.
+	"$(PYTHON)" -B -m scripts.package_preview "$(OOUU_PACKAGE_DIR)"
+	@printf 'Start oouu with docker compose --project-directory %s up\n' "$(OOUU_PACKAGE_DIR)"
+
+package-preview-check: ## Exercise the packaged browser and the isolated spreadsheet worker.
+	@oouu_test_package="$$(mktemp -d)"; \
+	trap 'rm -rf -- "$$oouu_test_package"' 0; \
+	"$(PYTHON)" -B -m scripts.package_preview "$$oouu_test_package/compose" && \
+	"$(PYTHON)" -B -m scripts.check_packaged_preview "$$oouu_test_package/compose"
 
 docker-check:
 	@printf '%s\n' 'BLOCKED: deploy/compose.reference.yaml is a design template; release images and product services do not exist.'

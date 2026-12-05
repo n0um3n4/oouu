@@ -293,3 +293,10 @@ crates/api/src/watched_folder.rs
 scripts/launch_readme_preview.py
 apps/ui/src/task_folder.ts
 crates/core/src/journal/task_retention.rs
+deploy/app.Dockerfile
+deploy/packaged-worker.Dockerfile
+deploy/compose.package.yaml
+scripts/check_packaged_preview.py
+scripts/forward_packaged_browser.py
+scripts/package_preview.py
+scripts/serve_packaged_sales.py

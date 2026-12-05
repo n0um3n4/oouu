@@ -1,0 +1,65 @@
+name: oouu
+
+services:
+  app:
+    image: ${OOUU_APP_IMAGE:?Load the oouu release images and use the supplied environment file}
+    pull_policy: never
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    network_mode: none
+    mem_limit: 256m
+    pids_limit: 64
+    volumes:
+      - state:/state
+      - ipc:/ipc:ro
+      - web:/web
+    depends_on:
+      spreadsheet:
+        condition: service_healthy
+
+  spreadsheet:
+    image: ${OOUU_SPREADSHEET_IMAGE:?Load the oouu release images and use the supplied environment file}
+    pull_policy: never
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    network_mode: none
+    mem_limit: 128m
+    memswap_limit: 128m
+    cpus: 1
+    pids_limit: 32
+    volumes:
+      - ipc:/ipc
+    healthcheck:
+      test: ["CMD", "test", "-S", "/ipc/sales.sock"]
+      interval: 2s
+      timeout: 1s
+      retries: 10
+
+  browser:
+    image: ${OOUU_SPREADSHEET_IMAGE:?Load the oouu release images and use the supplied environment file}
+    entrypoint: ["python3", "-I", "-B", "/app/scripts/forward_packaged_browser.py"]
+    pull_policy: never
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    ports: ["127.0.0.1:8787:8787"]
+    mem_limit: 64m
+    pids_limit: 16
+    volumes:
+      - web:/web:ro
+    depends_on: [app]
+    healthcheck:
+      test: ["CMD", "python3", "-I", "-B", "-c", "import socket; s=socket.create_connection(('127.0.0.1',8787),1); s.sendall(b'GET /health HTTP/1.1\\r\\nHost: 127.0.0.1:8787\\r\\n\\r\\n'); assert s.recv(512).startswith(b'HTTP/1.1 200')"]
+      interval: 2s
+      timeout: 2s
+      retries: 10
+
+volumes:
+  state:
+  ipc:
+  web:

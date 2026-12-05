@@ -8,3 +8,4 @@ runs.sqlite3.lock
 *.gguf
 *.gguf.part
 oouu-state-*/
+/dist/

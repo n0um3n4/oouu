@@ -1,0 +1,40 @@
+"""Build a local oouu bundle with immutable Compose image references."""
+
+import argparse
+from pathlib import Path
+import shutil
+
+from scripts.check_fixture_container import ROOT, WORKER_FILES, build_image
+from scripts.check_preview_compose import require_local_docker, require_worker_host
+
+
+def app_sources(root: Path) -> tuple[str, ...]:
+    inventory = (root / "scripts/blueprint-sources.txt").read_text(encoding="utf-8").splitlines()
+    return tuple(
+        path for path in inventory if path.startswith(("crates/", "apps/ui/", "examples/", "models/catalog/"))
+        or path in ("Cargo.toml", "Cargo.lock", "tools/sales-header-evidence-v1.json", "quality/demo-result.json")
+    )
+
+
+def package(output: Path, root: Path = ROOT) -> None:
+    engine = require_local_docker()
+    environment = engine.environment()
+    require_worker_host(environment, compose=True)
+    app = build_image(root, dockerfile="deploy/app.Dockerfile", files=app_sources(root),
+                      network="default", timeout=900, env=environment)
+    spreadsheet = build_image(
+        root, dockerfile="deploy/packaged-worker.Dockerfile",
+        files=(*WORKER_FILES, "scripts/serve_packaged_sales.py", "scripts/forward_packaged_browser.py"), env=environment,
+    )
+    output.mkdir(parents=True, exist_ok=False)
+    shutil.copyfile(root / "deploy/compose.package.yaml", output / "compose.yaml")
+    (output / ".env").write_text(
+        f"OOUU_APP_IMAGE={app}\nOOUU_SPREADSHEET_IMAGE={spreadsheet}\n", encoding="ascii",
+    )
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("output", type=Path)
+    options = parser.parse_args()
+    package(options.output)
