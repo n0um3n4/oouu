@@ -301,7 +301,7 @@ pub(super) fn enqueue(
     Ok(run)
 }
 
-fn compiled(source: &str) -> Result<Compiled, LibraryError> {
+pub(super) fn compiled(source: &str) -> Result<Compiled, LibraryError> {
     Compiled::parse(source).map_err(|_| JournalError::InvalidRecord.into())
 }
 

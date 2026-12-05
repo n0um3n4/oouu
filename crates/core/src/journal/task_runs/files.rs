@@ -5,6 +5,7 @@ use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use super::{Library, LibraryError, TaskRun, Work, compiled, event, get_run, labels, open_control};
 use crate::artifact::{ArtifactId, ArtifactStore};
 use crate::journal::JournalError;
+use crate::journal::task_watch::{WatchJob, check_watch};
 use crate::oouu::InputFile;
 use crate::sales_summary::MAX_SNAPSHOT_BYTES;
 
@@ -22,6 +23,38 @@ impl Library {
         selection: FileSelection<'_>,
         store: &ArtifactStore,
         now: i64,
+    ) -> Result<(), LibraryError> {
+        self.attach_with_grant(selection, store, now, None)
+    }
+
+    pub fn attach_watched_file(
+        &self,
+        job: &WatchJob,
+        label: &str,
+        bytes: &[u8],
+        store: &ArtifactStore,
+        now: i64,
+    ) -> Result<(), LibraryError> {
+        self.attach_with_grant(
+            FileSelection {
+                run: job.run,
+                port: &job.port,
+                label,
+                bytes,
+                remember: false,
+            },
+            store,
+            now,
+            Some(job),
+        )
+    }
+
+    fn attach_with_grant(
+        &self,
+        selection: FileSelection<'_>,
+        store: &ArtifactStore,
+        now: i64,
+        grant: Option<&WatchJob>,
     ) -> Result<(), LibraryError> {
         let FileSelection {
             run,
@@ -70,6 +103,9 @@ impl Library {
         }
         store.publish(bytes).map_err(JournalError::from)?;
         let write = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if let Some(job) = grant {
+            check_watch(&write, job)?;
+        }
         if already_attached(&write, run, port, digest)? {
             return Ok(());
         }
@@ -170,7 +206,9 @@ pub(super) fn attach_saved(
 ) -> Result<(), LibraryError> {
     connection.execute(
         "INSERT INTO task_run_files(run_id, port, label, digest)
-         SELECT ?1, port, label, digest FROM task_saved_files WHERE task_id = ?2 AND revision = ?3",
+         SELECT ?1, port, label, digest FROM task_saved_files
+         WHERE task_id = ?2 AND revision = ?3 AND NOT EXISTS(
+           SELECT 1 FROM task_watch WHERE task_id = ?2 AND revision = ?3 AND port = task_saved_files.port)",
         params![run, task, revision],
     )?;
     for (port, label) in labels(connection, run)? {

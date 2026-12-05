@@ -22,8 +22,9 @@ pub mod library;
 pub mod queue;
 pub mod task_runs;
 pub mod task_schedules;
+pub mod task_watch;
 
-const SCHEMA_VERSION: i64 = library::LINEAGE_VERSION;
+const SCHEMA_VERSION: i64 = task_watch::VERSION;
 const BUSY_TIMEOUT: Duration = Duration::from_millis(250);
 
 #[derive(Debug)]
@@ -256,6 +257,10 @@ impl RunJournal {
         if version < library::LINEAGE_VERSION {
             transaction.execute_batch(library::LINEAGE_MIGRATION)?;
             transaction.pragma_update(None, "user_version", library::LINEAGE_VERSION)?;
+        }
+        if version < task_watch::VERSION {
+            transaction.execute_batch(task_watch::MIGRATION)?;
+            transaction.pragma_update(None, "user_version", task_watch::VERSION)?;
         }
         transaction.commit()?;
         Ok(Self {

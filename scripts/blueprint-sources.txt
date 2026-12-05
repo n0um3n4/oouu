@@ -288,3 +288,4 @@ crates/core/src/schedule.rs
 crates/api/src/task_schedules.rs
 crates/core/src/journal/task_schedules.rs
 apps/ui/src/task_schedule.ts
+crates/core/src/journal/task_watch.rs
