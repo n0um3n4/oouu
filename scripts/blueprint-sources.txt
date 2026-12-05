@@ -289,6 +289,7 @@ crates/core/src/oouu/source.rs
 docs/adrs/ADR-015.md
 docs/adrs/ADR-016.md
 docs/adrs/ADR-017.md
+docs/adrs/ADR-018.md
 examples/oouu/check-spending.oouu
 examples/oouu/bills.oouu
 examples/oouu/home-maintenance.oouu
@@ -329,6 +330,7 @@ deploy/compose.package.yaml
 scripts/check_packaged_preview.py
 scripts/forward_packaged_browser.py
 scripts/package_preview.py
+scripts/package_release.py
 scripts/serve_packaged_sales.py
 deploy/watched-folder.Dockerfile
 deploy/compose.folder.yaml
@@ -336,7 +338,9 @@ scripts/serve_watched_folder.py
 tests/test_watched_folder.py
 crates/core/tests/task_lifecycle.rs
 deploy/start-oouu
+deploy/install-oouu
 tests/test_package_launcher.py
+tests/test_signed_release.py
 scripts/serve_packaged_models.py
 tests/test_packaged_models.py
 crates/api/src/model_broker.rs

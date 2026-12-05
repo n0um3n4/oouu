@@ -27,6 +27,7 @@ These records capture recommended decisions for the proposed framework. They are
 | [ADR-015](ADR-015.md) | Typed OOUU source and graph editing | [RFC-006](../rfcs/RFC-006.md) |
 | [ADR-016](ADR-016.md) | Saved spending column choices | [RFC-004](../rfcs/RFC-004.md) |
 | [ADR-017](ADR-017.md) | Review status belongs to a run | [RFC-003](../rfcs/RFC-003.md) |
+| [ADR-018](ADR-018.md) | Verify Linux release archives before installation | [RFC-008](../rfcs/RFC-008.md) |
 
 ## How to maintain these records
 

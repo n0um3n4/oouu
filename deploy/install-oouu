@@ -1,0 +1,54 @@
+#!/bin/sh
+set -eu
+umask 077
+
+fail() {
+    printf '%s\n' "$1" >&2
+    exit 1
+}
+
+[ "$#" -eq 4 ] || fail 'Usage: install-oouu TRUSTED_SIGNERS ARCHIVE SIGNATURE NEW_FOLDER'
+[ "$(uname -s):$(uname -m)" = Linux:x86_64 ] || fail 'Use a Linux x86-64 computer for this release.'
+command -v ssh-keygen >/dev/null 2>&1 || fail 'Install your system OpenSSH client to verify the release.'
+[ -f "$1" ] && [ -f "$2" ] && [ -f "$3" ] || fail 'Choose the trusted signer list, release archive and detached signature.'
+[ ! -e "$4" ] && [ ! -L "$4" ] || fail 'Choose a new installation folder.'
+oouu_parent=$(CDPATH='' cd -- "$(dirname -- "$4")" && pwd -P) || fail 'Choose an existing parent folder.'
+oouu_destination=$oouu_parent/$(basename -- "$4")
+oouu_staging=$(mktemp -d "$oouu_parent/.oouu-install.XXXXXXXX")
+trap 'rm -rf -- "$oouu_staging"' EXIT
+trap 'exit 1' HUP INT TERM
+
+[ "$(stat -c %s -- "$2")" -le 2147483648 ] && [ "$(stat -c %s -- "$3")" -le 16384 ] ||
+    fail 'The archive or signature exceeds the release size limit.'
+cp -- "$2" "$oouu_staging/release.tar.gz"
+cp -- "$3" "$oouu_staging/release.sig"
+oouu_archive=$oouu_staging/release.tar.gz
+if ! ssh-keygen -Y verify -I oouu-release -n oouu-release-v1 -f "$1" -s "$oouu_staging/release.sig" \
+    < "$oouu_archive" > /dev/null 2>&1; then
+    fail 'The release signature failed verification. Check the archive and trusted signer list.'
+fi
+
+LC_ALL=C tar -tzf "$oouu_archive" --quoting-style=escape > "$oouu_staging/members"
+oouu_members=$(LC_ALL=C sort "$oouu_staging/members")
+[ "$oouu_members" = '.env
+SHA256SUMS
+VERSION
+compose.folder.yaml
+compose.models.yaml
+compose.yaml
+images.tar
+manifest.json
+start-oouu' ] || fail 'The signed archive has unexpected contents.'
+LC_ALL=C tar -tvzf "$oouu_archive" --quoting-style=escape > "$oouu_staging/types"
+if grep -qv '^-' "$oouu_staging/types"; then
+    fail 'The signed archive must contain only regular files.'
+fi
+mkdir "$oouu_staging/bundle"
+tar -xzf "$oouu_archive" --no-same-owner --no-same-permissions -C "$oouu_staging/bundle"
+(cd "$oouu_staging/bundle" && sha256sum --check --strict --status SHA256SUMS) ||
+    fail 'The extracted files failed the release checksum check.'
+[ -x "$oouu_staging/bundle/start-oouu" ] || fail 'The release launcher is missing execute permission.'
+
+mv -T --no-clobber -- "$oouu_staging/bundle" "$oouu_destination"
+[ ! -e "$oouu_staging/bundle" ] || fail 'The destination already exists.'
+printf 'Installed verified oouu %s in %s\n' "$(cat "$oouu_destination/VERSION")" "$oouu_destination"

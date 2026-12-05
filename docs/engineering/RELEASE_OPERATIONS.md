@@ -46,6 +46,16 @@ Produce image manifests/digests, versioned Compose configuration, schema definit
 
 Pin source dependencies and release images. Treat inference backend, Python environment, browser assets, schemas and prompts as versioned artifacts. A release can change behavior without changing Rust code, so prompt/tool/template versions belong in the changelog and run history.
 
+To prepare a signed Linux candidate, build the offline bundle with
+`make package-preview`, then run `python3 -m scripts.package_release BUNDLE OUTPUT
+--signing-key KEY`. Use the release operator's externally managed signing key.
+Distribute `deploy/install-oouu` and a trusted OpenSSH allowed-signers file through
+the publisher's trusted channel. The file lists the principal `oouu-release` and
+its current release public keys. The archive and its detached signature can be
+downloaded separately. Run `install-oouu TRUSTED_SIGNERS ARCHIVE SIGNATURE NEW_FOLDER`
+before launching the app. Verify with a test key in development.
+[Release archive decision](../adrs/ADR-018.md)
+
 Do not bundle model weights by default. A reviewed catalog carries source, license, immutable revision, hashes, quantization/template provenance, measured qualification and minimum tested resource profile. A public URL alone does not authorize redistribution or commercial use. If redistributing a model later, record the explicit license basis and required notices.
 
 Include a manifest of tested runtime prerequisite versions and an upgrade policy. Dependency updates are deliberate changes with compatibility/evaluation tests. Running workflows remain pinned to compiled ordered fallback chains; each selected attempt profile is recorded and re-admitted before escalation. Profiles outside the chain require a revised plan. Do not fetch mutable latest versions during startup or an offline workflow.
