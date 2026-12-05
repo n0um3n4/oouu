@@ -35,34 +35,40 @@
           <a href="#settings"><svg class="icon" aria-hidden="true"><use href="#icon-cog-6-tooth"></use></svg>Settings</a>
         </nav>
         <h1 id="workspace-title" class="workspace-title" tabindex="-1">Tasks</h1>
-        <p id="settings-note" data-view="settings" data-inactive hidden>Open oouu in setup mode to check storage and models.</p>
+        <section id="settings-note" class="workspace-panel" data-view="settings" data-inactive aria-labelledby="settings-note-title" hidden>
+          <h2 id="settings-note-title">Device and models</h2>
+          <p>Open oouu in setup mode to check model storage and see the available downloads.</p>
+        </section>
         <section id="setup-guide" data-view="settings" data-inactive aria-labelledby="setup-title" hidden>
-          <h2 id="setup-title" tabindex="-1">Linux preview setup</h2>
-          <dl id="setup-host">
-            <dt>Local browser connection</dt><dd>Paired on this device.</dd>
-            <dt>Local storage</dt><dd id="setup-storage"></dd>
-            <dt>Docker for spreadsheet imports</dt><dd id="setup-docker"></dd>
-          </dl>
-          <p id="setup-next" hidden>Run <code>make browser-setup-imports</code> to open setup and spreadsheet imports together.</p>
-          <div id="setup-model-advice" hidden>
-            <h3><svg class="icon ai" aria-hidden="true"><use href="#icon-sparkles"></use></svg>Model recommendation</h3>
-            <p>Use the built-in workflows for bundled examples and sales summaries.</p>
+          <h2 id="setup-title">Linux preview setup</h2>
+          <div id="setup-model-advice" class="settings-advice" hidden>
+            <h3><svg class="icon" aria-hidden="true"><use href="#icon-sparkles"></use></svg>Model recommendation</h3>
             <p id="setup-evaluation-advice"></p>
           </div>
-          <details id="setup-evaluation" hidden>
-            <summary>Local CPU evaluation</summary>
-            <dl id="setup-hardware" hidden>
-              <dt>Preview service platform</dt><dd id="setup-platform"></dd>
-              <dt>Linux available memory estimate</dt><dd id="setup-linux-memory"></dd>
-              <dt>Visible cgroup v2 headroom</dt><dd id="setup-cgroup-memory"></dd>
-            </dl>
-          </details>
-          <div id="setup-models" hidden>
-            <h3>Evaluation models</h3>
-            <p id="setup-model-storage" hidden></p>
-            <ul id="setup-model-list" class="runs"></ul>
+          <div class="settings-grid">
+            <section id="setup-host" class="settings-card" aria-labelledby="setup-host-title">
+              <h3 id="setup-host-title">Device and storage</h3>
+              <dl>
+                <dt>Local browser connection</dt><dd>Paired on this device.</dd>
+                <dt>Local storage</dt><dd id="setup-storage"></dd>
+                <dt>Docker for spreadsheet imports</dt><dd id="setup-docker"></dd>
+              </dl>
+              <p id="setup-next" hidden>Run <code>make browser-setup-imports</code> to open setup and spreadsheet imports together.</p>
+              <details id="setup-evaluation" hidden>
+                <summary>Local CPU evaluation</summary>
+                <dl id="setup-hardware" hidden>
+                  <dt>Preview service platform</dt><dd id="setup-platform"></dd>
+                  <dt>Linux available memory estimate</dt><dd id="setup-linux-memory"></dd>
+                  <dt>Visible cgroup v2 headroom</dt><dd id="setup-cgroup-memory"></dd>
+                </dl>
+              </details>
+            </section>
+            <section id="setup-models" class="settings-card" aria-labelledby="setup-model-title" hidden>
+              <h3 id="setup-model-title">Evaluation models</h3>
+              <p id="setup-model-storage" hidden></p>
+              <ul id="setup-model-list" class="model-cards"></ul>
+            </section>
           </div>
-          <p>Start the setup preview again to refresh these checks.</p>
         </section>
         <form id="sales-import" data-view="tasks" data-inactive aria-labelledby="import-title" hidden>
           <h2 id="import-title"><svg class="icon" aria-hidden="true"><use href="#icon-table-cells"></use></svg>Summarize a sales file</h2>

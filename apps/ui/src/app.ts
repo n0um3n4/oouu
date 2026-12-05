@@ -515,17 +515,24 @@ function showSetupEvaluation(report?: SetupReport, downloadRequest?: DownloadReq
   const storage = report?.modelStorage;
   setupModelStorage.hidden = storage === undefined;
   setupModelStorage.textContent = storage?.status === "passed"
-    ? `Download from Hugging Face to ${storage.details.directory}. ${mebibytes(storage.details.availableBytes)} MiB free when setup opened.`
+    ? `Download from Hugging Face to ${report?.mode === "packaged" ? "oouu model storage" : storage.details.directory}. ${mebibytes(storage.details.availableBytes)} MiB free when setup opened.`
     : storage?.action ?? "";
   setupModelList.replaceChildren();
   for (const candidate of candidates) {
     const { id, licenseId, sizeBytes } = candidate;
     const model = document.createElement("li");
-    const metadata = document.createElement("span");
+    model.className = "model-card";
+    const metadata = document.createElement("div");
     metadata.className = "model-metadata";
     const name = document.createElement("strong");
     name.textContent = id;
-    metadata.append(name, ` · ${sizeBytes.toLocaleString()} bytes · ${licenseId} · Evaluation candidate`);
+    const size = document.createElement("span");
+    size.title = `${sizeBytes.toLocaleString()} bytes`;
+    size.textContent = `${(sizeBytes / 1024 ** 2).toLocaleString([], { maximumFractionDigits: 1 })} MiB`;
+    const details = document.createElement("span");
+    details.className = "model-spec";
+    details.append(size, ` · ${licenseId} · Evaluation candidate`);
+    metadata.append(name, details);
     model.append(metadata);
     setupModelList.append(model);
     if (storage?.status === "passed" && downloadRequest) {

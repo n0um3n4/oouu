@@ -700,3 +700,67 @@ button:disabled {
     border-block-start: 1px solid var(--line);
   }
 }
+
+.settings-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  align-items: start;
+  gap: 1rem;
+}
+
+.settings-card, .settings-advice {
+  min-inline-size: 0;
+  padding: .9rem;
+  border: 1px solid var(--line);
+  border-radius: .4rem;
+  background: var(--field);
+  overflow-wrap: anywhere;
+}
+
+.settings-advice {
+  margin-block-end: .9rem;
+  border-inline-start: 3px solid var(--teal);
+}
+
+.settings-card h3, .settings-advice h3 {
+  margin-block-start: 0;
+}
+
+.settings-card dt {
+  color: var(--ink);
+  font-weight: 650;
+}
+
+.settings-card dd {
+  margin: .2rem 0 .7rem;
+  color: var(--muted);
+}
+
+.model-cards {
+  display: grid;
+  gap: .7rem;
+  list-style: none;
+  padding: 0;
+}
+
+.model-card {
+  display: grid;
+  justify-items: start;
+  gap: .55rem;
+  padding: .85rem;
+  border: 1px solid var(--line);
+  border-inline-start: 2px solid var(--accent);
+  border-radius: .35rem;
+  background: var(--surface);
+}
+
+.model-card :is(.model-spec, [role="status"]) {
+  display: block;
+  color: var(--muted);
+  font-size: .875rem;
+}
+
+.model-card progress {
+  inline-size: 100%;
+  accent-color: var(--teal);
+}

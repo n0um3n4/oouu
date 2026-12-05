@@ -112,8 +112,10 @@ async function exerciseSetup(t, context, directory, python, coverageReport) {
     [1, "qwen2.5-1.5b-instruct-q4-k-m", 1117320736],
   ]) {
     const bytes = await page.evaluate((value) => value.toLocaleString(), size);
-    assert.equal(await models.nth(index).locator(".model-metadata").textContent(),
-      `${id} · ${bytes} bytes · Apache-2.0 · Evaluation candidate`);
+    const model = models.nth(index);
+    assert.equal(await model.locator("strong").textContent(), id);
+    assert.equal(await model.locator(".model-spec span").getAttribute("title"), `${bytes} bytes`);
+    assert.match(await model.locator(".model-spec").textContent(), /MiB · Apache-2\.0 · Evaluation candidate$/);
   }
   assert.match(await page.locator("#setup-model-storage").textContent(), /^Download from Hugging Face to /);
   await exerciseModelDownload(page, preview.origin, models.first());
