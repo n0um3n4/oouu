@@ -9,6 +9,8 @@ publish = false
 path = "src/lib.rs"
 
 [dependencies]
+chrono = { version = "=0.4.44", default-features = false, features = ["std"] }
+chrono-tz = "=0.10.4"
 csv = "=1.4.0"
 rusqlite = { version = "=0.43.0", features = ["backup", "bundled"] }
 serde = { version = "=1.0.229", features = ["derive"] }
