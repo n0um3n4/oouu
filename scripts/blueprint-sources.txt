@@ -236,6 +236,7 @@ tests/test_preview_compose.py
 tests/test_preview_memory.py
 tests/test_preview_reservations.py
 tests/test_run_tests.py
+tests/test_validate_blueprint.py
 tests/test_sales_csv.py
 tests/test_sales_mapping.py
 tests/test_import_worker_lease.py

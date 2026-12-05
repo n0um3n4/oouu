@@ -79,6 +79,16 @@ def validate_docs() -> dict:
     return {"markdown_documents": len(documents), "local_links": checked_links}
 
 
+def count_indexed_records(folder: Path, prefix: str, minimum: int) -> int:
+    names = {record.name for record in folder.glob(f"{prefix}-*.md")}
+    expected = {f"{prefix}-{number:03}.md" for number in range(1, len(names) + 1)}
+    index = (folder / "README.md").read_text(encoding="utf-8")
+    indexed = re.findall(rf"\]\(({prefix}-\d{{3}}\.md)\)", index)
+    if len(names) < minimum or names != expected or sorted(indexed) != sorted(names):
+        raise AssertionError(f"expected at least {minimum} consecutively numbered {prefix}s, each indexed once")
+    return len(names)
+
+
 def validate_backlog() -> dict:
     text = (ROOT / "docs" / "BACKLOG.md").read_text()
     epics = re.findall(r"^## (E\d{2}) —", text, flags=re.M)
@@ -120,13 +130,11 @@ def validate_backlog() -> dict:
 
     for story_id in stories:
         visit(story_id)
-    rfcs = list((ROOT / "docs" / "rfcs").glob("RFC-*.md"))
-    adrs = list((ROOT / "docs" / "adrs").glob("ADR-*.md"))
-    if len(rfcs) != 8 or len(adrs) != 15:
-        raise AssertionError("expected 8 RFCs and 15 ADRs")
+    rfcs = count_indexed_records(ROOT / "docs" / "rfcs", "RFC", 8)
+    adrs = count_indexed_records(ROOT / "docs" / "adrs", "ADR", 17)
     return {"epics": len(epics), "stories": len(stories),
             "dependency_edges": sum(map(len, graph.values())),
-            "rfcs": len(rfcs), "adrs": len(adrs)}
+            "rfcs": rfcs, "adrs": adrs}
 
 
 def main() -> None:
