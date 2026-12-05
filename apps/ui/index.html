@@ -122,10 +122,15 @@
             <button id="start-demo" type="button"><svg class="icon" aria-hidden="true"><use href="#icon-play"></use></svg>Run example</button>
           </div>
         </fieldset>
-        <section id="task-schedule" data-view="tasks" data-inactive class="workspace-panel" aria-labelledby="schedule-title" hidden>
-          <h2 id="schedule-title"></h2>
+        <dialog id="task-schedule" data-view="tasks" data-inactive class="workspace-panel" aria-labelledby="schedule-title">
+          <div class="dialog-heading">
+            <h2 id="schedule-title"></h2>
+            <button type="button" id="schedule-close" class="icon-action" aria-label="Close repeat settings">
+              <svg class="icon" aria-hidden="true"><use href="#icon-x-mark"></use></svg>
+            </button>
+          </div>
           <p>Repeats run while oouu is running, even with the browser closed. After a break, oouu catches up on the latest missed run.</p>
-          <form id="schedule-form">
+          <form id="schedule-form" hidden>
             <div class="workflow-tools">
               <label for="schedule-frequency">Repeat every</label>
               <select id="schedule-frequency">
@@ -167,7 +172,7 @@
               <p>Leave the name blank to stop watching for that file.</p>
             </form>
           </section>
-        </section>
+        </dialog>
         <details id="task-activity" class="workspace-panel" data-view="activity" data-inactive hidden>
           <summary>Task runs</summary>
           <label>Find a run <input type="search" id="task-activity-filter"></label>

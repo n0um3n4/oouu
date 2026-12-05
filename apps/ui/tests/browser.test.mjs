@@ -687,7 +687,13 @@ test("Chromium pairs, reviews, cancels and safely recovers from errors", { timeo
   assert.equal(await activity.locator("#task-activity-list > li").count(), 1);
   await tab("Tasks").click();
   await copy.getByRole("button", { name: "Repeat", exact: true }).click();
-  const schedule = demoPage.locator("#task-schedule");
+  const schedule = demoPage.getByRole("dialog");
+  await schedule.getByLabel("Repeat every").waitFor();
+  await demoPage.keyboard.press("Escape");
+  await schedule.waitFor({ state: "hidden" });
+  const repeat = copy.getByRole("button", { name: "Repeat", exact: true });
+  assert.equal(await repeat.evaluate((button) => button === document.activeElement), true);
+  await repeat.click();
   await schedule.getByLabel("Repeat every").selectOption("monthly");
   await schedule.getByLabel("Day of the month").fill("31");
   await schedule.getByLabel("Time zone").fill("UTC");
@@ -695,12 +701,11 @@ test("Chromium pairs, reviews, cancels and safely recovers from errors", { timeo
   await schedule.locator("#schedule-next > li").nth(2).waitFor();
   await schedule.getByRole("button", { name: "Save repeat" }).click();
   await schedule.getByText("Repeat saved.", { exact: true }).waitFor();
-  await copy.locator("time").waitFor();
   await schedule.getByRole("button", { name: "Pause repeat" }).click();
   await schedule.getByText("Repeats are paused.", { exact: true }).waitFor();
-  await copy.locator("time").waitFor({ state: "hidden" });
   await schedule.getByRole("button", { name: "Resume repeat" }).click();
   await schedule.getByText("Next run", { exact: true }).waitFor();
+  await schedule.getByRole("button", { name: "Close repeat settings" }).click();
   await copy.locator("time").waitFor();
   await tab("Activity").click();
   await activity.getByRole("button", { name: "Make a copy", exact: true }).click();

@@ -9,10 +9,11 @@ type Rule = { repeat: Repeat; time: string; zone: string };
 type Saved = { rule: Rule; next_at: number | null; revision: number };
 
 export class TaskSchedule {
-  private task?: Task;
+  private task: Task | undefined;
   private readonly folder: TaskFolder;
   private saved: Saved | undefined;
-  private readonly section = document.querySelector<HTMLElement>("#task-schedule")!;
+  private readonly dialog = document.querySelector<HTMLDialogElement>("#task-schedule")!;
+  private opener: HTMLElement | undefined;
   private readonly form = document.querySelector<HTMLFormElement>("#schedule-form")!;
   private readonly title = document.querySelector<HTMLElement>("#schedule-title")!;
   private readonly frequency = document.querySelector<HTMLSelectElement>("#schedule-frequency")!;
@@ -28,6 +29,14 @@ export class TaskSchedule {
 
   constructor(private readonly request: WorkspaceRequest, private readonly changed: () => Promise<void>) {
     this.folder = new TaskFolder(request);
+    document.getElementById("schedule-close")?.addEventListener("click", () => this.dialog.close());
+    this.dialog.addEventListener("close", () => {
+      if (this.dialog.open) return;
+      this.task = undefined;
+      this.folder.reset();
+      if (this.opener?.getClientRects().length) this.opener.focus();
+      else document.getElementById("workspace-title")?.focus();
+    });
     this.frequency.addEventListener("change", () => this.displayFrequency());
     this.form.addEventListener("submit", (event) => {
       event.preventDefault();
@@ -40,11 +49,11 @@ export class TaskSchedule {
         const data = action === "set" ? { action, rule, revision: task.revision } : { action, rule };
         const result = await taskResponse<{ next: number[] }>(this.request(this.path(task), data));
         if (action === "set") {
-          await this.open(task);
           await this.changed();
-          this.status.textContent = "Repeat saved.";
+          await this.load(task);
+          if (this.task === task && this.dialog.open) this.status.textContent = "Repeat saved.";
         }
-        this.showDates(result.next, rule.zone);
+        if (this.task === task && this.dialog.open) this.showDates(result.next, rule.zone);
       });
     });
     this.pause.addEventListener("click", () => void this.change("pause"));
@@ -52,11 +61,28 @@ export class TaskSchedule {
   }
 
   async open(task: Task) {
+    const selected = { ...task };
+    this.task = selected;
+    this.folder.reset();
+    this.opener = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
+    this.title.textContent = "Repeat " + selected.title;
+    this.form.hidden = true;
+    this.upcoming.replaceChildren();
+    this.status.textContent = "Checking repeat settings…";
+    this.dialog.showModal();
+    await this.perform(() => this.load(selected));
+  }
+
+  close() {
+    this.dialog.close();
+  }
+
+  private async load(task: Task) {
+    if (this.task !== task || !this.dialog.open) return;
     const response = await taskResponse<{ schedule: Saved | null }>(this.request(this.path(task)));
-    this.task = task;
+    if (this.task !== task || !this.dialog.open) return;
     this.saved = response.schedule ?? undefined;
-    this.title.textContent = "Repeat " + task.title;
-    this.section.hidden = false;
+    this.form.hidden = false;
     const rule = this.saved?.rule;
     this.frequency.value = rule?.repeat.frequency ?? "weekly";
     this.time.value = rule?.time ?? "09:00";
@@ -83,8 +109,8 @@ export class TaskSchedule {
     if (!task) return;
     await this.perform(async () => {
       await taskResponse(this.request(this.path(task), { action }));
-      await this.open(task);
       await this.changed();
+      await this.load(task);
     });
   }
 

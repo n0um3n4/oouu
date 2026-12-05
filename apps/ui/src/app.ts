@@ -113,6 +113,7 @@ function viewFromAddress(): WorkspaceView {
 
 function renderWorkspace(focus = false) {
   const view = viewFromAddress();
+  if (view !== "tasks") taskSchedule.close();
   workspaceTitle.textContent = viewTitles[view];
   for (const screen of screens) screen.toggleAttribute("data-inactive", screen.dataset.view !== view);
   for (const link of viewLinks) {
@@ -156,6 +157,7 @@ function changeSession(next: Session) {
   session = next;
   displaySession();
   if (next.kind === "unpaired") {
+    taskSchedule.close();
     showSetup();
     importForm.hidden = true;
     importFile.value = "";

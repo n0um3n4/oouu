@@ -5,7 +5,7 @@ import type { Task } from "./task_library.js";
 type Rule = { port: string; prefix: string };
 
 export class TaskFolder {
-  private task?: Task;
+  private task: Task | undefined;
   private scopes: Rule[] = [];
   private readonly panel = document.querySelector<HTMLElement>("#folder-settings")!;
   private readonly status = document.querySelector<HTMLElement>("#folder-status")!;
@@ -29,9 +29,16 @@ export class TaskFolder {
     });
   }
 
+  reset() {
+    this.task = undefined;
+    this.panel.hidden = true;
+    this.form.hidden = true;
+  }
+
   async open(task: Task) {
     this.task = task;
     const state = await taskResponse<{ available: boolean; connected: boolean }>(this.request("/api/folder"));
+    if (this.task !== task) return;
     this.panel.hidden = !state.available;
     if (!state.available) return;
     this.connect.hidden = state.connected;
@@ -41,6 +48,7 @@ export class TaskFolder {
     if (!state.connected) return;
     const workflow = await taskResponse<Validation>(this.request("/api/workflows/validate", { source: task.source }));
     const rules = await taskResponse<{ rules: Rule[] }>(this.request("/api/tasks/" + task.id + "/watch"));
+    if (this.task !== task) return;
     this.scopes = rules.rules;
     const prior = this.port.value;
     this.port.replaceChildren(...workflow.graph.inputs.map((input) => {
@@ -62,9 +70,11 @@ export class TaskFolder {
     if (!task) return;
     try {
       await taskResponse(this.request("/api/folder", data));
+      if (this.task !== task) return;
       await this.open(task);
-      if ("action" in data && data.action === "watch") this.status.textContent = "File choice saved.";
+      if (this.task === task && "action" in data && data.action === "watch") this.status.textContent = "File choice saved.";
     } catch (error) {
+      if (this.task !== task) return;
       this.status.textContent = error instanceof Error ? error.message : "Could not change the folder settings.";
     }
   }
