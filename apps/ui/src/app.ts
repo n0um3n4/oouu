@@ -5,6 +5,7 @@ import {
 import type { ImportEmailDraft, Run, SetupReport } from "./contract.js";
 import { attachModelDownload } from "./model_downloads.js";
 import type { DownloadRequest } from "./model_downloads.js";
+import { icon, iconAction } from "./icons.js";
 
 const SESSION_KEY = "oouu.preview.session";
 
@@ -363,17 +364,18 @@ function runItem(run: Run, token: string): HTMLLIElement {
     : `${run.workflowId} · Retry of run ${run.retryOf}`;
   const status = document.createElement("span");
   status.className = `status ${run.status}`;
-  status.textContent = statusLabels[run.status];
+  status.append(icon(run.status === "succeeded" ? "check-circle" : "exclamation-triangle"),
+    statusLabels[run.status]);
   item.append(name, status, detail);
   const action = document.createElement("button");
   action.type = "button";
   if (run.status === "succeeded") {
-    action.textContent = "View preview";
+    iconAction(action, "eye", `View preview for run ${run.id}`, "View preview");
     action.addEventListener("click", () => {
       void perform(() => showPreview(run, token), "Could not verify this saved preview.");
     });
   } else if (run.status === "running" || run.status === "queued") {
-    action.textContent = "Cancel";
+    iconAction(action, "x-mark", `Cancel for run ${run.id}`, "Cancel");
     action.addEventListener("click", () => {
       void perform(async () => {
         await request(`/api/runs/${run.id}/cancel`, token, "POST");
@@ -382,7 +384,7 @@ function runItem(run: Run, token: string): HTMLLIElement {
       }, "Refresh run history to confirm the cancellation status.");
     });
   } else if (run.retryable) {
-    action.textContent = "Retry";
+    iconAction(action, "arrow-path", `Retry for run ${run.id}`, "Retry");
     let key: string | undefined;
     action.addEventListener("click", () => {
       void perform(async () => {
@@ -393,7 +395,6 @@ function runItem(run: Run, token: string): HTMLLIElement {
   } else {
     return item;
   }
-  action.setAttribute("aria-label", `${action.textContent} for run ${run.id}`);
   item.append(action);
   return item;
 }

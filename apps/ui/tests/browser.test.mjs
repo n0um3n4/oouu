@@ -422,12 +422,17 @@ test("Chromium pairs, reviews, cancels and safely recovers from errors", { timeo
 
   await startCoverage();
   await page.goto(origin);
+  assert.equal(await page.locator(".brand").evaluate((image) => image.naturalWidth), 192);
   await axe();
   await input.fill("B".repeat(43));
   await input.press("Enter");
   await message("Pairing code was rejected. Check the terminal or restart OOUU for a new code.");
   await input.fill(code);
   await input.press("Enter");
+  await refresh.hover();
+  assert.equal(await refresh.evaluate((node) => getComputedStyle(node, "::after").content), '"Refresh runs"');
+  await page.keyboard.press("Escape");
+  assert.equal(await refresh.evaluate((node) => getComputedStyle(node, "::after").content), "none");
   await view.click();
   await message("MXN 10.00");
   assert.equal(await page.getByRole("region", { name: "Linux preview setup" }).isVisible(), false);

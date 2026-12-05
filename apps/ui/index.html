@@ -3,12 +3,16 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>OOUU · Workflow previews</title>
+    <title>oouu</title>
     <link rel="stylesheet" href="/styles.css">
     <script type="module" src="/app.js"></script>
   </head>
   <body>
-    <header class="masthead"><div class="container">OOUU</div></header>
+    <!-- Heroicons -->
+    <header class="masthead"><div class="container">
+      <img class="brand" src="/brand.png" alt="" width="48" height="48">
+      <span>oouu</span>
+    </div></header>
     <main class="container">
       <h1>Workflow previews</h1>
       <form id="pairing">
@@ -19,7 +23,7 @@
           <div class="pair-fields">
             <input id="pairing-code" type="password" autocomplete="off" spellcheck="false"
                    required minlength="43" maxlength="43" aria-describedby="pair-hint">
-            <button type="submit">Pair browser</button>
+            <button type="submit"><svg class="icon" aria-hidden="true"><use href="#icon-link"></use></svg>Pair browser</button>
           </div>
         </fieldset>
       </form>
@@ -34,7 +38,7 @@
           </dl>
           <p id="setup-next" hidden>Run <code>make browser-setup-imports</code> to open setup and spreadsheet imports together.</p>
           <div id="setup-model-advice" hidden>
-            <h3>Model recommendation</h3>
+            <h3><svg class="icon ai" aria-hidden="true"><use href="#icon-sparkles"></use></svg>Model recommendation</h3>
             <p>Use the built-in workflows for bundled examples and sales summaries.</p>
             <p id="setup-evaluation-advice"></p>
           </div>
@@ -54,14 +58,14 @@
           <p>Start the setup preview again to refresh these checks.</p>
         </section>
         <form id="sales-import" aria-labelledby="import-title" hidden>
-          <h2 id="import-title">Summarize a sales file</h2>
+          <h2 id="import-title"><svg class="icon" aria-hidden="true"><use href="#icon-table-cells"></use></svg>Summarize a sales file</h2>
           <fieldset id="import-controls" aria-labelledby="import-title">
             <label for="import-file">Sales spreadsheet</label>
             <p id="import-hint">Choose a CSV or value-only XLSX up to 1 MiB with order ID, currency, and sale amount columns. Use MXN amounts.</p>
             <div class="import-fields">
               <input id="import-file" type="file" accept=".csv,.xlsx" required aria-describedby="import-hint">
-              <button id="submit-import" type="submit">Summarize file</button>
-              <button id="check-import" type="button" hidden>Check import</button>
+              <button id="submit-import" type="submit"><svg class="icon" aria-hidden="true"><use href="#icon-arrow-up-tray"></use></svg>Summarize file</button>
+              <button id="check-import" class="icon-action" type="button" aria-label="Check import" data-tip="Check import" hidden><svg class="icon" aria-hidden="true"><use href="#icon-arrow-path"></use></svg></button>
             </div>
           </fieldset>
           <p id="import-status" role="status"></p>
@@ -79,7 +83,7 @@
             <details id="import-report">
               <summary>Review report</summary>
               <pre id="import-report-text" class="report-text"></pre>
-              <p><a id="download-import-report">Download report (.txt)</a></p>
+              <p><a id="download-import-report"><svg class="icon" aria-hidden="true"><use href="#icon-arrow-down-tray"></use></svg>Download report (.txt)</a></p>
             </details>
             <details id="import-draft" hidden>
               <summary>Review email draft</summary>
@@ -88,7 +92,7 @@
                 <dt>Subject</dt><dd id="import-draft-subject"></dd>
               </dl>
               <pre id="import-draft-body" class="draft"></pre>
-              <p><a id="download-import-draft">Download email draft (.txt)</a></p>
+              <p><a id="download-import-draft"><svg class="icon" aria-hidden="true"><use href="#icon-arrow-down-tray"></use></svg>Download email draft (.txt)</a></p>
             </details>
           </div>
         </form>
@@ -98,9 +102,9 @@
             <div id="demo-controls" class="demo-controls" hidden>
               <label for="demo-choice">Bundled example</label>
               <select id="demo-choice"></select>
-              <button id="start-demo" type="button">Run example</button>
+              <button id="start-demo" type="button"><svg class="icon" aria-hidden="true"><use href="#icon-play"></use></svg>Run example</button>
             </div>
-            <button id="refresh" type="button">Refresh runs</button>
+            <button id="refresh" class="icon-action" type="button" aria-label="Refresh runs" data-tip="Refresh runs"><svg class="icon" aria-hidden="true"><use href="#icon-arrow-path"></use></svg></button>
             <ul id="runs" class="runs"></ul>
           </fieldset>
         </section>

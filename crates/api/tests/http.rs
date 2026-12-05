@@ -986,6 +986,8 @@ fn serves_only_the_bounded_ui_files_with_a_same_origin_policy() {
             "text/javascript",
         ),
         ("/styles.css", "styles.css", "text/css"),
+        ("/icons.js", "icons.js", "text/javascript"),
+        ("/brand.png", "brand.png", "image/png"),
     ];
     for (_, name, _) in assets {
         std::fs::write(root.join(name), name.as_bytes()).unwrap();
@@ -995,7 +997,8 @@ fn serves_only_the_bounded_ui_files_with_a_same_origin_policy() {
     for (path, name, media) in assets {
         let response = preview.request("GET", path, "");
         assert!(response.starts_with("HTTP/1.1 200 "));
-        assert!(response.contains(&format!("content-type: {media}; charset=utf-8")));
+        assert!(response.contains(&format!("content-type: {media}")));
+        assert!(response.contains("img-src 'self'"));
         assert!(response.contains("content-security-policy: default-src 'none';"));
         assert!(response.contains("frame-ancestors 'none'"));
         assert!(response.contains("cross-origin-resource-policy: same-origin"));

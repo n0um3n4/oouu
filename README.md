@@ -1,6 +1,7 @@
-<p style="text-align: center;">
-  <img src="00uu.ong" />
-</p>
+<img src="apps/ui/brand.png" alt="oouu" width="110" height="110">
+
+# oouu
+
 oouu runs on your computer and opens in your usual browser. Try a task with sample data, or summarize a sales spreadsheet and prepare an email draft from the result.
 
 ![oouu imports the bundled sales CSV, shows two rows totaling MXN 3.50, and opens the email draft.](docs/media/sales-import-demo.gif)

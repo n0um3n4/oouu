@@ -8,7 +8,7 @@ use hyper::body::Bytes;
 use crate::{Reply, response};
 
 const MAX_ASSET_BYTES: u64 = 64 * 1024;
-const ASSET_ROUTES: [(&str, &str, &str); 5] = [
+const ASSET_ROUTES: [(&str, &str, &str); 7] = [
     ("/", "index.html", "text/html; charset=utf-8"),
     ("/app.js", "app.js", "text/javascript; charset=utf-8"),
     (
@@ -22,6 +22,8 @@ const ASSET_ROUTES: [(&str, &str, &str); 5] = [
         "text/javascript; charset=utf-8",
     ),
     ("/styles.css", "styles.css", "text/css; charset=utf-8"),
+    ("/icons.js", "icons.js", "text/javascript; charset=utf-8"),
+    ("/brand.png", "brand.png", "image/png"),
 ];
 
 pub(crate) struct Assets(Vec<(&'static str, &'static str, Bytes)>);

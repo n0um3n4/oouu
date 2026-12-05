@@ -441,7 +441,7 @@ fn response(status: StatusCode, mime: &'static str, body: impl Into<Bytes>) -> R
     response.headers_mut().insert(
         CONTENT_SECURITY_POLICY,
         HeaderValue::from_static(
-            "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; \
+            "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; \
              form-action 'none'; base-uri 'none'; frame-ancestors 'none'",
         ),
     );

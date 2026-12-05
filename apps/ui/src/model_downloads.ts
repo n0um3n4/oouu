@@ -1,5 +1,6 @@
 import { parseModelDownload } from "./contract.js";
 import type { EvaluationCandidate, ModelDownload } from "./contract.js";
+import { icon, iconAction } from "./icons.js";
 
 export type DownloadRequest = (path: string, method: "GET" | "POST") => Promise<unknown>;
 
@@ -38,8 +39,16 @@ export function attachModelDownload(item: HTMLLIElement, candidate: EvaluationCa
 
   function setButton(label: string, next: Action) {
     action = next;
-    button.textContent = label;
-    button.setAttribute("aria-label", `${label} for ${id}`);
+    const accessible = `${label} for ${id}`;
+    if (label === "Download") {
+      button.classList.remove("icon-action");
+      button.setAttribute("aria-label", accessible);
+      button.replaceChildren(icon("arrow-down-tray"), label);
+    } else {
+      const name = next === "pause" ? "pause"
+        : next === "check" ? "arrow-path" : label === "Resume download" ? "play" : "check-circle";
+      iconAction(button, name, accessible, label);
+    }
   }
 
   function show({ status, receivedBytes }: ModelDownload) {
