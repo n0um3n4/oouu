@@ -9,7 +9,10 @@ use super::library::{Library, LibraryError, read_item};
 use super::queue::RequestKey;
 use super::{JournalError, open_control};
 use crate::artifact::{ArtifactId, ArtifactStore};
-use crate::oouu::{Compiled, RunOutput};
+use crate::oouu::{Admitted, Compiled, RunOutput};
+
+mod files;
+pub use files::FileSelection;
 
 pub(super) const VERSION: i64 = 11;
 pub(super) const MIGRATION: &str = "
@@ -82,6 +85,11 @@ pub struct Details {
     pub files: BTreeMap<String, String>,
     pub needs: Vec<crate::oouu::FileInput>,
     pub results: Vec<RunOutput>,
+}
+
+pub struct Work {
+    pub id: i64,
+    pub admitted: Admitted,
 }
 
 impl Library {
@@ -263,7 +271,7 @@ pub(super) fn enqueue(
             "You started this run."
         },
     )?;
-    event(connection, run, now, "Waiting for a file.")?;
+    files::attach_saved(connection, run, task, revision, now)?;
     Ok(run)
 }
 

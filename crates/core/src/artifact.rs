@@ -67,11 +67,39 @@ pub struct ArtifactRef {
 #[derive(Debug)]
 pub struct ArtifactStore {
     root: PathBuf,
+    limit: usize,
 }
 
 impl ArtifactStore {
     /// The caller supplies an existing local directory reserved for artifacts.
     pub fn open(root: &Path) -> io::Result<Self> {
+        Self::open_bounded(root, MAX_BLOB_BYTES)
+    }
+
+    /// Keep selected documents in their own private content store.
+    pub fn open_snapshots(state: &Path) -> io::Result<Self> {
+        let root = state.join("task-inputs");
+        let mut builder = fs::DirBuilder::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            builder.mode(0o700);
+        }
+        match builder.create(&root) {
+            Ok(()) => {}
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error),
+        }
+        if !fs::symlink_metadata(&root)?.is_dir() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "invalid task input directory",
+            ));
+        }
+        Self::open_bounded(&root, crate::sales_summary::MAX_SNAPSHOT_BYTES)
+    }
+
+    fn open_bounded(root: &Path, limit: usize) -> io::Result<Self> {
         let root = root.canonicalize()?;
         if !root.is_dir() {
             return Err(io::Error::new(
@@ -79,14 +107,14 @@ impl ArtifactStore {
                 "artifact root is not a directory",
             ));
         }
-        Ok(Self { root })
+        Ok(Self { root, limit })
     }
 
     pub fn publish(&self, bytes: &[u8]) -> io::Result<ArtifactRef> {
-        if bytes.len() > MAX_BLOB_BYTES {
+        if bytes.len() > self.limit {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
-                "artifact exceeds 64 KiB",
+                format!("artifact exceeds {} bytes", self.limit),
             ));
         }
         let id = ArtifactId::of(bytes);
@@ -120,7 +148,7 @@ impl ArtifactStore {
     pub fn read(&self, id: ArtifactId) -> io::Result<Vec<u8>> {
         let path = self.path(id);
         let metadata = fs::symlink_metadata(&path)?;
-        if !metadata.is_file() || metadata.len() > MAX_BLOB_BYTES as u64 {
+        if !metadata.is_file() || metadata.len() > self.limit as u64 {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 "artifact path contains an invalid blob",
@@ -129,9 +157,9 @@ impl ArtifactStore {
 
         let mut bytes = Vec::new();
         File::open(path)?
-            .take(MAX_BLOB_BYTES as u64 + 1)
+            .take(self.limit as u64 + 1)
             .read_to_end(&mut bytes)?;
-        if bytes.len() > MAX_BLOB_BYTES || ArtifactId::of(&bytes) != id {
+        if bytes.len() > self.limit || ArtifactId::of(&bytes) != id {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 "artifact bytes do not match the address",
