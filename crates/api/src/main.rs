@@ -3,6 +3,7 @@
 mod assets;
 mod demo_worker;
 mod history;
+mod model_downloads;
 mod sales_import;
 mod session;
 mod setup;
@@ -49,7 +50,7 @@ struct LocalService {
     history: Option<Arc<History>>,
     assets: Option<Assets>,
     imports: Option<Arc<SalesImports>>,
-    setup: Option<Bytes>,
+    setup: Option<setup::PreparedSetup>,
 }
 
 #[tokio::main(flavor = "current_thread")]
@@ -93,7 +94,7 @@ async fn run_preview() -> Result<(), Box<dyn Error>> {
         return Err(USAGE.into());
     }
     let setup = read_setup
-        .then(|| setup::response_body(io::stdin().lock()))
+        .then(|| setup::prepare(io::stdin().lock()))
         .transpose()?;
     let root = directory.as_deref().map(Path::new);
     let assets = ui
@@ -310,6 +311,18 @@ impl LocalService {
         if request.method() == Method::GET && request.uri() == "/health" {
             return json(StatusCode::OK, r#"{"status":"ok"}"#);
         }
+        if let Some(path) = path.and_then(|path| path.strip_prefix("/api/model-downloads/")) {
+            if !bearer(headers).is_some_and(|token| self.session.authorizes(token, now)) {
+                return unauthorized();
+            }
+            return self
+                .setup
+                .as_ref()
+                .and_then(|setup| setup.downloads.as_ref())
+                .map_or_else(not_found, |downloads| {
+                    downloads.reply(request.method(), path)
+                });
+        }
         if request.method() == Method::GET
             && let Some((assets, path)) = self.assets.as_ref().zip(path)
             && let Some(response) = assets.get(path)
@@ -337,7 +350,8 @@ impl LocalService {
                 }
                 let body = self
                     .setup
-                    .clone()
+                    .as_ref()
+                    .map(|setup| setup.body.clone())
                     .unwrap_or_else(|| Bytes::from_static(br#"{"report":null}"#));
                 json(StatusCode::OK, body)
             }

@@ -1,12 +1,15 @@
 //! Accept a bounded setup report from the trusted preview launcher.
 
 use std::io::{self, Read};
+use std::path::PathBuf;
 
 use hyper::body::Bytes;
 use oouu_core::hardware::observe_local_hardware;
 use oouu_core::model_candidate::evaluation_candidates;
 use oouu_core::model_recommendation::recommend_cpu_evaluation;
 use serde::{Deserialize, Serialize};
+
+use crate::model_downloads::{DownloadTools, ModelDownloads};
 
 const MAX_REPORT_BYTES: u64 = 8 * 1024;
 
@@ -16,6 +19,8 @@ struct SetupReport {
     schema_version: u8,
     storage: Check<Storage>,
     docker: Check<Docker>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    model_storage: Option<Check<ModelStorage>>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -39,7 +44,21 @@ struct Docker {
     required_container_memory_bytes: u64,
 }
 
-pub(crate) fn response_body(source: impl Read) -> io::Result<Bytes> {
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ModelStorage {
+    directory: PathBuf,
+    available_bytes: u64,
+    #[serde(skip_serializing)]
+    tools: DownloadTools,
+}
+
+pub(crate) struct PreparedSetup {
+    pub(crate) body: Bytes,
+    pub(crate) downloads: Option<ModelDownloads>,
+}
+
+pub(crate) fn prepare(source: impl Read) -> io::Result<PreparedSetup> {
     let mut input = Vec::new();
     source.take(MAX_REPORT_BYTES + 1).read_to_end(&mut input)?;
     if input.len() as u64 > MAX_REPORT_BYTES {
@@ -58,7 +77,16 @@ pub(crate) fn response_body(source: impl Read) -> io::Result<Bytes> {
         "evaluation_candidates": candidates,
         "evaluation_recommendation": recommend_cpu_evaluation(&hardware, &candidates),
     });
-    Ok(serde_json::to_vec(&response)?.into())
+    let body = serde_json::to_vec(&response)?.into();
+    let downloads = report.model_storage.and_then(|check| match check {
+        Check::Passed { details } => Some(ModelDownloads::new(
+            details.directory,
+            details.tools,
+            candidates,
+        )),
+        Check::Blocked { .. } => None,
+    });
+    Ok(PreparedSetup { body, downloads })
 }
 
 fn invalid(message: &str) -> io::Error {
@@ -79,13 +107,14 @@ mod tests {
         });
         let input = serde_json::to_vec(&report).unwrap();
         let enclosed: Value =
-            serde_json::from_slice(&response_body(input.as_slice()).unwrap()).unwrap();
+            serde_json::from_slice(&prepare(input.as_slice()).unwrap().body).unwrap();
         assert_eq!(enclosed["report"], report);
 
         report["schema_version"] = json!(2);
         let input = serde_json::to_vec(&report).unwrap();
         assert!(
-            response_body(input.as_slice())
+            prepare(input.as_slice())
+                .map(|setup| setup.body)
                 .unwrap_err()
                 .to_string()
                 .contains("version")
@@ -101,7 +130,10 @@ mod tests {
             &[b' '; MAX_REPORT_BYTES as usize + 1],
         ] {
             assert_eq!(
-                response_body(invalid_payload).unwrap_err().kind(),
+                prepare(invalid_payload)
+                    .map(|setup| setup.body)
+                    .unwrap_err()
+                    .kind(),
                 io::ErrorKind::InvalidData
             );
         }

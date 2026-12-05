@@ -1,0 +1,314 @@
+//! Supervise one user-authorized catalog transfer per preview service.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use hyper::{Method, StatusCode};
+use oouu_core::model_candidate::{CpuCandidate, ModelCandidate};
+use serde::{Deserialize, Serialize};
+use tokio::process::{Child, Command};
+use tokio::sync::oneshot;
+use tokio::time::timeout;
+
+use crate::{Reply, json, not_found};
+
+const DOWNLOAD_DEADLINE: Duration = Duration::from_secs(30 * 60);
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct DownloadTools {
+    source: PathBuf,
+    python: PathBuf,
+    setpriv: PathBuf,
+    cache_identity: String,
+}
+
+pub(crate) struct ModelDownloads {
+    directory: PathBuf,
+    tools: DownloadTools,
+    catalog: [ModelCandidate; 2],
+    state: Arc<Mutex<Transfers>>,
+}
+
+#[derive(Default)]
+struct Transfers {
+    active: Option<Active>,
+    outcome: [Option<Status>; 2],
+}
+
+struct Active {
+    index: usize,
+    pause: Option<oneshot::Sender<()>>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum Status {
+    Ready,
+    Saved,
+    Downloading,
+    Pausing,
+    Paused,
+    Verified,
+    TransferFailed,
+    IntegrityFailed,
+    StorageFull,
+    Busy,
+    Unavailable,
+}
+
+impl Status {
+    // Exit status contract of scripts.download_model.DownloadExit.
+    fn from_exit(code: Option<i32>) -> Self {
+        match code {
+            Some(0) => Self::Verified,
+            Some(10) => Self::TransferFailed,
+            Some(11) => Self::IntegrityFailed,
+            Some(12) => Self::StorageFull,
+            Some(13) => Self::Busy,
+            _ => Self::Unavailable,
+        }
+    }
+}
+
+#[derive(Serialize)]
+struct Snapshot {
+    status: Status,
+    received_bytes: u64,
+    size_bytes: u64,
+}
+
+impl ModelDownloads {
+    pub(crate) fn new(
+        directory: PathBuf,
+        tools: DownloadTools,
+        catalog: [ModelCandidate; 2],
+    ) -> Self {
+        Self {
+            directory,
+            tools,
+            catalog,
+            state: Arc::default(),
+        }
+    }
+
+    pub(crate) fn reply(&self, method: &Method, path: &str) -> Reply {
+        let id = path.strip_suffix("/pause").unwrap_or(path);
+        let Some(index) = self
+            .catalog
+            .iter()
+            .position(|candidate| candidate.id() == id)
+        else {
+            return not_found();
+        };
+        let code = match (method, path == id) {
+            (&Method::GET, true) => StatusCode::OK,
+            (&Method::POST, true) => self.start(index),
+            (&Method::POST, false) => self.pause(index),
+            _ => return not_found(),
+        };
+        json(
+            code,
+            serde_json::to_vec(&self.snapshot(index)).expect("serialize model download status"),
+        )
+    }
+
+    fn start(&self, index: usize) -> StatusCode {
+        let mut state = self.state.lock().unwrap();
+        if state.active.is_some() {
+            return StatusCode::CONFLICT;
+        }
+        let tools = &self.tools;
+        let kind = [CpuCandidate::Small, CpuCandidate::Reference][index];
+        let child = Command::new(&tools.setpriv)
+            .args(["--pdeathsig", "KILL", "--"])
+            .arg(&tools.python)
+            .args([
+                "-B",
+                "-E",
+                "-S",
+                "-m",
+                "scripts.download_model",
+                kind.cli_name(),
+            ])
+            .arg(&self.directory)
+            .arg(&tools.cache_identity)
+            .arg(std::process::id().to_string())
+            .current_dir(&tools.source)
+            .env_clear()
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .kill_on_drop(true)
+            .spawn();
+        let Ok(child) = child else {
+            state.outcome[index] = Some(Status::Unavailable);
+            return StatusCode::SERVICE_UNAVAILABLE;
+        };
+        let (send, receive) = oneshot::channel();
+        state.active = Some(Active {
+            index,
+            pause: Some(send),
+        });
+        let shared = Arc::clone(&self.state);
+        tokio::spawn(async move {
+            let outcome = supervise(child, receive, DOWNLOAD_DEADLINE).await;
+            let mut state = shared.lock().unwrap();
+            state.outcome[index] = Some(outcome);
+            state.active = None;
+        });
+        StatusCode::ACCEPTED
+    }
+
+    fn pause(&self, index: usize) -> StatusCode {
+        let mut state = self.state.lock().unwrap();
+        match state.active.as_mut().filter(|active| active.index == index) {
+            Some(active) => {
+                if let Some(send) = active.pause.take() {
+                    let _ = send.send(());
+                }
+                StatusCode::ACCEPTED
+            }
+            None => StatusCode::CONFLICT,
+        }
+    }
+
+    fn snapshot(&self, index: usize) -> Snapshot {
+        let state = self.state.lock().unwrap();
+        let candidate = &self.catalog[index];
+        let name = candidate.artifact_name();
+        let size_bytes = candidate.size_bytes();
+        let saved = file_size(&self.directory.join(&name)) == size_bytes;
+        let received_bytes = if saved {
+            size_bytes
+        } else {
+            file_size(&self.directory.join(format!("{name}.part"))).min(size_bytes)
+        };
+        let active = state.active.as_ref().filter(|active| active.index == index);
+        let status = match active {
+            Some(active) if active.pause.is_some() => Status::Downloading,
+            Some(_) => Status::Pausing,
+            None => state.outcome[index]
+                .filter(|status| *status != Status::Verified || saved)
+                .unwrap_or(if saved { Status::Saved } else { Status::Ready }),
+        };
+        Snapshot {
+            status,
+            received_bytes,
+            size_bytes,
+        }
+    }
+}
+
+fn file_size(path: &Path) -> u64 {
+    match fs::symlink_metadata(path) {
+        Ok(info) if info.is_file() => info.len(),
+        _ => 0,
+    }
+}
+
+async fn supervise(mut child: Child, pause: oneshot::Receiver<()>, deadline: Duration) -> Status {
+    let status = tokio::select! {
+        biased;
+        result = timeout(deadline, child.wait()) => match result {
+            Ok(Ok(exit)) => Status::from_exit(exit.code()),
+            Ok(Err(_)) => Status::Unavailable,
+            Err(_) => Status::TransferFailed,
+        },
+        _ = pause => Status::Paused,
+    };
+    let _ = child.kill().await;
+    status
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use oouu_core::model_candidate::evaluation_candidates;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[tokio::test]
+    async fn admits_one_pinned_download_and_releases_it_after_pause() {
+        let directory = tempfile::tempdir().unwrap();
+        let worker = directory.path().join("fixture-downloader");
+        fs::write(&worker, "#!/bin/sh\nexec sleep 30\n").unwrap();
+        fs::set_permissions(&worker, fs::Permissions::from_mode(0o700)).unwrap();
+        let downloads = ModelDownloads::new(
+            directory.path().into(),
+            DownloadTools {
+                source: directory.path().into(),
+                python: PathBuf::new(),
+                setpriv: worker.clone(),
+                cache_identity: String::new(),
+            },
+            evaluation_candidates().unwrap(),
+        );
+        let candidate = &downloads.catalog[0];
+        let id = candidate.id();
+        let file = directory.path().join(candidate.artifact_name());
+        fs::write(file.with_extension("gguf.part"), b"part").unwrap();
+        assert_eq!(downloads.snapshot(0).received_bytes, 4);
+        assert_eq!(downloads.reply(&Method::GET, id).status(), StatusCode::OK);
+        assert_eq!(
+            downloads
+                .reply(&Method::GET, &format!("{id}/pause"))
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            downloads.reply(&Method::POST, "unknown").status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            downloads.reply(&Method::POST, id).status(),
+            StatusCode::ACCEPTED
+        );
+        assert_eq!(downloads.snapshot(0).status, Status::Downloading);
+        assert_eq!(downloads.start(1), StatusCode::CONFLICT);
+        assert_eq!(downloads.pause(1), StatusCode::CONFLICT);
+        assert_eq!(downloads.pause(0), StatusCode::ACCEPTED);
+        assert_eq!(downloads.pause(0), StatusCode::ACCEPTED);
+        assert_eq!(downloads.snapshot(0).status, Status::Pausing);
+        timeout(Duration::from_secs(2), async {
+            while downloads.snapshot(0).status != Status::Paused {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+        downloads.state.lock().unwrap().outcome[0] = Some(Status::Verified);
+        assert_eq!(downloads.snapshot(0).status, Status::Ready);
+        fs::File::create(file)
+            .unwrap()
+            .set_len(candidate.size_bytes())
+            .unwrap();
+        assert_eq!(downloads.snapshot(1).status, Status::Ready);
+        assert_eq!(downloads.snapshot(0).status, Status::Verified);
+        assert_eq!(downloads.snapshot(0).received_bytes, candidate.size_bytes());
+        fs::remove_file(worker).unwrap();
+        assert_eq!(downloads.start(0), StatusCode::SERVICE_UNAVAILABLE);
+    }
+
+    #[tokio::test]
+    async fn bounds_transfer_time_and_interprets_worker_results() {
+        for (command, duration, expected) in [
+            ("exit 11", Duration::from_secs(2), Status::IntegrityFailed),
+            (
+                "exec sleep 30",
+                Duration::from_millis(10),
+                Status::TransferFailed,
+            ),
+        ] {
+            let child = Command::new("/bin/sh")
+                .args(["-c", command])
+                .kill_on_drop(true)
+                .spawn()
+                .unwrap();
+            let (_send, receive) = oneshot::channel();
+            assert_eq!(supervise(child, receive, duration).await, expected);
+        }
+    }
+}

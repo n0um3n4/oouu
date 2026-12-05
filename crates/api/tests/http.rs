@@ -125,6 +125,7 @@ fn setup_report_requires_pairing_and_the_listener_origin() {
     let report = serde_json::json!({
         "schema_version": 1,
         "storage": {"status": "blocked", "action": "Choose a writable local directory."},
+        "model_storage": {"status": "blocked", "action": "Choose a private model folder."},
         "docker": {"status": "passed", "details": {
             "engine_version": "28.5.2",
             "engine_memory_bytes": 536_870_912,
@@ -138,7 +139,12 @@ fn setup_report_requires_pairing_and_the_listener_origin() {
             .request("GET", route, "")
             .starts_with("HTTP/1.1 401 ")
     );
+    let download_route = "/api/model-downloads/unknown";
+    let unpaired = preview.request("GET", download_route, "");
+    assert!(unpaired.starts_with("HTTP/1.1 401 "));
     let auth = preview.pair();
+    let paired = preview.request("GET", download_route, &auth);
+    assert!(paired.starts_with("HTTP/1.1 404 "));
     let wrong_origin = format!("{auth}Origin: https://example.invalid\r\n");
     assert!(
         preview

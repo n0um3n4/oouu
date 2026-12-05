@@ -30,6 +30,13 @@ impl FromStr for CpuCandidate {
 }
 
 impl CpuCandidate {
+    pub const fn cli_name(self) -> &'static str {
+        match self {
+            Self::Small => "qwen2.5-0.5b-q4-k-m",
+            Self::Reference => "qwen2.5-1.5b-q4-k-m",
+        }
+    }
+
     pub fn manifest(self) -> Result<ModelCandidate, serde_json::Error> {
         let manifest = match self {
             Self::Small => SMALL_MANIFEST,
@@ -77,6 +84,14 @@ pub fn evaluation_candidates() -> Result<[ModelCandidate; 2], serde_json::Error>
 impl ModelCandidate {
     pub fn id(&self) -> &str {
         &self.id
+    }
+
+    pub fn artifact_name(&self) -> String {
+        format!("{}.gguf", self.sha256)
+    }
+
+    pub const fn size_bytes(&self) -> u64 {
+        self.size_bytes
     }
 
     pub fn verify_bytes(&self, input: impl Read) -> io::Result<VerifiedCandidate<'_>> {
