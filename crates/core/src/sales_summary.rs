@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::artifact::ArtifactId;
 
 mod csv_snapshot;
+pub use csv_snapshot::SalesRows;
 
 pub const MAX_SUMMARY_BYTES: usize = 64 * 1024;
 pub const MAX_SNAPSHOT_BYTES: usize = 1024 * 1024;
@@ -64,7 +65,7 @@ struct CsvSummary {
     total: String,
 }
 
-#[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 struct SourceColumns<T> {
     order_id: T,
@@ -120,6 +121,10 @@ impl Report {
 }
 
 impl SalesSummary {
+    pub fn summarize_csv(source: &[u8]) -> io::Result<Self> {
+        SalesRows::read(source)?.summarize()
+    }
+
     pub(crate) fn matches(&self, format: SalesFormat, source: ArtifactId) -> bool {
         let (expected, digest) = match &self.0 {
             Report::Csv(report) => (SalesFormat::Csv, &report.source_sha256),
