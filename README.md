@@ -8,13 +8,15 @@ oouu runs on your computer and opens in your usual browser. Try a task with samp
 
 ## Start the Docker preview
 
-The Linux x86-64 Docker bundle keeps your tasks, schedules, and results between starts. In the folder with the bundle’s compose.yaml, run:
+The Linux x86-64 Docker bundle keeps your tasks, schedules, and results between starts. Open the folder containing **compose.yaml** and run this command.
 
-    docker compose up
+```sh
+docker compose up
+```
 
 Open the address printed by oouu and enter the pairing code. Leave oouu running for scheduled tasks. Press **Ctrl+C** to stop and use the same bundle to start again.
 
-If you have the source folder, build the bundle once with **make package-preview**. It prints the command to start oouu. Building needs internet access to fetch the pinned images and dependencies. Starting the built bundle uses the images already on your computer.
+If you have the source folder, build the bundle once with **make package-preview**. It prints the command to start oouu. Building needs internet access to fetch the pinned images and dependencies. Starting the built bundle uses the images already on your computer. If someone shared a bundle with you, run **docker load -i images.tar** from its folder once to load the images.
 
 ## Local browser preview
 

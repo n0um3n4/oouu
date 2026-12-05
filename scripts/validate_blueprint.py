@@ -122,8 +122,8 @@ def validate_backlog() -> dict:
         visit(story_id)
     rfcs = list((ROOT / "docs" / "rfcs").glob("RFC-*.md"))
     adrs = list((ROOT / "docs" / "adrs").glob("ADR-*.md"))
-    if len(rfcs) != 8 or len(adrs) != 14:
-        raise AssertionError("expected 8 RFCs and 14 ADRs")
+    if len(rfcs) != 8 or len(adrs) != 15:
+        raise AssertionError("expected 8 RFCs and 15 ADRs")
     return {"epics": len(epics), "stories": len(stories),
             "dependency_edges": sum(map(len, graph.values())),
             "rfcs": len(rfcs), "adrs": len(adrs)}

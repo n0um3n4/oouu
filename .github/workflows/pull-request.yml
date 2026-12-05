@@ -79,3 +79,5 @@ jobs:
         run: make readme-gif-check PYTHON="$RUNNER_TEMP/policy-venv/bin/python"
       - name: Verify the offline two-service Compose preview
         run: make compose-preview-check PYTHON="$RUNNER_TEMP/policy-venv/bin/python"
+      - name: Verify the packaged preview and watched-folder schedule
+        run: make package-preview-check PYTHON="$RUNNER_TEMP/policy-venv/bin/python"

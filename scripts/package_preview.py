@@ -3,6 +3,7 @@
 import argparse
 from pathlib import Path
 import shutil
+import subprocess
 
 from scripts.check_fixture_container import ROOT, WORKER_FILES, build_image
 from scripts.check_preview_compose import require_local_docker, require_worker_host
@@ -16,10 +17,12 @@ def app_sources(root: Path) -> tuple[str, ...]:
     )
 
 
-def package(output: Path, root: Path = ROOT) -> None:
+def package(output: Path, root: Path = ROOT, *, export_images: bool = False) -> None:
     engine = require_local_docker()
     environment = engine.environment()
-    require_worker_host(environment, compose=True)
+    report = require_worker_host(environment, compose=True)
+    if report["engine_architecture"] not in {"x86_64", "amd64"}:
+        raise SystemExit("Use a Linux x86-64 Docker engine for this preview bundle.")
     app = build_image(root, dockerfile="deploy/app.Dockerfile", files=app_sources(root),
                       network="default", timeout=900, env=environment)
     spreadsheet = build_image(
@@ -37,10 +40,16 @@ def package(output: Path, root: Path = ROOT) -> None:
         f"OOUU_APP_IMAGE={app}\nOOUU_SPREADSHEET_IMAGE={spreadsheet}\nOOUU_FOLDER_IMAGE={folder}\n",
         encoding="ascii",
     )
+    if export_images:
+        subprocess.run(
+            ["docker", "image", "save", "--output", str(output / "images.tar"), app, spreadsheet, folder],
+            env=environment, timeout=180, check=True,
+        )
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--export-images", action="store_true")
     options = parser.parse_args()
-    package(options.output)
+    package(options.output, export_images=options.export_images)

@@ -180,7 +180,7 @@ benchmark:
 OOUU_PACKAGE_DIR ?= dist/oouu-docker
 
 package-preview: ## Build an immutable local Docker Compose bundle.
-	"$(PYTHON)" -B -m scripts.package_preview "$(OOUU_PACKAGE_DIR)"
+	"$(PYTHON)" -B -m scripts.package_preview "$(OOUU_PACKAGE_DIR)" --export-images
 	@printf 'Start oouu with docker compose --project-directory %s up\n' "$(OOUU_PACKAGE_DIR)"
 
 package-preview-check: ## Exercise the packaged browser and the isolated spreadsheet worker.
@@ -189,9 +189,7 @@ package-preview-check: ## Exercise the packaged browser and the isolated spreads
 	"$(PYTHON)" -B -m scripts.package_preview "$$oouu_test_package/compose" && \
 	"$(PYTHON)" -B -m scripts.check_packaged_preview "$$oouu_test_package/compose" --watch
 
-docker-check:
-	@printf '%s\n' 'BLOCKED: deploy/compose.reference.yaml is a design template; release images and product services do not exist.'
-	@exit 2
+docker-check: package-preview-check ## Verify the local Docker preview.
 
 clean: ## Delete reproducible packaging and Python caches only; never user/model data.
 	"$(PYTHON)" -c 'from pathlib import Path; import shutil; shutil.rmtree("dist", ignore_errors=True); [shutil.rmtree(p, ignore_errors=True) for d in ("tools", "scripts", "tests") for p in Path(d).rglob("__pycache__")]'

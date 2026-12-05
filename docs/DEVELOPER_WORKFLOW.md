@@ -42,6 +42,12 @@ Contributors need Python 3.12+ and GNU Make for blueprint work. End users of the
 
 Install the Rust measurement tool with `cargo install cargo-llvm-cov --version 0.8.5 --locked`. The preview's stable Rust toolchain measures lines and regions. For branch instrumentation, install `rustup toolchain install nightly-2026-06-30 --profile minimal --component llvm-tools`. The browser check measures the emitted contract module with Node and the emitted application module with Chromium. The supported-browser matrix remains release work.
 
+## Verify the browser demo and Docker bundle
+
+Use **make readme-gif** after changing application logic or the interface. Run **make readme-gif-check** to reconstruct the same walkthrough from synthetic files. The image records the exact source fingerprint and the check compares the visible frames.
+
+Run **make package-preview-check** to build and load the pinned Linux images, start a disposable Compose project, verify a spreadsheet import, reopen a completed task after restart, and run a repeat from a read-only watched folder. Run **make package-preview** to keep a local bundle.
+
 ## Review model benchmark evidence
 
 Audit the four bundled Linux CPU reports against the pinned inputs and recompute each held-out grade.
@@ -59,7 +65,7 @@ cargo build --locked -p oouu-core --bin sales_fixture
 target/debug/sales_fixture copy-state "$HOME/oouu-history" /path/to/backups
 ```
 
-To recover, run the same copy command with the verified backup as its input and a separate existing destination folder. Pass the new path printed by the command to the launcher using `--state-dir`.
+To recover, run the same copy command with the verified backup as its input and a separate existing destination folder. Pass the new path printed by the command to the launcher using `--state-dir`. Open **Repeat** to resume saved schedules and reconnect any watched folder after recovery.
 
 ## Planned repository layout
 
