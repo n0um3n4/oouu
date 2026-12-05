@@ -20,6 +20,7 @@ RUN --network=none --mount=type=bind,target=/inputs --mount=type=cache,id=oouu-r
 FROM docker.io/library/debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 RUN apt-get update \
     && apt-get install -y --no-install-recommends --only-upgrade libzstd1=1.5.7+dfsg-1+deb13u1 \
+        libssl3t64=3.5.10-1~deb13u1 openssl-provider-legacy=3.5.10-1~deb13u1 \
     && rm -rf /var/lib/apt/lists/*
 RUN install -d -m 0700 -o 10001 -g 10001 /state /ipc /web /model-ipc /models
 COPY --from=build /oouu-api /usr/local/bin/oouu-api
