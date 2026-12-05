@@ -1,6 +1,4 @@
-<img src="apps/ui/brand.png" alt="oouu" width="110" height="110">
-
-# oouu
+<img align-center style="margin:0 auto;" src="apps/ui/brand.png" alt="oouu" width="110" height="110">
 
 oouu runs on your computer and opens in your usual browser. Try a task with sample data, or summarize a sales spreadsheet and prepare an email draft from the result.
 
