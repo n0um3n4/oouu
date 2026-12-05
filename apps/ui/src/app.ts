@@ -42,7 +42,7 @@ const screens = workspace.querySelectorAll<HTMLElement>("[data-view]");
 const viewLinks = workspace.querySelectorAll<HTMLAnchorElement>(".workspace-nav a");
 const tasksPanel = element("task-library", HTMLElement);
 const workflowPanel = element("workflow-editor", HTMLDetailsElement);
-const activityPanel = element("task-activity", HTMLDetailsElement);
+const activityPanel = element("task-activity", HTMLElement);
 const taskLibraryNote = element("task-library-note", HTMLElement);
 const settingsNote = element("settings-note", HTMLElement);
 const setupGuide = element("setup-guide", HTMLElement);
@@ -81,6 +81,7 @@ const importFields = {
   digest: element("import-digest", HTMLElement),
 };
 const importColumns = element("import-columns", HTMLDListElement);
+const importEvidence = element("import-evidence", HTMLDetailsElement);
 const importColumnFields = {
   orderId: element("import-order-column", HTMLElement),
   currency: element("import-currency-column", HTMLElement),
@@ -122,7 +123,7 @@ function renderWorkspace(focus = false) {
   }
   if (view === "tasks" && !tasksPanel.hidden) void taskLibrary.activate();
   if (view === "workflows") workflowPanel.open = true;
-  activityPanel.open = view === "activity" && !activityPanel.hidden;
+  taskActivity.setActive(view === "activity" && !activityPanel.hidden);
   if (focus) workspaceTitle.focus();
 }
 
@@ -158,6 +159,7 @@ function changeSession(next: Session) {
   displaySession();
   if (next.kind === "unpaired") {
     taskSchedule.close();
+    taskActivity.setActive(false);
     showSetup();
     importForm.hidden = true;
     importFile.value = "";
@@ -290,6 +292,7 @@ function updateImportDraft(draft?: ImportEmailDraft) {
 function clearImportSummary() {
   importSummary.hidden = true;
   importColumns.hidden = true;
+  importEvidence.open = false;
   for (const field of [...Object.values(importFields), ...Object.values(importColumnFields)]) {
     field.textContent = "";
   }

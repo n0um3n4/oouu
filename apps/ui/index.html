@@ -78,15 +78,16 @@
           <p id="import-status" role="status"></p>
           <div id="import-summary" hidden>
             <p id="import-total" class="total"></p>
-            <dl>
-              <dt>Rows</dt><dd id="import-rows"></dd>
-              <dt>Source SHA-256</dt><dd id="import-digest" class="digest"></dd>
-            </dl>
-            <dl id="import-columns" hidden>
-              <dt>Order ID column</dt><dd id="import-order-column"></dd>
-              <dt>Currency column</dt><dd id="import-currency-column"></dd>
-              <dt>Sale amount column</dt><dd id="import-amount-column"></dd>
-            </dl>
+            <dl><dt>Rows</dt><dd id="import-rows"></dd></dl>
+            <details id="import-evidence">
+              <summary>Source details</summary>
+              <dl><dt>Source SHA-256</dt><dd id="import-digest" class="digest"></dd></dl>
+              <dl id="import-columns" hidden>
+                <dt>Order ID column</dt><dd id="import-order-column"></dd>
+                <dt>Currency column</dt><dd id="import-currency-column"></dd>
+                <dt>Sale amount column</dt><dd id="import-amount-column"></dd>
+              </dl>
+            </details>
             <details id="import-report">
               <summary>Review report</summary>
               <pre id="import-report-text" class="report-text"></pre>
@@ -173,13 +174,21 @@
             </form>
           </section>
         </dialog>
-        <details id="task-activity" class="workspace-panel" data-view="activity" data-inactive hidden>
-          <summary>Task runs</summary>
-          <label>Find a run <input type="search" id="task-activity-filter"></label>
-          <p id="task-activity-status" role="status"></p>
-          <ol id="task-activity-list" class="runs"></ol>
-          <section id="task-activity-detail" aria-label="Selected run"></section>
-        </details>
+        <section id="task-activity" class="workspace-panel" aria-labelledby="task-activity-title" data-view="activity" data-inactive hidden>
+          <h2 id="task-activity-title">Task runs</h2>
+          <div class="activity-layout">
+            <div>
+              <label>Find a run <input type="search" id="task-activity-filter"></label>
+              <ol id="task-activity-list" class="activity-list"></ol>
+            </div>
+            <div class="activity-selection">
+              <p id="task-activity-status" role="status"></p>
+              <section id="task-activity-detail" aria-label="Selected run">
+                <p>Choose a run to see what happened.</p>
+              </section>
+            </div>
+          </div>
+        </section>
         <details id="workflow-editor" class="workspace-panel" data-view="workflows" data-inactive>
           <summary>Workflow steps</summary>
           <form id="task-definition" hidden>
@@ -216,39 +225,44 @@
           </details>
           <p id="workflow-status" role="status"></p>
         </details>
-        <section aria-labelledby="history-title" class="history" data-view="activity" data-inactive>
-          <h2 id="history-title" tabindex="-1">Run history</h2>
-          <fieldset id="run-controls" aria-labelledby="history-title">
-            <button id="refresh" class="icon-action" type="button" aria-label="Refresh runs" data-tip="Refresh runs"><svg class="icon" aria-hidden="true"><use href="#icon-arrow-path"></use></svg></button>
-            <ul id="runs" class="runs"></ul>
-          </fieldset>
-        </section>
-        <section class="review" data-view="activity" data-inactive aria-labelledby="preview-title">
-          <h2 id="preview-title">Saved preview</h2>
-          <p id="preview-hint">Choose a completed run to review its results.</p>
-          <div id="demo-report" hidden>
-            <h3 id="demo-title"></h3>
-            <div id="demo-result"></div>
-            <details>
-              <summary>Source files and SHA-256 digests</summary>
-              <ul id="demo-sources" class="digest"></ul>
-            </details>
-          </div>
-          <div id="preview" hidden>
-            <p id="total" class="total"></p>
-            <dl>
-              <dt>Rows</dt><dd id="row-count"></dd>
-              <dt>Source</dt><dd id="source"></dd>
-              <dt>Source SHA-256</dt><dd id="source-digest" class="digest"></dd>
-            </dl>
-            <h3>Email draft</h3>
-            <dl>
-              <dt>To</dt><dd id="recipient"></dd>
-              <dt>Subject</dt><dd id="subject"></dd>
-            </dl>
-            <pre id="draft-body" class="draft"></pre>
-          </div>
-        </section>
+        <div class="saved-runs-layout" data-view="activity" data-inactive>
+          <section aria-labelledby="history-title" class="history">
+            <h2 id="history-title" tabindex="-1">Run history</h2>
+            <fieldset id="run-controls" aria-labelledby="history-title">
+              <button id="refresh" class="icon-action" type="button" aria-label="Refresh runs" data-tip="Refresh runs"><svg class="icon" aria-hidden="true"><use href="#icon-arrow-path"></use></svg></button>
+              <ul id="runs" class="runs"></ul>
+            </fieldset>
+          </section>
+          <section class="review" aria-labelledby="preview-title">
+            <h2 id="preview-title">Saved preview</h2>
+            <p id="preview-hint">Choose a completed run to review its results.</p>
+            <div id="demo-report" hidden>
+              <h3 id="demo-title"></h3>
+              <div id="demo-result"></div>
+              <details>
+                <summary>Source details</summary>
+                <ul id="demo-sources" class="digest"></ul>
+              </details>
+            </div>
+            <div id="preview" hidden>
+              <p id="total" class="total"></p>
+              <dl>
+                <dt>Rows</dt><dd id="row-count"></dd>
+                <dt>Source</dt><dd id="source"></dd>
+              </dl>
+              <details>
+                <summary>Source details</summary>
+                <dl><dt>Source SHA-256</dt><dd id="source-digest" class="digest"></dd></dl>
+              </details>
+              <h3>Email draft</h3>
+              <dl>
+                <dt>To</dt><dd id="recipient"></dd>
+                <dt>Subject</dt><dd id="subject"></dd>
+              </dl>
+              <pre id="draft-body" class="draft"></pre>
+            </div>
+          </section>
+        </div>
       </div>
     </main>
   </body>

@@ -611,3 +611,92 @@ button:disabled {
   padding-block-start: .75rem;
   border-block-start: 1px solid var(--line);
 }
+
+.activity-layout, .saved-runs-layout {
+  display: grid;
+  grid-template-columns: minmax(12rem, .9fr) minmax(0, 1.5fr);
+  gap: 1rem;
+  align-items: start;
+}
+
+#task-activity-filter {
+  inline-size: 100%;
+}
+
+.activity-list, .activity-timeline {
+  list-style: none;
+  margin-block: .75rem;
+  padding: 0;
+}
+
+.activity-list > li {
+  margin-block-end: .65rem;
+  overflow-wrap: anywhere;
+}
+
+.activity-list button[data-run] {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  justify-items: start;
+  width: 100%;
+  text-align: start;
+  background: var(--field);
+  border-color: var(--control-line);
+}
+
+.activity-list button[aria-pressed="true"] {
+  background: var(--raised);
+  border-inline-start: 3px solid var(--teal);
+}
+
+.activity-list .status {
+  grid-column: 2;
+}
+
+.activity-list :is(.waiting, .finished) {
+  color: var(--inverse);
+}
+
+.activity-list .waiting {
+  background: var(--orange);
+}
+
+.activity-list .finished {
+  background: var(--teal);
+}
+
+.activity-layout time {
+  display: block;
+  margin-block: .25rem;
+  color: var(--muted);
+  font-size: .8125rem;
+}
+
+.activity-selection {
+  min-inline-size: 0;
+  padding-inline-start: 1rem;
+  border-inline-start: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+.activity-selection :is(h3, p) {
+  margin-block: .35rem;
+}
+
+.activity-timeline li {
+  margin-block: .65rem;
+  padding-inline-start: .7rem;
+  border-inline-start: 2px solid var(--accent);
+}
+
+@media (max-width: 54rem) {
+  .activity-layout, .saved-runs-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .activity-selection {
+    padding: .75rem 0 0;
+    border-inline-start: 0;
+    border-block-start: 1px solid var(--line);
+  }
+}

@@ -327,6 +327,8 @@ async function exerciseImports(t, context, directory, report) {
   assert.equal(await page.locator("#import-rows").textContent(), "2");
   assert.equal(await page.locator("#import-digest").textContent(), digest);
   const columns = page.locator("#import-columns");
+  assert.equal(await columns.isVisible(), false);
+  await page.locator("#import-evidence > summary").click();
   const headings = ["folio_pedido", "codigo_moneda", "importe_venta"];
   assert.ok(await columns.isVisible());
   assert.deepEqual(await columns.locator("dd").allTextContents(), headings);
@@ -564,7 +566,7 @@ test("Chromium pairs, reviews, cancels and safely recovers from errors", { timeo
   await viewDemo(1);
   await demoPage.getByRole("heading", { name: "Compare repair quotes" }).waitFor();
   await demoPage.getByText("Unspecified", { exact: true }).waitFor();
-  await demoPage.getByText("Source files and SHA-256 digests", { exact: true }).click();
+  await demoPage.locator("#demo-report").getByText("Source details", { exact: true }).click();
   const firstSource = demoPage.getByText(/^repair-quotes\.txt · [a-f0-9]{64}$/);
   await firstSource.waitFor();
   const originalDigest = await firstSource.textContent();
@@ -683,8 +685,12 @@ test("Chromium pairs, reviews, cancels and safely recovers from errors", { timeo
   const [log] = await Promise.all([demoPage.waitForEvent("download"),
     activity.getByRole("button", { name: "Download activity" }).click()]);
   assert.equal(log.suggestedFilename(), "task-activity.txt");
+  await demoPage.getByLabel("Find a run").fill("unmatched synthetic search");
+  await activity.getByText("No runs match your search.", { exact: true }).waitFor();
   await demoPage.getByLabel("Find a run").fill("Weekly");
   assert.equal(await activity.locator("#task-activity-list > li").count(), 1);
+  await activity.getByText("Files used", { exact: true }).click();
+  await activity.getByText("sales-previous.fixture.csv", { exact: true }).waitFor();
   await tab("Tasks").click();
   await copy.getByRole("button", { name: "Repeat", exact: true }).click();
   const schedule = demoPage.getByRole("dialog");
@@ -712,7 +718,7 @@ test("Chromium pairs, reviews, cancels and safely recovers from errors", { timeo
   await activity.getByText("Task copied from this run.", { exact: true }).waitFor();
   await tab("Tasks").click();
   await starters.getByRole("button", { name: "Open original run", exact: true }).click();
-  await activity.getByText("Ready to review", { exact: true }).waitFor();
+  await activity.locator("#task-activity-status").filter({ hasText: "Ready to review" }).waitFor();
   await collectApplicationCoverage(demoPage, demo.origin, report);
   await demo.stop();
   const restored = execFileSync(fixture, ["copy-state", stateDirectory, directory], {
@@ -729,7 +735,7 @@ test("Chromium pairs, reviews, cancels and safely recovers from errors", { timeo
   await reopened.getByText(lineage, { exact: true }).waitFor();
   assert.equal(await reopened.locator("#runs > li").count(), retryId);
   await reopened.getByRole("heading", { name: "Compare repair quotes" }).waitFor();
-  await reopened.getByText("Source files and SHA-256 digests", { exact: true }).click();
+  await reopened.locator("#demo-report").getByText("Source details", { exact: true }).click();
   await reopened.getByText(originalDigest, { exact: true }).waitFor();
 
   await exerciseImports(t, context, directory, report);

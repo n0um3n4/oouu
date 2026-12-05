@@ -19,23 +19,35 @@ type Details = {
 };
 
 export class TaskActivity {
-  private readonly panel = document.querySelector<HTMLDetailsElement>("#task-activity")!;
   private readonly list = document.querySelector<HTMLOListElement>("#task-activity-list")!;
   private readonly detail = document.querySelector<HTMLElement>("#task-activity-detail")!;
   private readonly status = document.querySelector<HTMLElement>("#task-activity-status")!;
   private readonly filter = document.querySelector<HTMLInputElement>("#task-activity-filter")!;
   private readonly keys = new Map<number, string>();
   private records: Run[] = [];
-  private selected?: number;
+  private active = false;
+  private hasOlder = false;
+  private selected: number | undefined;
   private timer?: number;
 
   constructor(private readonly request: WorkspaceRequest,
       private readonly changed: () => Promise<void>) {
-    this.panel.addEventListener("toggle", () => {
-      if (this.panel.open) void this.perform(() => this.refresh());
-      else window.clearTimeout(this.timer);
-    });
     this.filter.addEventListener("input", () => this.render());
+  }
+
+  setActive(active: boolean) {
+    if (active === this.active) return;
+    this.active = active;
+    window.clearTimeout(this.timer);
+    if (active) {
+      const selected = this.selected;
+      void this.perform(async () => {
+        await this.refresh();
+        if (this.active && selected !== undefined && selected === this.selected) {
+          await this.open(selected);
+        }
+      });
+    }
   }
 
   async start(task: Task) {
@@ -44,7 +56,6 @@ export class TaskActivity {
     const run = await taskResponse<{ id: number }>(this.request("/api/tasks/" + task.id + "/run",
       {}, { "Idempotency-Key": key }));
     this.keys.delete(task.id);
-    this.panel.open = true;
     await this.refresh();
     await this.open(run.id);
     await this.changed();
@@ -54,7 +65,8 @@ export class TaskActivity {
     const query = before === undefined ? "" : "?before=" + before;
     const { runs } = await taskResponse<{ runs: Run[] }>(this.request("/api/activity" + query));
     this.records = before === undefined ? runs : [...this.records, ...runs];
-    this.render(runs.length === 50);
+    this.hasOlder = runs.length === 50;
+    this.render();
   }
 
   private async perform(change: () => Promise<void>) {
@@ -65,32 +77,42 @@ export class TaskActivity {
     }
   }
 
-  private render(more = false) {
+  private render() {
     const query = this.filter.value.toLowerCase().trim();
     const records = this.records.filter((run) =>
       [run.title, labels[run.state] ?? "", ...run.tags].some((part) => part.toLowerCase().includes(query)));
+    const focused = this.list.contains(document.activeElement) && document.activeElement instanceof HTMLElement
+      ? document.activeElement.dataset.run : undefined;
     this.list.replaceChildren(...records.map((run) => {
-      const li = document.createElement("li");
-      const button = action(run.title + " · " + (labels[run.state] ?? run.state), "eye",
-        () => void this.perform(() => this.open(run.id)));
-      const timing = document.createElement("small");
-      timing.textContent = date(run.scheduled ?? run.created);
-      li.append(button, timing);
-      return li;
+      const item = document.createElement("li");
+      const title = document.createElement("strong");
+      title.textContent = run.title;
+      const state = document.createElement("span");
+      const known = Object.hasOwn(labels, run.state);
+      state.className = "status " + (known ? run.state : "unknown");
+      state.textContent = (known && labels[run.state]) || "Status unknown";
+      const button = action("", "eye", () => void this.perform(() => this.open(run.id)));
+      button.dataset.run = String(run.id);
+      button.setAttribute("aria-pressed", String(run.id === this.selected));
+      button.append(title, state);
+      item.append(button, timestamp(run.scheduled ?? run.created));
+      return item;
     }));
-    const last = this.records.at(-1);
-    if (more && last) {
-      const li = document.createElement("li");
-      li.append(action("Show older runs", "arrow-path", () => void this.perform(() => this.refresh(last.id))));
-      this.list.append(li);
+    if (focused !== undefined) this.list.querySelector<HTMLButtonElement>(`[data-run="${focused}"]`)?.focus();
+    if (records.length === 0) {
+      const empty = document.createElement("li");
+      empty.textContent = query ? "No runs match your search." : "Your runs will appear here.";
+      this.list.append(empty);
     }
-    if (this.records.length === 0) {
-      this.status.textContent = "Your runs will appear here.";
+    const last = this.records.at(-1);
+    if (this.hasOlder && last) {
+      const item = document.createElement("li");
+      item.append(action("Show older runs", "arrow-path", () => void this.perform(() => this.refresh(last.id))));
+      this.list.append(item);
     }
   }
 
   async revisit(id: number) {
-    this.panel.open = true;
     this.detail.replaceChildren();
     await this.open(id);
     this.detail.querySelector<HTMLInputElement>('input[type="file"]')?.focus();
@@ -105,25 +127,28 @@ export class TaskActivity {
     const index = this.records.findIndex((record) => record.id === id);
     if (index >= 0) this.records[index] = run.run;
     this.render();
-    if (["running", "queued"].includes(run.run.state)) {
+    if (this.active && ["running", "queued"].includes(run.run.state)) {
       this.timer = window.setTimeout(() => void this.perform(() => this.open(id)), 700);
     }
   }
 
-  private renderDetails({ run, events, needs, results }: Details) {
+  private renderDetails({ run, events, files, needs, results }: Details) {
     this.status.textContent = labels[run.state] ?? run.state;
     const title = document.createElement("h3");
     title.textContent = run.title;
     const timeline = document.createElement("ol");
+    timeline.className = "activity-timeline";
     for (const event of events) {
       const item = document.createElement("li");
-      item.textContent = date(event.occurred) + " · " + event.message;
+      const message = document.createElement("p");
+      message.textContent = event.message;
+      item.append(timestamp(event.occurred), message);
       timeline.append(item);
     }
     const tools = document.createElement("div");
     tools.className = "workflow-tools";
     tools.append(action("Download activity", "arrow-down-tray", () => saveText("task-activity.txt",
-      run.title + "\n\n" + Array.from(timeline.children, (item) => item.textContent).join("\n") + "\n")));
+      run.title + "\n\n" + events.map(({ occurred, message }) => date(occurred) + " · " + message).join("\n") + "\n")));
     for (const template of [false, true]) {
       tools.append(action(template ? "Save as template" : "Make a copy", "document-duplicate",
         () => void this.perform(async () => {
@@ -143,12 +168,28 @@ export class TaskActivity {
       tools.append(action("Delete run", "x-mark", () => void this.perform(async () => {
         if (!window.confirm("Delete this run and its saved results?")) return;
         await taskResponse(this.request("/api/activity/" + run.id + "/delete", {}));
-        this.detail.replaceChildren();
+        this.selected = undefined;
+        const empty = document.createElement("p");
+        empty.textContent = "Choose a run to see what happened.";
+        this.detail.replaceChildren(empty);
         this.status.textContent = "Run deleted.";
         await this.refresh();
       })));
     }
     this.detail.replaceChildren(title, timeline, tools, ...needs.map((input) => this.fileControl(run.id, input)));
+    if (Object.keys(files).length > 0) {
+      const evidence = document.createElement("details");
+      const caption = document.createElement("summary");
+      caption.textContent = "Files used";
+      const names = document.createElement("ul");
+      for (const label of Object.values(files)) {
+        const item = document.createElement("li");
+        item.textContent = label;
+        names.append(item);
+      }
+      evidence.append(caption, names);
+      this.detail.append(evidence);
+    }
     for (const result of results) {
       const output = document.createElement("details");
       const summary = document.createElement("summary");
@@ -185,6 +226,13 @@ export class TaskActivity {
     field.append(label, remember, choose);
     return field;
   }
+}
+
+function timestamp(seconds: number): HTMLTimeElement {
+  const time = document.createElement("time");
+  time.dateTime = new Date(seconds * 1000).toISOString();
+  time.textContent = date(seconds);
+  return time;
 }
 
 function date(seconds: number): string {

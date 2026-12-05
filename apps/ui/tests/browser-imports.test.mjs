@@ -129,6 +129,8 @@ async function assertSummary(page, total, digest, headings) {
   assert.equal(await page.locator("#import-rows").textContent(), "2");
   assert.equal(await page.locator("#import-digest").textContent(), digest);
   const columns = page.locator("#import-columns");
+  assert.equal(await columns.isVisible(), false);
+  await page.locator("#import-evidence > summary").click();
   assert.equal(await columns.isVisible(), headings !== undefined);
   if (headings) assert.deepEqual(await columns.locator("dd").allTextContents(), headings);
 }
