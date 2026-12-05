@@ -14,7 +14,8 @@ import { downloadSalesDraft, readPreviewSession, root } from "./browser-preview.
 
 const { GIFEncoder, applyPalette } = gifenc;
 const palette = [
-  [255, 255, 255], [248, 247, 252], [228, 222, 237], [24, 18, 29],
+  [255, 255, 255], [12, 17, 27], [13, 21, 36], [20, 28, 43],
+  [26, 38, 57], [51, 65, 89], [242, 246, 254], [170, 183, 205], [179, 154, 255],
   [251, 86, 43], [251, 1, 112], [93, 1, 251], [2, 226, 197],
 ];
 const levels = [0, 51, 102, 153, 204, 255];
@@ -53,7 +54,7 @@ function withFingerprint(bytes, digest) {
 async function preparePage(browser, origin, code) {
   const page = await browser.newPage({
     viewport: { width: 900, height: 652 }, deviceScaleFactor: 1, locale: "en-US", timezoneId: "UTC",
-    reducedMotion: "reduce", colorScheme: "light",
+    reducedMotion: "reduce", colorScheme: "dark",
   });
   await page.route("**/*", (route) => new URL(route.request().url()).origin === origin
     ? route.continue() : route.abort());
@@ -78,7 +79,7 @@ async function preparePage(browser, origin, code) {
     caption.setAttribute("aria-hidden", "true");
     Object.assign(caption.style, {
       position: "fixed", inset: "auto 0 0", boxSizing: "border-box", minHeight: "48px",
-      color: "white", background: "var(--ink, #18121d)", padding: "10px 24px",
+      color: "white", background: "var(--canvas, #0c111b)", padding: "10px 24px",
       fontSize: "19px", fontWeight: "650", pointerEvents: "none", zIndex: "3000",
     });
     document.body.append(caption);

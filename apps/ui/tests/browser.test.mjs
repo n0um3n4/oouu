@@ -438,6 +438,8 @@ test("Chromium pairs, reviews, cancels and safely recovers from errors", { timeo
   await startCoverage();
   await page.goto(origin);
   assert.equal(await page.locator(".brand").evaluate((image) => image.naturalWidth), 192);
+  await page.getByRole("heading", { name: "Pair your browser" }).waitFor();
+  assert.equal(await page.locator("html").evaluate((root) => getComputedStyle(root).colorScheme), "dark");
   await axe();
   await input.fill("B".repeat(43));
   await input.press("Enter");

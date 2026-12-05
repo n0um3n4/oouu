@@ -7,10 +7,17 @@
   --pink: #fb0170;
   --purple: #5d01fb;
   --teal: #02e2c5;
-  --ink: #18121d;
-  --canvas: #f8f7fc;
-  --muted: #504660;
-  --line: #e4deed;
+  --canvas: #0c111b;
+  --field: #0d1524;
+  --surface: #141c2b;
+  --raised: #1a2639;
+  --ink: #f2f6fe;
+  --muted: #aab7cd;
+  --line: #334159;
+  --control-line: #667a9c;
+  --accent: #b39aff;
+  --inverse: #090d16;
+  color-scheme: dark;
   font-family: system-ui, sans-serif;
   color: var(--ink);
   background: var(--canvas);
@@ -26,7 +33,7 @@ body {
 }
 
 .masthead {
-  background: white;
+  background: var(--surface);
   border-bottom: 1px solid var(--line);
   font-size: 1.55rem;
   font-weight: 800;
@@ -49,17 +56,18 @@ h1, h2, h3 {
   letter-spacing: -.025em;
 }
 
-main > h1 {
-  margin-block: 1.6rem 1rem;
+.workspace-title {
+  grid-column: 1 / -1;
+  margin-block: 1.6rem 0;
 }
 
 h2 .icon, h3 .icon {
   margin-inline-end: .35em;
-  color: var(--purple);
+  color: var(--accent);
 }
 
 h3 .ai {
-  color: var(--ink);
+  color: var(--inverse);
   padding: .23em;
   border-radius: .3em;
   background: var(--pink);
@@ -70,11 +78,10 @@ h3 .ai {
 #setup-guide,
 #sales-import,
 #pairing {
-  background: white;
+  background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: .95rem;
+  border-radius: .5rem;
   padding: clamp(1rem, 3vw, 1.55rem);
-  box-shadow: 0 3px 14px #18121d08;
 }
 
 .history h2, .review h2, #setup-guide h2, #sales-import h2 {
@@ -90,7 +97,51 @@ h3 .ai {
 }
 
 #pairing {
-  max-width: 36rem;
+  position: relative;
+  max-width: 29rem;
+  margin: clamp(1.5rem, 12vh, 7rem) auto 0;
+  padding: clamp(1.25rem, 5vw, 2.5rem);
+}
+
+#pairing::before, #pairing::after {
+  content: "";
+  position: absolute;
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  pointer-events: none;
+}
+
+#pairing::before {
+  inset: -1px auto auto -1px;
+  border-block-start: 2px solid var(--teal);
+  border-inline-start: 2px solid var(--teal);
+  border-start-start-radius: .5rem;
+}
+
+#pairing::after {
+  inset: auto -1px -1px auto;
+  border-block-end: 2px solid var(--accent);
+  border-inline-end: 2px solid var(--accent);
+  border-end-end-radius: .5rem;
+}
+
+#pairing h1 {
+  margin: 0 0 1rem;
+  font-size: clamp(1.55rem, 4vw, 2.15rem);
+}
+
+#pair-hint {
+  margin-block: .375rem .9rem;
+}
+
+#pairing-code {
+  flex: 1 1 10rem;
+  min-inline-size: 0;
+}
+
+#pairing:not([hidden]) + #notice {
+  max-inline-size: 29rem;
+  margin-inline: auto;
 }
 
 fieldset {
@@ -122,11 +173,21 @@ fieldset {
   max-inline-size: 100%;
 }
 
-button,
-input {
+button, input, select, textarea {
   font: inherit;
   padding: .55rem .75rem;
-  border-radius: .55rem;
+  border-radius: .375rem;
+}
+
+input, select, textarea {
+  box-sizing: border-box;
+  color: var(--ink);
+  background: var(--field);
+  border: 1px solid var(--control-line);
+}
+
+input::placeholder, textarea::placeholder {
+  color: var(--muted);
 }
 
 button {
@@ -138,11 +199,16 @@ button {
   cursor: pointer;
   color: #fff;
   background: var(--purple);
-  border: 1px solid var(--purple);
+  border: 1px solid var(--accent);
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+button:not(:disabled):hover {
+  border-color: var(--teal);
 }
 
 a {
-  color: var(--purple);
+  color: var(--accent);
 }
 
 label, summary {
@@ -164,7 +230,7 @@ button:disabled {
 }
 
 :focus-visible {
-  outline: 3px solid var(--purple);
+  outline: 3px solid var(--teal);
   outline-offset: 3px;
 }
 
@@ -189,9 +255,9 @@ button:disabled {
   position: relative;
   min-inline-size: 2.75rem;
   padding: .55rem;
-  color: var(--purple);
-  background: var(--canvas);
-  border-color: var(--line);
+  color: var(--accent);
+  background: var(--field);
+  border-color: var(--control-line);
 }
 
 .icon-action:is(:hover, :focus-visible):not([data-tip-dismissed])::after {
@@ -203,8 +269,9 @@ button:disabled {
   width: max-content;
   max-width: 11rem;
   padding: .32rem .55rem;
-  color: white;
-  background: var(--ink);
+  color: var(--ink);
+  background: var(--raised);
+  border: 1px solid var(--control-line);
   border-radius: .35rem;
   font-size: .8rem;
 }
@@ -229,7 +296,7 @@ button:disabled {
   align-items: center;
   gap: .28rem;
   padding: .15rem .45rem;
-  background: var(--canvas);
+  background: var(--raised);
   color: var(--ink);
   border-radius: .375rem;
   font-size: .875rem;
@@ -237,10 +304,17 @@ button:disabled {
 
 .status.succeeded {
   background: var(--teal);
+  color: var(--inverse);
 }
 
 .status.queued, .status.interrupted {
   background: var(--orange);
+  color: var(--inverse);
+}
+
+.status.failed, .status.cancelled {
+  color: var(--ink);
+  border-inline-start: 3px solid var(--pink);
 }
 
 .total {
@@ -291,9 +365,9 @@ button:disabled {
 .workspace-panel {
   grid-column: 1 / -1;
   padding: 1rem;
-  background: white;
+  background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: .95rem;
+  border-radius: .5rem;
 }
 
 .workflow-tools {
@@ -331,7 +405,7 @@ button:disabled {
   gap: .35rem;
   padding: .55rem .75rem;
   border: 1px solid var(--line);
-  border-left: 3px solid var(--purple);
+  border-inline-start: 3px solid var(--accent);
   border-radius: .55rem;
 }
 
@@ -348,4 +422,16 @@ button:disabled {
 
 .weekday-options label {
   padding: .45rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  button {
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  :focus-visible {
+    outline-color: Highlight;
+  }
 }

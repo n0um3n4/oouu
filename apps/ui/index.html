@@ -14,12 +14,11 @@
       <span>oouu</span>
     </div></header>
     <main class="container">
-      <h1>Workflow previews</h1>
       <form id="pairing">
-        <fieldset id="pair-controls">
-          <legend>Pair this browser</legend>
+        <h1 id="pair-title">Pair your browser</h1>
+        <fieldset id="pair-controls" aria-labelledby="pair-title">
           <label for="pairing-code">Pairing code</label>
-          <p id="pair-hint">Use the code printed in the OOUU terminal.</p>
+          <p id="pair-hint">Enter the one-time code shown where you started oouu.</p>
           <div class="pair-fields">
             <input id="pairing-code" type="password" autocomplete="off" spellcheck="false"
                    required minlength="43" maxlength="43" aria-describedby="pair-hint">
@@ -29,6 +28,7 @@
       </form>
       <p id="notice" role="status"></p>
       <div id="workspace" hidden>
+        <h1 class="workspace-title">Workflow previews</h1>
         <section id="setup-guide" aria-labelledby="setup-title" hidden>
           <h2 id="setup-title" tabindex="-1">Linux preview setup</h2>
           <dl id="setup-host">
