@@ -152,12 +152,10 @@ struct PolicyRow {
     required_documents: String,
 }
 
-pub(crate) fn receipt_review(
-    receipts: &[u8],
-    policies: &[u8],
-) -> io::Result<crate::household::Review> {
+pub(crate) fn receipt_review(receipts: &[u8], policies: &[u8]) -> io::Result<crate::oouu::Review> {
     use crate::artifact::ArtifactId;
     use crate::household::{at, csv_rows, short_text, unique};
+    use crate::oouu::{DueDate, Review};
 
     let mut rules = BTreeMap::new();
     for (line, policy) in csv_rows::<PolicyRow>(policies)? {
@@ -169,6 +167,7 @@ pub(crate) fn receipt_review(
     }
     let mut report = String::from("Returns and warranties\n");
     let mut facts = BTreeMap::new();
+    let mut dates = Vec::new();
     for (line, receipt) in csv_rows::<Receipt>(receipts)? {
         let id = short_text(&receipt.id, line)?;
         let item = short_text(&receipt.item, line)?;
@@ -176,15 +175,26 @@ pub(crate) fn receipt_review(
         let purchased = schedule::date(&receipt.purchase_date)
             .map_err(|_| at(line, "Use a purchase date as YYYY-MM-DD."))?;
         let rule = rules.get(shop);
-        let optional_day = |days| -> io::Result<String> {
+        let optional_day = |days| -> io::Result<Option<String>> {
             match deadline(purchased, purchased, days)? {
-                Deadline::Open { through } | Deadline::Expired { through } => Ok(through),
-                Deadline::NeedsConfirmation => Ok("Check the store policy".into()),
+                Deadline::Open { through } | Deadline::Expired { through } => Ok(Some(through)),
+                Deadline::NeedsConfirmation => Ok(None),
             }
         };
         let return_by = optional_day(rule.and_then(|(_, policy)| policy.return_days))?;
         let warranty = optional_day(rule.and_then(|(_, policy)| policy.warranty_days))?;
-        let status = format!("{item} · Return through {return_by} · Warranty through {warranty}");
+        for (kind, day) in [("return", &return_by), ("warranty", &warranty)] {
+            if let Some(on) = day {
+                dates.push(DueDate {
+                    label: format!("{item} {kind} · {id}"),
+                    on: on.clone(),
+                });
+            }
+        }
+        let return_text = return_by.as_deref().unwrap_or("Check the store policy");
+        let warranty_text = warranty.as_deref().unwrap_or("Check the store policy");
+        let status =
+            format!("{item} · Return through {return_text} · Warranty through {warranty_text}");
         unique(&mut facts, id, &status, line)?;
         let _ = writeln!(
             report,
@@ -208,7 +218,11 @@ pub(crate) fn receipt_review(
         ArtifactId::of(receipts),
         ArtifactId::of(policies)
     );
-    Ok((report, facts))
+    Ok(Review {
+        text: report,
+        facts,
+        dates,
+    })
 }
 
 #[cfg(test)]
@@ -219,7 +233,12 @@ mod tests {
     fn ties_deadlines_and_a_draft_to_receipts_and_policies() {
         let receipt = b"id,shop,item,purchase_date\n123,Harbor Shop,Lamp,2026-12-01\n";
         let policy = include_bytes!("../../../../examples/return-policy.fixture.csv");
-        let (report, facts) = receipt_review(receipt, policy).unwrap();
+        let crate::oouu::Review {
+            text: report,
+            facts,
+            dates,
+        } = receipt_review(receipt, policy).unwrap();
+        assert_eq!(dates.len(), 2);
         assert!(report.contains("Return through 2026-12-31"));
         assert!(report.contains("policy line 2"));
         assert!(report.contains("My receipt is 123."));
@@ -228,7 +247,7 @@ mod tests {
         assert!(
             receipt_review(other, policy)
                 .unwrap()
-                .0
+                .text
                 .contains("Check the store policy")
         );
         assert!(

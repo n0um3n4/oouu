@@ -121,7 +121,7 @@ impl Task for MealPlan {
     }
 }
 
-pub(crate) fn pantry_review(source: &[u8]) -> io::Result<crate::household::Review> {
+pub(crate) fn pantry_review(source: &[u8]) -> io::Result<crate::oouu::Review> {
     use crate::artifact::ArtifactId;
     use crate::household::{csv_rows, short_text};
 
@@ -162,13 +162,21 @@ pub(crate) fn pantry_review(source: &[u8]) -> io::Result<crate::household::Revie
         ArtifactId::of(source),
         ArtifactId::of(choices.as_bytes())
     );
-    Ok((report, facts))
+    Ok(crate::oouu::Review {
+        text: report,
+        facts,
+        dates: Vec::new(),
+    })
 }
 
 #[test]
 fn turns_a_selected_pantry_into_a_list_and_checks_its_values() {
     let sample = include_bytes!("../../../../examples/pantry.fixture.csv");
-    let (report, facts) = pantry_review(sample).unwrap();
+    let crate::oouu::Review {
+        text: report,
+        facts,
+        ..
+    } = pantry_review(sample).unwrap();
     assert!(report.contains("From the pantry\n"));
     assert!(report.contains("Shopping list\n"));
     assert!(facts.contains_key("Monday"));

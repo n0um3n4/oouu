@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use time::{Date, macros::format_description};
 
 use crate::artifact::ArtifactId;
+use crate::oouu::Review;
 use crate::sales_summary::{MAX_SNAPSHOT_BYTES, decimal_cents};
 
 const MAX_ROWS: usize = 1_000;
@@ -168,7 +169,7 @@ impl Statement {
         })
     }
 
-    pub fn review(&self) -> (String, BTreeMap<String, String>) {
+    pub(crate) fn review(&self) -> Review {
         let mut totals = BTreeMap::<_, (i128, i128)>::new();
         for row in &self.rows {
             let (out, incoming) = totals
@@ -206,7 +207,11 @@ impl Statement {
                 row.description
             );
         }
-        (report, facts)
+        Review {
+            text: report,
+            facts,
+            dates: Vec::new(),
+        }
     }
 }
 
@@ -281,7 +286,11 @@ mod tests {
             charge_sign: ChargeSign::Positive,
         };
         assert_eq!(csv_headings(source).unwrap(), ["Memo", "Value", "Posted"]);
-        let (report, facts) = Statement::read(source, &options).unwrap().review();
+        let Review {
+            text: report,
+            facts,
+            ..
+        } = Statement::read(source, &options).unwrap().review();
         assert_eq!(
             facts["2026-12 USD"],
             "Money out 25.85  Money in 5.50  Net out 20.35"
@@ -300,7 +309,7 @@ mod tests {
             date_order: DateOrder::DayFirst,
             ..Default::default()
         };
-        let (report, _) = Statement::read(source, &options).unwrap().review();
+        let report = Statement::read(source, &options).unwrap().review().text;
         assert!(report.contains("2026-01  Money out 92233720368547758.08"));
         assert!(report.contains("2026-02  Money out 0.00  Money in 1.00  Net out -1.00"));
     }

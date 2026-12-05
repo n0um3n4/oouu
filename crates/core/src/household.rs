@@ -8,7 +8,7 @@ use serde::{Deserialize, de::DeserializeOwned};
 use crate::artifact::ArtifactId;
 use crate::sales_summary::{MAX_SNAPSHOT_BYTES, decimal_cents};
 
-pub(crate) type Review = (String, BTreeMap<String, String>);
+use crate::oouu::{DueDate, Review};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -23,6 +23,7 @@ struct Bill {
 pub(crate) fn bills(source: &[u8]) -> io::Result<Review> {
     let mut report = String::from("Bills and renewals\n\n");
     let mut facts = BTreeMap::new();
+    let mut upcoming = Vec::new();
     for (line, bill) in csv_rows::<Bill>(source)? {
         let service = short_text(&bill.service, line)?;
         let billed = date(&bill.billed, line)?;
@@ -33,12 +34,16 @@ pub(crate) fn bills(source: &[u8]) -> io::Result<Review> {
         }
         let detail = format!("{} {} · renews {renews}", bill.currency, money(charge));
         unique(&mut facts, service, &detail, line)?;
+        upcoming.push(DueDate {
+            label: format!("{service} renewal"),
+            on: renews.to_string(),
+        });
         let _ = writeln!(
             report,
             "{service} · {detail} (line {line}, billed {billed})"
         );
     }
-    Ok(source_review(report, facts, source))
+    Ok(source_review(report, facts, upcoming, source))
 }
 
 #[derive(Deserialize)]
@@ -53,6 +58,7 @@ struct Service {
 pub(crate) fn maintenance(source: &[u8]) -> io::Result<Review> {
     let mut report = String::from("Home maintenance\n\n");
     let mut facts = BTreeMap::new();
+    let mut upcoming = Vec::new();
     let mut dates = Vec::new();
     for (line, service) in csv_rows::<Service>(source)? {
         let item = short_text(&service.item, line)?;
@@ -66,6 +72,10 @@ pub(crate) fn maintenance(source: &[u8]) -> io::Result<Review> {
             .ok_or_else(|| at(line, "Choose an earlier service date or shorter interval."))?;
         let detail = format!("Next service {next} · {reference}");
         unique(&mut facts, item, &detail, line)?;
+        upcoming.push(DueDate {
+            label: format!("{item} service"),
+            on: next.to_string(),
+        });
         dates.push((
             next,
             format!("{item} · {detail} (line {line}, last serviced {serviced})"),
@@ -75,7 +85,7 @@ pub(crate) fn maintenance(source: &[u8]) -> io::Result<Review> {
     for (_, item) in dates {
         let _ = writeln!(report, "{item}");
     }
-    Ok(source_review(report, facts, source))
+    Ok(source_review(report, facts, upcoming, source))
 }
 
 pub(crate) fn csv_rows<T: DeserializeOwned>(source: &[u8]) -> io::Result<Vec<(u64, T)>> {
@@ -159,9 +169,18 @@ pub(crate) fn unique(
     Ok(())
 }
 
-fn source_review(mut report: String, facts: BTreeMap<String, String>, source: &[u8]) -> Review {
+fn source_review(
+    mut report: String,
+    facts: BTreeMap<String, String>,
+    dates: Vec<DueDate>,
+    source: &[u8],
+) -> Review {
     let _ = writeln!(report, "\nSource SHA-256: {}", ArtifactId::of(source));
-    (report, facts)
+    Review {
+        text: report,
+        facts,
+        dates,
+    }
 }
 
 pub(crate) fn at(line: u64, text: &str) -> io::Error {
@@ -178,11 +197,21 @@ mod tests {
     #[test]
     fn prepares_bill_and_service_dates_and_keeps_source_lines() {
         let bill = include_bytes!("../../../examples/bills.fixture.csv");
-        let (report, facts) = bills(bill).unwrap();
+        let Review {
+            text: report,
+            facts,
+            dates,
+        } = bills(bill).unwrap();
+        assert_eq!(dates[0].label, "Internet renewal");
         assert!(report.contains("Internet · MXN 499.50 · renews 2026-12-18 (line 2"));
         assert_eq!(facts["Internet"], "MXN 499.50 · renews 2026-12-18");
         let service = include_bytes!("../../../examples/home-maintenance.fixture.csv");
-        let (report, facts) = maintenance(service).unwrap();
+        let Review {
+            text: report,
+            facts,
+            dates,
+        } = maintenance(service).unwrap();
+        assert_eq!(dates[0].on, "2026-12-12");
         assert!(report.contains("Next service 2026-12-12 · Water filter manual"));
         assert!(facts["Water filter"].contains("2026-12-12"));
     }

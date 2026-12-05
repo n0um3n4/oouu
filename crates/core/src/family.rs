@@ -6,11 +6,9 @@ use chrono::NaiveDate;
 
 use crate::artifact::ArtifactId;
 use crate::calendar::read_events;
+use crate::oouu::{DueDate, Review};
 
-pub(crate) fn plan(
-    calendar: &[u8],
-    notes: &[u8],
-) -> io::Result<(String, BTreeMap<String, String>)> {
+pub(crate) fn plan(calendar: &[u8], notes: &[u8]) -> io::Result<Review> {
     let mut events = read_events(calendar)?;
     events.sort_by_cached_key(|event| event.when());
     let mut report = String::from("Family week\n\nCalendar\n");
@@ -77,7 +75,12 @@ pub(crate) fn plan(
         reminders.push((day, line, reminder));
     }
     reminders.sort_unstable();
+    let mut dates = Vec::new();
     for (day, line, reminder) in reminders {
+        dates.push(DueDate {
+            label: reminder.into(),
+            on: day.to_string(),
+        });
         let _ = writeln!(report, "{day} · {reminder} (notes line {line})");
         facts.insert(format!("Reminder · {day} · {reminder}"), day.to_string());
     }
@@ -87,5 +90,9 @@ pub(crate) fn plan(
         ArtifactId::of(calendar),
         ArtifactId::of(notes)
     );
-    Ok((report, facts))
+    Ok(Review {
+        text: report,
+        facts,
+        dates,
+    })
 }

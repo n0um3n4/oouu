@@ -10,6 +10,9 @@ use serde::{Deserialize, Serialize};
 mod execution;
 mod source;
 pub use execution::{Admitted, InputFile, RunError, RunOutput};
+mod review;
+pub use review::DueDate;
+pub(crate) use review::Review;
 
 pub const MAX_SOURCE_BYTES: usize = 24 * 1024;
 

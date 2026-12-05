@@ -5,7 +5,8 @@ use std::io;
 use serde::Deserialize;
 
 use crate::artifact::ArtifactId;
-use crate::household::{Review, amount, at, csv_rows, date, money, short_text, unique};
+use crate::household::{amount, at, csv_rows, date, money, short_text, unique};
+use crate::oouu::{DueDate, Review};
 use crate::sales_summary::decimal_cents;
 
 #[derive(Deserialize)]
@@ -55,6 +56,7 @@ pub(crate) fn reconcile(timesheet: &[u8], invoices: &[u8], payments: &[u8]) -> i
     }
     let mut report = String::from("Freelancer Friday\n");
     let mut facts = BTreeMap::new();
+    let mut dates = Vec::new();
     for (line, invoice) in csv_rows::<Invoice>(invoices)? {
         let id = short_text(&invoice.invoice_id, line)?;
         let client = short_text(&invoice.client, line)?;
@@ -89,6 +91,10 @@ pub(crate) fn reconcile(timesheet: &[u8], invoices: &[u8], payments: &[u8]) -> i
         );
         unique(&mut facts, id, &format!("{total} · {time}"), line)?;
         if balance > 0 {
+            dates.push(DueDate {
+                label: format!("{id} payment"),
+                on: due.to_string(),
+            });
             let _ = writeln!(
                 report,
                 "Draft to {client}. Could you confirm when {id} will be paid? The remaining balance is {} {}.",
@@ -123,7 +129,11 @@ pub(crate) fn reconcile(timesheet: &[u8], invoices: &[u8], payments: &[u8]) -> i
         ArtifactId::of(invoices),
         ArtifactId::of(payments)
     );
-    Ok((report, facts))
+    Ok(Review {
+        text: report,
+        facts,
+        dates,
+    })
 }
 
 fn hours(value: &str, line: u64) -> io::Result<i128> {
@@ -143,7 +153,12 @@ mod tests {
 
     #[test]
     fn reconciles_partial_payments_and_keeps_unmatched_evidence() {
-        let (report, facts) = reconcile(TIME, INVOICES, PAYMENTS).unwrap();
+        let Review {
+            text: report,
+            facts,
+            dates,
+        } = reconcile(TIME, INVOICES, PAYMENTS).unwrap();
+        assert_eq!(dates.len(), 1);
         assert!(report.contains("USD 400.00 billed, 150.00 paid, 250.00 balance"));
         assert!(report.contains("4.50 hours recorded, 5.00 billed"));
         assert!(report.contains("Timesheet entry with no invoice · INV-14"));

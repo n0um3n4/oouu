@@ -3,7 +3,7 @@ use std::{fmt, io};
 
 use serde::{Deserialize, Serialize};
 
-use super::{Compiled, Operation, PortType};
+use super::{Compiled, DueDate, Operation, PortType, Review};
 use crate::sales_summary::{MAX_SNAPSHOT_BYTES, SalesRows, SalesSummary};
 use crate::spending::Statement;
 
@@ -51,6 +51,8 @@ pub struct RunOutput {
     pub text: String,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub facts: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dates: Vec<DueDate>,
 }
 
 #[derive(Debug)]
@@ -64,7 +66,7 @@ enum Value {
     Rows(SalesRows),
     Summary(SalesSummary),
     Text(String),
-    Reviewed(String, BTreeMap<String, String>),
+    Reviewed(Review),
 }
 
 impl Compiled {
@@ -142,28 +144,24 @@ impl Admitted {
                 }
                 (Operation::ReviewSpending, [Value::File(file)]) => {
                     let options = node.spending.clone().unwrap_or_default();
-                    Statement::read(&file.bytes, &options).map(|statement| {
-                        let (text, facts) = statement.review();
-                        Value::Reviewed(text, facts)
-                    })
+                    Statement::read(&file.bytes, &options)
+                        .map(|statement| Value::Reviewed(statement.review()))
                 }
                 (Operation::PlanFamilyWeek, [Value::File(calendar), Value::File(notes)]) => {
-                    crate::family::plan(&calendar.bytes, &notes.bytes)
-                        .map(|(text, facts)| Value::Reviewed(text, facts))
+                    crate::family::plan(&calendar.bytes, &notes.bytes).map(Value::Reviewed)
                 }
-                (Operation::Bills, [Value::File(file)]) => crate::household::bills(&file.bytes)
-                    .map(|(text, facts)| Value::Reviewed(text, facts)),
+                (Operation::Bills, [Value::File(file)]) => {
+                    crate::household::bills(&file.bytes).map(Value::Reviewed)
+                }
                 (Operation::Maintenance, [Value::File(file)]) => {
-                    crate::household::maintenance(&file.bytes)
-                        .map(|(text, facts)| Value::Reviewed(text, facts))
+                    crate::household::maintenance(&file.bytes).map(Value::Reviewed)
                 }
                 (Operation::Pantry, [Value::File(file)]) => {
-                    crate::demos::meals::pantry_review(&file.bytes)
-                        .map(|(text, facts)| Value::Reviewed(text, facts))
+                    crate::demos::meals::pantry_review(&file.bytes).map(Value::Reviewed)
                 }
                 (Operation::Returns, [Value::File(receipts), Value::File(policies)]) => {
                     crate::demos::returns::receipt_review(&receipts.bytes, &policies.bytes)
-                        .map(|(text, facts)| Value::Reviewed(text, facts))
+                        .map(Value::Reviewed)
                 }
                 (
                     Operation::Freelance,
@@ -173,7 +171,7 @@ impl Admitted {
                         Value::File(payments),
                     ],
                 ) => crate::freelancer::reconcile(&times.bytes, &invoices.bytes, &payments.bytes)
-                    .map(|(text, facts)| Value::Reviewed(text, facts)),
+                    .map(Value::Reviewed),
                 _ => return Err(RunError::Connection),
             }
             .map_err(|error| RunError::Step {
@@ -187,12 +185,21 @@ impl Admitted {
             .outputs
             .into_iter()
             .map(|(name, source)| {
-                let (text, facts) = match values.get(&source) {
-                    Some(Value::Text(text)) => (text.clone(), BTreeMap::new()),
-                    Some(Value::Reviewed(text, facts)) => (text.clone(), facts.clone()),
+                let (text, facts, dates) = match values.get(&source) {
+                    Some(Value::Text(text)) => (text.clone(), BTreeMap::new(), Vec::new()),
+                    Some(Value::Reviewed(review)) => (
+                        review.text.clone(),
+                        review.facts.clone(),
+                        review.dates.clone(),
+                    ),
                     _ => return Err(RunError::Connection),
                 };
-                Ok(RunOutput { name, text, facts })
+                Ok(RunOutput {
+                    name,
+                    text,
+                    facts,
+                    dates,
+                })
             })
             .collect()
     }
