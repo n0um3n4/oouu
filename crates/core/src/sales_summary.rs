@@ -263,7 +263,7 @@ fn reported_cents(total: &str) -> Option<i64> {
     decimal_cents(total)
 }
 
-fn decimal_cents(value: &str) -> Option<i64> {
+pub(crate) fn decimal_cents(value: &str) -> Option<i64> {
     let unsigned = value.strip_prefix('-').unwrap_or(value);
     let (whole, fraction) = match unsigned.split_once('.') {
         Some((_, "")) => return None,
