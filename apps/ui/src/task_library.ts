@@ -14,7 +14,8 @@ export type Task = Definition & {
   waiting_run: number | null;
 };
 type Catalog = { tasks: Task[]; templates: Task[] };
-type Starter = { title: string; source: string; tags?: string[] };
+type Starter = { title: string; source: string; tags?: string[]; setup?: boolean };
+type Draft = { kind: "blank" } | { kind: "edit"; task: Task } | { kind: "starter"; starter: Starter };
 
 function field<T extends HTMLElement>(id: string, type: { new(): T }): T {
   const node = document.getElementById(id);
@@ -113,15 +114,17 @@ export class TaskLibrary {
     });
   }
 
-  private edit(task?: Task) {
+  private edit(draft: Draft = { kind: "blank" }) {
     if (this.fields.disabled) return;
     void this.perform(async () => {
-      if (task) await this.editor.openSource(task.source);
+      const task = draft.kind === "edit" ? draft.task : undefined;
+      const initial = draft.kind === "starter" ? draft.starter : task;
+      if (initial) await this.editor.openSource(initial.source);
       else await this.editor.open();
       this.editing = task;
-      this.title.value = task?.title ?? "";
+      this.title.value = initial?.title ?? "";
       this.description.value = task?.description ?? "";
-      this.tags.value = task?.tags.join(", ") ?? "";
+      this.tags.value = initial?.tags?.join(", ") ?? "";
       this.formStatus.textContent = "";
       this.definitionTitle.textContent = task ? "Edit " + task.title : "Task details";
       this.form.hidden = false;
@@ -155,8 +158,12 @@ export class TaskLibrary {
   }
 
   private async useStarter(starter: Starter) {
+    if (starter.setup) {
+      this.edit({ kind: "starter", starter });
+      return;
+    }
     await taskResponse(this.request("/api/tasks", { action: "create", template: false,
-      definition: { ...starter, description: "", tags: starter.tags ?? ["Sales"] } }));
+      definition: { title: starter.title, source: starter.source, description: "", tags: starter.tags ?? ["Sales"] } }));
     this.showing = "tasks";
     this.status.textContent = "Task added.";
     await this.refresh();
@@ -253,7 +260,7 @@ export class TaskLibrary {
     if (!task.template) {
       controls.append(action("Repeat", "calendar-days", () => void this.perform(() => this.repeat(task)), true));
     }
-    controls.append(action("Edit", "code-bracket", () => this.edit(task), true));
+    controls.append(action("Edit", "code-bracket", () => this.edit({ kind: "edit", task }), true));
     card.append(controls);
 
     const menu = document.createElement("details");

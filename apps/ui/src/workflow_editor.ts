@@ -4,7 +4,9 @@ import type { Icon } from "./icons.js";
 export type WorkspaceRequest = (path: string, data?: object | File, headers?: Record<string, string>) => Promise<Response>;
 type Port = "csv" | "xlsx" | "rows" | "summary" | "text";
 type Input = { name: string; kind: "csv" | "xlsx" };
-type Step = { name: string; op: string; args: Record<string, string> };
+type SpendingOptions = { date: string; description: string; amount: string; currency: string;
+  date_order: "iso" | "month-first" | "day-first"; charge_sign: "negative" | "positive" };
+type Step = { name: string; op: string; args: Record<string, string>; spending?: SpendingOptions };
 export type Graph = { name: string; inputs: Input[]; steps: Step[]; outputs: Record<string, string> };
 type Operation = { op: string; name: string; label: string; input: string; accepts: Port[]; output: string; produces: Port };
 type Catalog = { operations: Operation[]; templates: { title: string; source: string }[] };
@@ -224,6 +226,7 @@ export class WorkflowEditor {
         this.render();
       });
       card.append(this.outputPort(source, step.name));
+      if (step.op === "spending.review") card.append(this.spendingFields(step));
       this.steps.append(card);
     }
     for (const [name, value] of Object.entries(graph.outputs)) {
@@ -235,6 +238,91 @@ export class WorkflowEditor {
       }));
     }
     this.drawConnections();
+  }
+
+  private spendingFields(step: Step) {
+    const settings = step.spending ??= { date: "date", description: "description", amount: "amount",
+      currency: "MXN", date_order: "iso", charge_sign: "negative" };
+    const details = document.createElement("details");
+    details.className = "spending-fields";
+    details.open = true;
+    const title = document.createElement("summary");
+    title.textContent = "Spending columns";
+    const fileLabel = document.createElement("label");
+    const file = document.createElement("input");
+    file.type = "file";
+    file.accept = ".csv";
+    fileLabel.append("Choose a CSV for spending columns", file);
+    const status = document.createElement("p");
+    status.setAttribute("role", "status");
+    details.append(title, fileLabel, status);
+    const columnFields = ([
+      ["date", "Date column"], ["description", "Description column"], ["amount", "Amount column"],
+    ] as const).map(([key, label]) => {
+      const field = document.createElement("label");
+      const select = document.createElement("select");
+      const show = (headings: string[]) => {
+        select.replaceChildren(option("", "Choose a column"), ...headings.map((name) => option(name, name)));
+        select.value = headings.includes(settings[key]) ? settings[key] : "";
+      };
+      show(settings[key] ? [settings[key]] : []);
+      select.addEventListener("change", () => {
+        settings[key] = select.value;
+        this.revision += 1;
+      });
+      field.append(label, select);
+      details.append(field);
+      return show;
+    });
+    const choice = <T extends string>(label: string, value: T, choices: readonly (readonly [T, string])[],
+        change: (next: T) => void) => {
+      const field = document.createElement("label");
+      const select = document.createElement("select");
+      select.replaceChildren(...choices.map(([value, name]) => option(value, name)));
+      select.value = value;
+      select.addEventListener("change", () => {
+        const selected = choices.find(([value]) => value === select.value);
+        if (selected) {
+          change(selected[0]);
+          this.revision += 1;
+        }
+      });
+      field.append(label, select);
+      details.append(field);
+    };
+    choice("Currency used by the file", settings.currency, ["AUD", "CAD", "CHF", "EUR", "GBP", "MXN", "USD"]
+      .map((currency) => [currency, currency] as const), (next) => { settings.currency = next; });
+    choice<SpendingOptions["date_order"]>("Date format", settings.date_order, [
+      ["iso", "Year-month-day"], ["month-first", "Month/day/year"], ["day-first", "Day/month/year"],
+    ], (next) => { settings.date_order = next; });
+    choice<SpendingOptions["charge_sign"]>("Money spent appears as", settings.charge_sign, [
+      ["negative", "Negative amounts"], ["positive", "Positive amounts"],
+    ], (next) => { settings.charge_sign = next; });
+
+    file.addEventListener("change", async () => {
+      const selected = file.files?.[0];
+      if (!selected) return;
+      file.disabled = true;
+      status.textContent = "Reading headings…";
+      try {
+        const response = await this.request("/api/workflows/spending-headings", selected);
+        const value = await response.json() as { headings: string[]; error?: string };
+        if (!response.ok) throw new Error(value.error ?? "Could not read the CSV headings.");
+        if (!details.isConnected) return;
+        for (const key of ["date", "description", "amount"] as const) {
+          if (!value.headings.includes(settings[key])) settings[key] = "";
+        }
+        for (const show of columnFields) show(value.headings);
+        this.revision += 1;
+        status.textContent = "Choose the date, description, and amount columns.";
+      } catch (error) {
+        status.textContent = error instanceof Error ? error.message : "Could not read the CSV headings.";
+      } finally {
+        file.disabled = false;
+        file.value = "";
+      }
+    });
+    return details;
   }
 
   private outputPort(value: string, name: string) {

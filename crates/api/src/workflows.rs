@@ -3,6 +3,8 @@ use hyper::body::{Body, Bytes};
 use hyper::header::CONTENT_TYPE;
 use hyper::{Method, Request, StatusCode};
 use oouu_core::oouu::{Compiled, Graph, Operation};
+use oouu_core::sales_summary::MAX_SNAPSHOT_BYTES;
+use oouu_core::spending::csv_headings;
 use serde::Deserialize;
 use serde_json::json as object;
 
@@ -17,6 +19,7 @@ const SPENDING: &str = include_str!("../../../examples/oouu/check-spending.oouu"
 pub(crate) enum WorkflowRequest {
     Catalog,
     Validate,
+    SpendingHeadings,
 }
 
 #[derive(Deserialize)]
@@ -31,6 +34,7 @@ impl WorkflowRequest {
         match (method, path) {
             (&Method::GET, "/api/workflows") => Some(Self::Catalog),
             (&Method::POST, "/api/workflows/validate") => Some(Self::Validate),
+            (&Method::POST, "/api/workflows/spending-headings") => Some(Self::SpendingHeadings),
             _ => None,
         }
     }
@@ -48,11 +52,24 @@ impl WorkflowRequest {
                     "templates": [
                         {"title": "Sales report and email draft", "source": SALES},
                         {"title": "Group positive sales", "source": POSITIVE},
-                        {"title": "Check my spending", "source": SPENDING, "tags": ["Spending"]},
+                        {"title": "Check my spending", "source": SPENDING, "tags": ["Spending"], "setup": true},
                     ],
                 })
                 .to_string(),
             ),
+            Self::SpendingHeadings => {
+                if !crate::single_header_is(request.headers(), CONTENT_TYPE, "application/octet-stream") {
+                    return json(StatusCode::UNSUPPORTED_MEDIA_TYPE, r#"{"error":"Choose a CSV file."}"#);
+                }
+                let Ok(bytes) = Limited::new(request.into_body(), MAX_SNAPSHOT_BYTES).collect().await else {
+                    return json(StatusCode::PAYLOAD_TOO_LARGE, r#"{"error":"Choose a CSV up to 1 MiB."}"#);
+                };
+                crate::library::local(move || {
+                    csv_headings(&bytes.to_bytes())
+                        .map(|headings| object!({"headings": headings}))
+                        .map_err(|error| oouu_core::journal::library::LibraryError::Invalid(error.to_string()))
+                }).await
+            }
             Self::Validate => {
                 let input: WorkflowInput = match read_json(request).await {
                     Ok(input) => input,

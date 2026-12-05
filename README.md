@@ -52,6 +52,12 @@ Open **Tasks**, choose **Templates**, then select **Use template**. Your copy ap
 
 Use **Edit** to rename a task or give it tags such as *Weekly* and *Sales*. You can **Make a copy** to try a variation or **Save as template** to reuse its steps. Open **Workflows** to see your files, steps, and results. Select an output and a compatible input to connect them. Select **Save as a task** to name and tag the workflow. Use **Edit script** to import or export an `.oouu` file. [Sample sales workflow](examples/oouu/sales-to-email.oouu)
 
+### Check my spending
+
+In **Tasks → Templates**, choose **Check my spending**. Under **Spending columns** in the workflow, choose a CSV and match its date, description, and amount columns. Choose the currency, date format, and whether charges are positive or negative.
+
+Save the task, then choose **Run now** and attach the statement in **Activity**. Review money in, money out, and the lines used for the calculation. Your column choices are saved with the task. Use one currency per file, dates in the selected format, and up to two decimal digits for amounts. [Sample statement](examples/spending.fixture.csv)
+
 ## Repeat a task
 
 In **My tasks**, select **Repeat**. Choose a daily, weekly, or monthly time and preview the next dates before saving. A monthly repeat on the 31st runs on the last day in shorter months.

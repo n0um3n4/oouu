@@ -816,6 +816,30 @@ test("Chromium pairs, reviews, cancels and safely recovers from errors", { timeo
   await taskDetails.getByRole("button", { name: "Save task", exact: true }).click();
   await demoPage.getByLabel("Find by name or tag").fill("Custom");
   await starters.getByRole("heading", { name: "Custom workflow", exact: true }).waitFor();
+  await demoPage.getByLabel("Find by name or tag").fill("");
+  await demoPage.getByRole("button", { name: "Templates", exact: true }).click();
+  const spending = starters.getByRole("listitem").filter({ hasText: "Check my spending" });
+  await spending.getByRole("button", { name: "Use template" }).click();
+  const statement = { name: "test-statement.csv", mimeType: "text/csv",
+    buffer: Buffer.from("Memo,Value,Posted\nShop,25.85,12/3/2026\nRefund,-5.50,12/4/2026\n") };
+  await demoPage.getByLabel("Choose a CSV for spending columns").setInputFiles(statement);
+  await demoPage.getByText("Choose the date, description, and amount columns.", { exact: true }).waitFor();
+  const dateColumn = demoPage.getByRole("combobox", { name: /^Date column/ });
+  await dateColumn.selectOption("Posted");
+  await demoPage.getByLabel("Description column").selectOption("Memo");
+  await demoPage.getByLabel("Amount column").selectOption("Value");
+  await demoPage.getByLabel("Currency used by the file").selectOption("USD");
+  await demoPage.getByLabel("Date format").selectOption("month-first");
+  await demoPage.getByLabel("Money spent appears as").selectOption("positive");
+  await taskDetails.getByRole("button", { name: "Save task", exact: true }).click();
+  await spending.getByRole("button", { name: "Run now", exact: true }).click();
+  await activity.getByLabel("File for statement").setInputFiles(statement);
+  await activity.getByRole("button", { name: "Use this file" }).click();
+  await activity.getByText("Review spending-report", { exact: true }).click();
+  await activity.getByText(/Money out 25\.85  Money in 5\.50  Net out 20\.35/).waitFor();
+  await tab("Tasks").click();
+  await spending.getByRole("button", { name: "Edit", exact: true }).click();
+  assert.equal(await dateColumn.inputValue(), "Posted");
   await collectApplicationCoverage(demoPage, demo.origin, report);
   await demo.stop();
   const restored = execFileSync(fixture, ["copy-state", stateDirectory, directory], {

@@ -156,6 +156,16 @@ async function render(page) {
   await page.locator("#task-schedule").evaluate((node) => node.scrollIntoView({ block: "start" }));
   await page.mouse.move(895, 2);
   await frame("Choose when your task should repeat", 3000);
+  await page.getByRole("button", { name: "Close repeat settings" }).click();
+  await page.getByRole("button", { name: "Templates", exact: true }).click();
+  await page.getByRole("listitem").filter({ hasText: /^Check my spending/ })
+    .getByRole("button", { name: "Use template" }).click();
+  await page.getByLabel("Choose a CSV for spending columns").setInputFiles(join(root, "examples", "spending.fixture.csv"));
+  await page.getByText("Choose the date, description, and amount columns.", { exact: true }).waitFor();
+  const spendingDate = page.getByRole("combobox", { name: /^Date column/ });
+  assert.equal(await spendingDate.inputValue(), "Date");
+  await spendingDate.hover();
+  await frame("Match your spending columns once and reuse them", 3000);
   gif.finish();
   return gif.bytes();
 }
