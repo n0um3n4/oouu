@@ -34,7 +34,7 @@ Under **Run history**, choose a **Bundled example** and select **Run example**. 
 
 ## Download a model for evaluation
 
-After the first setup, stop oouu if it is running and start it with `make browser-setup`. Open the address from the terminal and pair your browser.
+Use `make browser-setup` as your start command after installing the packages above. Open the address from the terminal and pair your browser.
 
 1. Read **Model recommendation** to see which CPU candidate fits the available memory and model storage.
 2. Select **Download** beside the candidate you want. The screen shows its size, license, and save location. oouu downloads it from Hugging Face and verifies the file before saving it.
