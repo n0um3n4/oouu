@@ -626,8 +626,33 @@ test("Chromium pairs, reviews, cancels and safely recovers from errors", { timeo
   await demoPage.goForward();
   await demoPage.locator("#workflow-status").getByText("The workflow is ready.").waitFor();
   await demoPage.getByLabel("Bundled workflow").selectOption({ label: "Group positive sales" });
-  await demoPage.getByLabel("rows for totals").waitFor();
-  await demoPage.getByLabel("rows for totals").selectOption("all-sales.rows");
+  const totalsInput = demoPage.getByRole("combobox", { name: /^rows for totals/ });
+  await totalsInput.waitFor();
+  const output = demoPage.getByRole("button", { name: "Select output from all-sales", exact: true });
+  const inputPort = demoPage.getByRole("button", { name: "Connect rows for totals", exact: true });
+  await output.press("Enter");
+  assert.equal(await output.getAttribute("aria-pressed"), "true");
+  assert.equal(await inputPort.isEnabled(), true);
+  assert.equal(await demoPage.getByRole("button", { name: "Connect Source for report", exact: true }).isDisabled(), true);
+  await output.press("Escape");
+  assert.equal(await inputPort.isDisabled(), true);
+  await output.click();
+  await inputPort.press("Enter");
+  assert.equal(await totalsInput.inputValue(), "all-sales.rows");
+  assert.equal(await totalsInput.evaluate((input) => document.activeElement === input), true);
+  await demoPage.waitForFunction(() => {
+    const canvas = document.getElementById("workflow-lines");
+    const context = canvas.getContext("2d");
+    return context.getImageData(0, 0, canvas.width, canvas.height).data.some((byte) => byte > 0);
+  });
+  await totalsInput.selectOption("positive.rows");
+  await totalsInput.selectOption("all-sales.rows");
+  await demoPage.setViewportSize({ width: 375, height: 720 });
+  assert.equal(await demoPage.locator("#workflow-lines").isVisible(), false);
+  assert.equal(await totalsInput.inputValue(), "all-sales.rows");
+  assert.ok(await demoPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  assert.deepEqual((await new AxeBuilder({ page: demoPage }).include("#workflow-editor").analyze()).violations, []);
+  await demoPage.setViewportSize({ width: 1280, height: 720 });
   await demoPage.getByRole("button", { name: "Check workflow" }).click();
   await demoPage.getByText("Edit script", { exact: true }).click();
   const script = demoPage.getByLabel("Workflow script");
@@ -645,6 +670,24 @@ test("Chromium pairs, reviews, cancels and safely recovers from errors", { timeo
   await steps.nth(1).filter({ hasText: /^totals ·/ }).waitFor();
   assert.deepEqual((await steps.allTextContents()).map((label) => label.split(" · ")[0]),
     ["all-sales", "totals", "positive"]);
+  const chained = [
+    "oouu 1", "workflow review-flow", "input orders: csv", "step all-sales = sales.read(file: orders)",
+    "step positive = sales.filter-positive(rows: all-sales.rows)",
+    "step cleaned = sales.filter-positive(rows: positive.rows)", "step totals = sales.group-currency(rows: cleaned.rows)",
+    "output report = totals.text",
+  ].join("\n");
+  await script.fill(chained);
+  await demoPage.getByRole("button", { name: "Read script" }).click();
+  const cleaned = demoPage.getByRole("combobox", { name: /^rows for cleaned/ });
+  await cleaned.waitFor();
+  await demoPage.getByRole("combobox", { name: /^rows for positive/ }).selectOption("cleaned.rows");
+  await demoPage.getByRole("button", { name: "Check workflow" }).click();
+  await demoPage.locator("#workflow-status").getByText("A connection loops back to an earlier step.", { exact: true }).waitFor();
+  const positive = demoPage.locator("#workflow-steps > li").filter({
+    has: demoPage.getByText(/^positive · rows \(rows\)$/),
+  });
+  await positive.getByRole("button", { name: /^Remove / }).click();
+  assert.equal(await cleaned.inputValue(), "");
   await script.fill("oouu 2");
   await demoPage.getByRole("button", { name: "Read script" }).click();
   await demoPage.getByText("Start the script with oouu 1.", { exact: true }).waitFor();
@@ -653,6 +696,8 @@ test("Chromium pairs, reviews, cancels and safely recovers from errors", { timeo
   });
   await demoPage.locator("#workflow-status").getByText("The workflow is ready.").waitFor();
   await demoPage.getByRole("button", { name: "New workflow" }).click();
+  await demoPage.getByRole("button", { name: "Select output from file", exact: true }).click();
+  await demoPage.getByText("This workflow has no compatible inputs for that output.", { exact: true }).waitFor();
   await demoPage.getByRole("button", { name: "Add file input" }).click();
   await demoPage.getByRole("button", { name: "Remove file-1" }).click();
   await demoPage.getByLabel("Step", { exact: true }).selectOption("sales.summarize");

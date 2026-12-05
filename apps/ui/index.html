@@ -219,16 +219,21 @@
             <button type="button" id="workflow-add-output"><svg class="icon" aria-hidden="true"><use href="#icon-plus"></use></svg>Add result</button>
             <button type="button" id="workflow-validate">Check workflow</button>
           </div>
-          <div id="workflow-graph" class="workflow-graph">
-            <section aria-labelledby="workflow-files-title"><h3 id="workflow-files-title">Files</h3>
-              <ol id="workflow-files" class="workflow-nodes"></ol>
-            </section>
-            <section aria-labelledby="workflow-steps-title"><h3 id="workflow-steps-title">Steps</h3>
-              <ol id="workflow-steps" class="workflow-nodes"></ol>
-            </section>
-            <section aria-labelledby="workflow-results-title"><h3 id="workflow-results-title">Results</h3>
-              <ol id="workflow-results" class="workflow-nodes"></ol>
-            </section>
+          <p class="workflow-hint" id="workflow-connection-hint">Select an output and then a compatible input, or choose a source from the input list.</p>
+          <p id="workflow-connection-status" class="workflow-message" role="status"></p>
+          <div class="workflow-flow" id="workflow-flow" role="group" aria-describedby="workflow-connection-hint">
+            <canvas id="workflow-lines" class="workflow-lines" aria-hidden="true"></canvas>
+            <div id="workflow-graph" class="workflow-graph">
+              <section aria-labelledby="workflow-files-title"><h2 id="workflow-files-title">Files</h2>
+                <ol id="workflow-files" class="workflow-nodes"></ol>
+              </section>
+              <section aria-labelledby="workflow-steps-title"><h2 id="workflow-steps-title">Steps</h2>
+                <ol id="workflow-steps" class="workflow-nodes"></ol>
+              </section>
+              <section aria-labelledby="workflow-results-title"><h2 id="workflow-results-title">Results</h2>
+                <ol id="workflow-results" class="workflow-nodes"></ol>
+              </section>
+            </div>
           </div>
           <details>
             <summary>Edit script</summary>

@@ -10,6 +10,8 @@ type Operation = { op: string; name: string; label: string; input: string; accep
 type Catalog = { operations: Operation[]; templates: { title: string; source: string }[] };
 export type Validation = { graph: Graph; source: string };
 type Candidate = { value: string; label: string; kind: Port };
+type Selection = { kind: "idle" } | { kind: "output"; value: string };
+type InputPort = { button: HTMLButtonElement; select: HTMLSelectElement };
 
 function control<T extends HTMLElement>(id: string, element: { new(): T }): T {
   const found = document.getElementById(id);
@@ -41,12 +43,26 @@ export class WorkflowEditor {
   private readonly files = control("workflow-files", HTMLOListElement);
   private readonly steps = control("workflow-steps", HTMLOListElement);
   private readonly results = control("workflow-results", HTMLOListElement);
+  private readonly flow = control("workflow-flow", HTMLElement);
+  private readonly lines = control("workflow-lines", HTMLCanvasElement);
+  private readonly connectionStatus = control("workflow-connection-status", HTMLParagraphElement);
+  private readonly outputPorts = new Map<string, HTMLButtonElement>();
+  private readonly inputPorts = new Map<string, InputPort>();
+  private selection: Selection = { kind: "idle" };
   private readonly taskChoice = control("operation-choice", HTMLSelectElement);
   private readonly templates = control("workflow-example", HTMLSelectElement);
   private catalog?: Catalog;
   private graph?: Graph;
 
   constructor(private readonly request: WorkspaceRequest) {
+    new ResizeObserver(() => this.drawConnections()).observe(this.flow);
+    this.flow.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape" || this.selection.kind !== "output") return;
+      const port = this.outputPorts.get(this.selection.value);
+      this.setSelection({ kind: "idle" });
+      this.connectionStatus.textContent = "Connection selection cleared.";
+      port?.focus();
+    });
     this.panel.addEventListener("toggle", () => {
       if (this.panel.open && !this.catalog) void this.perform(() => this.prepare());
     });
@@ -165,36 +181,133 @@ export class WorkflowEditor {
     this.files.replaceChildren();
     this.steps.replaceChildren();
     this.results.replaceChildren();
+    this.outputPorts.clear();
+    this.inputPorts.clear();
+    this.setSelection({ kind: "idle" });
+    this.connectionStatus.textContent = "";
     for (const input of graph.inputs) {
       const type = picker("File type for " + input.name, [
         { value: "csv", label: "CSV", kind: "csv" },
         { value: "xlsx", label: "XLSX", kind: "xlsx" },
       ], input.kind, (value) => { input.kind = value === "xlsx" ? "xlsx" : "csv"; this.render(); });
-      this.files.append(this.card(input.name, "File input", "table-cells", type, () => {
-        graph.inputs = graph.inputs.filter((file) => file !== input);
+      const file = this.card(input.name, "File input", "table-cells", type, () => {
+        graph.inputs = graph.inputs.filter((candidate) => candidate !== input);
         disconnect(graph, input.name);
         this.render();
-      }));
+      });
+      file.append(this.outputPort(input.name, input.name));
+      this.files.append(file);
     }
     for (const step of orderedSteps(graph)) {
       const spec = this.catalog?.operations.find(({ op }) => op === step.op);
       if (!spec) continue;
       const inputs = choices.filter(({ kind, value }) => spec.accepts.includes(kind) && value !== step.name + "." + spec.output);
-      const connection = picker(spec.input + " for " + step.name, inputs, step.args[spec.input] ?? "",
+      const connection = this.inputPort(spec.input + " for " + step.name, inputs, step.args[spec.input] ?? "",
         (value) => { step.args[spec.input] = value; });
-      this.steps.append(this.card(spec.label, step.name + " · " + spec.output + " (" + spec.produces + ")", "link", connection, () => {
+      const source = step.name + "." + spec.output;
+      const card = this.card(spec.label, step.name + " · " + spec.output + " (" + spec.produces + ")", "link", connection, () => {
         graph.steps = graph.steps.filter((node) => node !== step);
-        disconnect(graph, step.name + "." + spec.output);
+        disconnect(graph, source);
         this.render();
-      }));
+      });
+      card.append(this.outputPort(source, step.name));
+      this.steps.append(card);
     }
     for (const [name, value] of Object.entries(graph.outputs)) {
-      const connection = picker("Source for " + name, choices.filter(({ kind }) => kind === "text"), value,
+      const connection = this.inputPort("Source for " + name, choices.filter(({ kind }) => kind === "text"), value,
         (next) => { graph.outputs[name] = next; });
       this.results.append(this.card(name, "Saved result", "arrow-down-tray", connection, () => {
         delete graph.outputs[name];
         this.render();
       }));
+    }
+    this.drawConnections();
+  }
+
+  private outputPort(value: string, name: string) {
+    const output = document.createElement("button");
+    output.type = "button";
+    output.className = "workflow-port";
+    output.setAttribute("aria-label", "Select output from " + name);
+    output.setAttribute("aria-pressed", "false");
+    output.append(icon("link"), "Output");
+    output.addEventListener("click", () => {
+      const available = this.setSelection({ kind: "output", value });
+      this.connectionStatus.textContent = available
+        ? "Output from " + name + " selected. Choose a compatible input."
+        : "This workflow has no compatible inputs for that output.";
+    });
+    this.outputPorts.set(value, output);
+    return output;
+  }
+
+  private inputPort(label: string, choices: Candidate[], value: string, update: (value: string) => void) {
+    const change = (next: string) => {
+      update(next);
+      this.render();
+      this.connectionStatus.textContent = next ? "Connected " + label + "." : "Connection cleared for " + label + ".";
+      this.inputPorts.get(label)?.select.focus();
+    };
+    const field = picker(label, choices, value, change);
+    const select = field.querySelector("select")!;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "workflow-port";
+    button.disabled = true;
+    button.setAttribute("aria-label", "Connect " + label);
+    button.append(icon("link"), "Connect");
+    button.addEventListener("click", () => {
+      if (this.selection.kind === "output") change(this.selection.value);
+    });
+    this.inputPorts.set(label, { button, select });
+    const controls = document.createElement("div");
+    controls.className = "workflow-connection";
+    controls.append(field, button);
+    return controls;
+  }
+
+  private setSelection(selection: Selection): boolean {
+    this.selection = selection;
+    const value = selection.kind === "output" ? selection.value : "";
+    let available = false;
+    for (const [name, button] of this.outputPorts) {
+      button.setAttribute("aria-pressed", String(name === value));
+    }
+    for (const { button, select } of this.inputPorts.values()) {
+      button.disabled = !value || !Array.from(select.options).some((option) => option.value === value);
+      available ||= !button.disabled;
+    }
+    return available;
+  }
+
+  private drawConnections() {
+    const bounds = this.lines.getBoundingClientRect();
+    if (!bounds.width || !bounds.height) return;
+    const scale = window.devicePixelRatio;
+    this.lines.width = Math.round(bounds.width * scale);
+    this.lines.height = Math.round(bounds.height * scale);
+    const ctx = this.lines.getContext("2d");
+    if (!ctx) return;
+    ctx.scale(scale, scale);
+    ctx.strokeStyle = getComputedStyle(this.lines).color;
+    ctx.lineWidth = 2;
+    for (const { button, select } of this.inputPorts.values()) {
+      const output = this.outputPorts.get(select.value);
+      const from = output?.closest("li")?.getBoundingClientRect();
+      const to = button.closest("li")?.getBoundingClientRect();
+      if (!output || !from || !to) continue;
+      const outlet = output.getBoundingClientRect();
+      const inlet = button.getBoundingClientRect();
+      const x1 = from.right - bounds.left;
+      const y1 = outlet.top + outlet.height / 2 - bounds.top;
+      const backward = to.left <= from.left;
+      const x2 = (backward ? to.right : to.left) - bounds.left;
+      const y2 = inlet.top + inlet.height / 2 - bounds.top;
+      const bend = backward ? Math.max(x1, x2) + 14 : (x1 + x2) / 2;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.bezierCurveTo(bend, y1, bend, y2, x2, y2);
+      ctx.stroke();
     }
   }
 
@@ -207,7 +320,7 @@ export class WorkflowEditor {
     return sources;
   }
 
-  private card(title: string, detail: string, glyph: Icon, connection: HTMLLabelElement, remove: () => void) {
+  private card(title: string, detail: string, glyph: Icon, connection: HTMLElement, remove: () => void) {
     const node = document.createElement("li");
     const name = document.createElement("strong");
     name.append(icon(glyph), title);

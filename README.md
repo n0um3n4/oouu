@@ -50,7 +50,7 @@ Under **Tasks** in **Try an example**, choose a **Bundled example** and select *
 
 Open **Tasks**, choose **Templates**, then select **Use template**. Your copy appears under **My tasks**. Choose **Run now** and attach the file the task asks for. In **Activity**, open the run to see what oouu did and download its results.
 
-Use **Edit** to rename a task or give it tags such as *Weekly* and *Sales*. You can **Make a copy** to try a variation or **Save as template** to reuse its steps. Open **Workflows** to connect steps or import and export an `.oouu` script. [Sample sales workflow](examples/oouu/sales-to-email.oouu)
+Use **Edit** to rename a task or give it tags such as *Weekly* and *Sales*. You can **Make a copy** to try a variation or **Save as template** to reuse its steps. Open **Workflows** to see your files, steps, and results. Select an output and a compatible input to connect them. Use **Edit script** to import or export an `.oouu` file. [Sample sales workflow](examples/oouu/sales-to-email.oouu)
 
 ## Repeat a task
 

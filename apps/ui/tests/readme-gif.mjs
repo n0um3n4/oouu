@@ -129,7 +129,13 @@ async function render(page) {
   assert.ok(text.startsWith("Subject: Sales summary\n") && text.includes("Total: MXN 3.50\n"));
   await page.getByRole("link", { name: "Workflows", exact: true }).click();
   await page.locator("#workflow-status").getByText("The workflow is ready.").waitFor();
-  await page.locator("#workflow-editor").evaluate((node) => node.scrollIntoView({ block: "start" }));
+  await page.getByRole("button", { name: "Select output from sales", exact: true }).click();
+  const inputPort = page.getByRole("button", { name: "Connect summary for report", exact: true });
+  assert.equal(await inputPort.isEnabled(), true);
+  await inputPort.hover();
+  await frame("Select an output and choose a matching input", 2600);
+  await inputPort.click();
+  assert.equal(await page.getByRole("combobox", { name: /^summary for report/ }).inputValue(), "sales.summary");
   await frame("Connect steps in a workflow of your own", 3000);
   await page.getByRole("link", { name: "Tasks", exact: true }).click();
   await page.getByRole("button", { name: "Templates", exact: true }).click();
