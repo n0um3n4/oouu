@@ -1,4 +1,4 @@
-import type { WorkspaceRequest } from "./workflow_editor.js";
+import type { FileKind, WorkspaceRequest } from "./workflow_editor.js";
 import { saveText } from "./workflow_editor.js";
 import { action, taskResponse } from "./task_library.js";
 import type { Task } from "./task_library.js";
@@ -14,7 +14,7 @@ type Details = {
   run: Run;
   events: { occurred: number; message: string }[];
   files: Record<string, string>;
-  needs: { name: string; kind: "csv" | "xlsx" }[];
+  needs: { name: string; kind: FileKind }[];
   results: { name: string; text: string }[];
   comparison: { kind: "ready"; previous_run: number; remaining: number;
     updates: { label: string; before: string | null; after: string | null }[] } |
@@ -255,12 +255,25 @@ export class TaskActivity {
     file.type = "file";
     file.accept = "." + input.kind;
     label.append("File for " + input.name, file);
+    field.append(label);
+    const notes = input.kind === "txt" ? document.createElement("textarea") : undefined;
+    if (notes) {
+      const paste = document.createElement("label");
+      notes.rows = 4;
+      notes.maxLength = 32_768;
+      notes.placeholder = "2026-12-07 | Pack the sports kit";
+      paste.append("Paste notes", notes);
+      field.append(paste);
+      file.addEventListener("change", () => { notes.value = ""; });
+      notes.addEventListener("input", () => { file.value = ""; });
+    }
     const remember = document.createElement("label");
     const checkbox = document.createElement("input");
     checkbox.type = "checkbox";
     remember.append(checkbox, " Reuse this file in future runs");
     const choose = action("Use this file", "arrow-up-tray", () => void this.perform(async () => {
-      const selected = file.files?.[0];
+      const selected = file.files?.[0] ?? (notes?.value
+        ? new File([notes.value], input.name + ".txt", { type: "text/plain" }) : undefined);
       if (!selected) throw new Error("Choose a file first.");
       await taskResponse(this.request("/api/activity/" + id + "/files/" + input.name, selected, {
         "X-OOUU-Filename": encodeURIComponent(selected.name), "X-OOUU-Remember": String(checkbox.checked),
@@ -268,7 +281,7 @@ export class TaskActivity {
       await this.open(id);
       await this.changed();
     }));
-    field.append(label, remember, choose);
+    field.append(remember, choose);
     return field;
   }
 }

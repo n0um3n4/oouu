@@ -863,6 +863,18 @@ test("Chromium pairs, reviews, cancels and safely recovers from errors", { timeo
   await activity.getByText(/Money out 25\.85.+→ Money out 31\.85/).waitFor();
   await activity.getByRole("button", { name: "Open previous run", exact: true }).click();
   await activity.getByText("You marked this run as reviewed.", { exact: true }).waitFor();
+  await tab("Tasks").click();
+  await demoPage.getByRole("button", { name: "Templates", exact: true }).click();
+  const family = starters.getByRole("listitem").filter({ hasText: "Plan the family week" });
+  await family.getByRole("button", { name: "Use template" }).click();
+  await family.getByRole("button", { name: "Run now", exact: true }).click();
+  await activity.getByLabel("File for calendar").setInputFiles(join(root, "examples/family-calendar.fixture.ics"));
+  await activity.locator("fieldset").filter({ hasText: "File for calendar" })
+    .getByRole("button", { name: "Use this file" }).click();
+  await activity.getByLabel("Paste notes").fill("2026-12-11 | Return the school form");
+  await activity.getByRole("button", { name: "Use this file" }).click();
+  await activity.getByText("Review family-checklist", { exact: true }).click();
+  await activity.getByText(/Soccer practice overlaps with Pick up library books/).waitFor();
   await collectApplicationCoverage(demoPage, demo.origin, report);
   await demo.stop();
   const restored = execFileSync(fixture, ["copy-state", stateDirectory, directory], {

@@ -62,6 +62,10 @@ Save the task, then choose **Run now** and attach the statement in **Activity**.
 
 After the next run, open **What changed** to compare it with the previous result. Choose **Open previous run** to check its source rows.
 
+### Plan the family week
+
+Use **Plan the family week** under **Templates**. Attach a small `.ics` calendar export and paste your reminders under **Paste notes**. Put each reminder on a line like `2026-12-11 | Return the school form`. The checklist shows dated reminders, timed scheduling conflicts, and their source lines. Use individual calendar events with explicit time zones for timed events. [Sample calendar](examples/family-calendar.fixture.ics) · [Sample notes](examples/family-notes.fixture.txt)
+
 ## Repeat a task
 
 In **My tasks**, select **Repeat**. Choose a daily, weekly, or monthly time and preview the next dates before saving. A monthly repeat on the 31st runs on the last day in shorter months.
