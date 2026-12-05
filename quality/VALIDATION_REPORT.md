@@ -1,5 +1,68 @@
 # Validation report
 
+## Stabilization of the Linux release
+
+On 2026-12-05 the Linux release checks used a clean Ubuntu 24.04.5 LTS x86-64
+KVM guest with 4 GiB of RAM, kernel 6.8.0-151-generic, Docker Engine 29.1.3,
+and Docker Compose 2.40.3. The guest started with an empty image store.
+The Ubuntu image passed Canonical signature and checksum verification.
+After Docker installation, the guest firewall denied new off-device traffic
+from the host and container workloads. Browser tests connected over loopback
+through the test tunnel.
+
+| Check | Observed result |
+| --- | --- |
+| Signed installation | The installer refused an altered detached signature and accepted the candidate signed with the disposable release key. Docker 29 imported all four images under their signed names. The Docker 28.5.2+dfsg4 and Compose 5.1.3 host also verified signed installation. |
+| Update and rollback | On Ubuntu, the signed upgrade from the prior candidate to 1.0.0-rc.2 kept a saved task, a waiting run, and the exact MXN 3.50 report. Recovery reopened the same history with the old app in a new workspace. Removing the updated project's containers preserved its state volume. |
+| `make package-preview-check` | The CI target signs and installs the archive with a disposable key. It verified the isolated spreadsheet import, optional evaluation catalog, read-only watched folder, scheduled run, restart, and backup restore into a fresh workspace. |
+| Patched candidate on Ubuntu | The signed 1.0.0-rc.3 bundle paired, ran the spending example, and passed desktop and narrow Chromium accessibility checks. The worker returned MXN 0.09 from the value-only XLSX and rejected its cached-formula counterpart. Cold image loading exceeded the initial 90-second probe window. The app logged two background retry messages during the guest run and completed the sample and import checks in the same session. |
+| Code assurance | The Rust workspace measured 96.61% line coverage. Nightly branch coverage was 900 of 992 (90.73%) for core and 339 of 374 (90.64%) for API. Chromium measured 94.68% of application lines and 99.09% of branches. Signed release preparation covered 81 of 82 Python lines (98.78%) and 23 of 24 branches (95.83%). |
+
+The patched `1.0.0-rc.3` archive has SHA-256
+`ebb0d9c0bb779e52d1be184f5a0c9d4c0a130d8a6fc58d986573efa35944a959`.
+It carries the Debian Trixie runtime images with pinned zstd and OpenSSL
+security updates. [Debian zstd update](https://security-tracker.debian.org/tracker/DSA-6657-1) ·
+[Debian OpenSSL update](https://security-tracker.debian.org/tracker/DSA-6682-1)
+
+The evidence directory contains a CycloneDX inventory and Trivy report per
+image. With the advisory database updated on 2026-12-05 at 19:07 UTC, the scans
+reported zero critical findings and zero high findings with an available fix.
+The app had 46 high findings with no fix listed, and each Python image had 47.
+These findings are inputs to the release review. Cargo Audit reported two
+unmaintained dependencies, Chrono and Chrono-TZ. [RustSec Chrono advisory](https://rustsec.org/advisories/RUSTSEC-2026-0543.html) ·
+[RustSec Chrono-TZ advisory](https://rustsec.org/advisories/RUSTSEC-2026-0555.html)
+
+### Local model comparison
+
+Each profile completed three repeats of eight synthetic held-out cases per
+language with the pinned llama.cpp b12972 backend and offline CPU execution.
+The grades were identical across repeats. Peak memory is for the largest
+waited child process.
+
+| Evaluated profile | English correct | Spanish correct | Peak memory |
+| --- | --- | --- | --- |
+| Qwen2.5 1.5B Q4_K_M | 7 of 8 | 5 of 8 | 1,816,984 KiB |
+| Qwen3 1.7B Q4_K_M comparison | 8 of 8 | 7 of 8 | 2,062,444 KiB |
+
+The Qwen3 comparison used the ggml-org revision
+`daeb8e2d528a760970442092f6bf1e55c3b659eb` and SHA-256
+`d2387ca2dbfee2ffabce7120d3770dadca0b293052bc2f0e138fdc940d9bc7b5`.
+It still guessed on a Spanish case that required abstention. These results
+cover column mapping. Production agent workflows require a supervised
+runtime and role and full-workflow qualification.
+[Pinned comparison model](https://huggingface.co/ggml-org/Qwen3-1.7B-GGUF/blob/daeb8e2d528a760970442092f6bf1e55c3b659eb/Qwen3-1.7B-Q4_K_M.gguf)
+
+### Stable release decision
+
+The candidate remains at release-candidate status. Production publication
+requires the owner's release signing identity and review of the applicable
+supply-chain findings and support matrix. A real-user pilot must supply
+observations for setup, everyday tasks, and recovery. The Linux VM verifies
+the tested Docker tuple. Other advertised environments and hardware tiers
+need their own evidence.
+[Pilot procedure](../docs/engineering/RELEASE_OPERATIONS.md#observe-the-first-pilot) ·
+[Acceptance matrix](../docs/ACCEPTANCE_MATRIX.md)
+
 ## Linux 1.0.0-rc.1
 
 The release candidate was tested on Kali GNU/Linux Rolling (x86-64, kernel
