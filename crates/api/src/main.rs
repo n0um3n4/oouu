@@ -79,13 +79,14 @@ async fn run_preview() -> Result<(), Box<dyn Error>> {
         None => 8787,
     };
     let directory = arguments.next();
-    const USAGE: &str = "usage: oouu-api [port] [artifact-directory] [ui-directory] [--run-demos] [--import-socket PATH] [--watch-launcher] [--retain-imports] [--setup-report]";
+    const USAGE: &str = "usage: oouu-api [port] [artifact-directory] [ui-directory] [--run-demos] [--import-socket PATH] [--watch-launcher] [--retain-imports] [--setup-report] [--packaged]";
     let ui = arguments.next_if(|arg| {
         arg != "--run-demos"
             && arg != "--import-socket"
             && arg != "--watch-launcher"
             && arg != "--retain-imports"
             && arg != "--setup-report"
+            && arg != "--packaged"
     });
     let demos = arguments.next_if(|arg| arg == "--run-demos").is_some();
     let mut imports = if arguments.next_if(|arg| arg == "--import-socket").is_some() {
@@ -98,6 +99,7 @@ async fn run_preview() -> Result<(), Box<dyn Error>> {
     let watch_launcher = arguments.next_if(|arg| arg == "--watch-launcher").is_some();
     let retain_imports = arguments.next_if(|arg| arg == "--retain-imports").is_some();
     let read_setup = arguments.next_if(|arg| arg == "--setup-report").is_some();
+    let packaged = arguments.next_if(|arg| arg == "--packaged").is_some();
     if arguments.next().is_some() {
         return Err(USAGE.into());
     }
@@ -116,13 +118,6 @@ async fn run_preview() -> Result<(), Box<dyn Error>> {
         .as_ref()
         .map(|path| Assets::open(Path::new(path)))
         .transpose()?;
-    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port))
-        .await
-        .map_err(|error| {
-            format!("Could not listen on 127.0.0.1:{port}. Check loopback access or choose another port. {error}")
-        })?;
-    let authority = listener.local_addr()?.to_string();
-    let origin = format!("http://{authority}");
     let (session, pairing_code) = Session::new(Instant::now())?;
     let owner = if demos || retain_imports {
         let root = root.ok_or(USAGE)?;
@@ -155,6 +150,9 @@ async fn run_preview() -> Result<(), Box<dyn Error>> {
         .clone()
         .map(|tasks| task_runner::TaskRunner::start(tasks, imports.clone()))
         .transpose()?;
+    let listener = Listener::open(port, packaged).await?;
+    let authority = format!("127.0.0.1:{}", listener.port(port)?);
+    let origin = format!("http://{authority}");
     println!("{origin}");
     println!("Pairing code {pairing_code}");
     let service = Arc::new(LocalService {
@@ -276,29 +274,103 @@ async fn launcher_closed(watch: bool) -> io::Result<()> {
     Ok(())
 }
 
-async fn serve(listener: TcpListener, service: Arc<LocalService>) -> io::Result<()> {
+enum Listener {
+    Loopback(TcpListener),
+    #[cfg(unix)]
+    Packaged(tokio::net::UnixListener),
+}
+
+impl Listener {
+    async fn open(port: u16, packaged: bool) -> io::Result<Self> {
+        if !packaged {
+            return TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await.map(Self::Loopback)
+                .map_err(|error| io::Error::new(error.kind(), format!(
+                    "Could not listen on 127.0.0.1:{port}. Check loopback access or choose another port. {error}"
+                )));
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::{FileTypeExt, PermissionsExt};
+            use tokio::net::{UnixListener, UnixStream};
+            let path = Path::new("/web/browser.sock");
+            match std::fs::symlink_metadata(path) {
+                Ok(metadata) if metadata.file_type().is_socket() => {
+                    if UnixStream::connect(path).await.is_ok() {
+                        return Err(io::Error::new(
+                            io::ErrorKind::AddrInUse,
+                            "The packaged browser is already open.",
+                        ));
+                    }
+                    std::fs::remove_file(path)?;
+                }
+                Err(error) if error.kind() == io::ErrorKind::NotFound => (),
+                Ok(_) => {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "Invalid packaged socket.",
+                    ));
+                }
+                Err(error) => return Err(error),
+            }
+            let listener = UnixListener::bind(path)?;
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
+            Ok(Self::Packaged(listener))
+        }
+        #[cfg(not(unix))]
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "Use a packaged Linux preview.",
+        ))
+    }
+
+    fn port(&self, _selected: u16) -> io::Result<u16> {
+        match self {
+            Self::Loopback(listener) => Ok(listener.local_addr()?.port()),
+            #[cfg(unix)]
+            Self::Packaged(_) => Ok(_selected),
+        }
+    }
+}
+
+async fn serve(listener: Listener, service: Arc<LocalService>) -> io::Result<()> {
     let connections = Arc::new(Semaphore::new(MAX_CONNECTIONS));
     loop {
-        let (stream, _) = listener.accept().await?;
-        let Ok(permit) = connections.clone().try_acquire_owned() else {
-            continue;
-        };
-        let service = service.clone();
-        tokio::spawn(async move {
-            let _permit = permit;
-            let service = service_fn(move |request| {
-                let service = service.clone();
-                async move { Ok::<_, Infallible>(service.handle(request).await) }
-            });
-            let mut http = http1::Builder::new();
-            http.keep_alive(false).max_header_size(8192);
-            let _ = timeout(
-                REQUEST_DEADLINE,
-                http.serve_connection(TokioIo::new(stream), service),
-            )
-            .await;
-        });
+        match &listener {
+            Listener::Loopback(listener) => {
+                let (stream, _) = listener.accept().await?;
+                accept(stream, &service, &connections);
+            }
+            #[cfg(unix)]
+            Listener::Packaged(listener) => {
+                let (stream, _) = listener.accept().await?;
+                accept(stream, &service, &connections);
+            }
+        }
     }
+}
+
+fn accept<T>(stream: T, service: &Arc<LocalService>, connections: &Arc<Semaphore>)
+where
+    T: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
+{
+    let Ok(permit) = connections.clone().try_acquire_owned() else {
+        return;
+    };
+    let service = service.clone();
+    tokio::spawn(async move {
+        let _permit = permit;
+        let service = service_fn(move |request| {
+            let service = service.clone();
+            async move { Ok::<_, Infallible>(service.handle(request).await) }
+        });
+        let mut http = http1::Builder::new();
+        http.keep_alive(false).max_header_size(8192);
+        let _ = timeout(
+            REQUEST_DEADLINE,
+            http.serve_connection(TokioIo::new(stream), service),
+        )
+        .await;
+    });
 }
 
 impl LocalService {
