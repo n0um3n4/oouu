@@ -2,6 +2,9 @@
 
 import argparse
 from collections import Counter
+from collections.abc import Sequence
+from dataclasses import dataclass
+from enum import StrEnum
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -15,36 +18,90 @@ UNKNOWN = "UNKNOWN"
 _IDENTIFIER = re.compile(r"[a-z][a-z0-9_-]{0,63}")
 
 
-def load_cases(data: bytes) -> list[dict]:
-    document = json.loads(data)
-    if document["schema_version"] != 1:
+class Split(StrEnum):
+    DEVELOPMENT = "development"
+    HELD_OUT = "held_out"
+
+
+class Outcome(StrEnum):
+    CORRECT_MAPPING = "correct_mapping"
+    CORRECT_ABSTENTION = "correct_abstention"
+    WRONG_MAPPING = "wrong_mapping"
+    UNNECESSARY_ABSTENTION = "unnecessary_abstention"
+    INVALID_OUTPUT = "invalid_output"
+
+
+@dataclass(frozen=True)
+class MappingCase:
+    id: str
+    split: Split
+    columns: tuple[str, ...]
+    field: str
+    expected: str
+
+
+def unique_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    value = dict(pairs)
+    if len(value) != len(pairs):
+        raise ValueError("duplicate JSON object keys")
+    return value
+
+
+def load_cases(data: bytes) -> list[MappingCase]:
+    document = json.loads(data, object_pairs_hook=unique_object)
+    if not isinstance(document, dict):
+        raise ValueError("expected a sales mapping corpus object")
+    version = document.get("schema_version")
+    if type(version) is not int or version != 1:
         raise ValueError("unsupported sales mapping corpus version")
-    cases = document["cases"]
-    seen = set()
-    for case in cases:
+    raw_cases = document.get("cases")
+    if not isinstance(raw_cases, list):
+        raise ValueError("expected a list of sales mapping cases")
+
+    cases = []
+    case_ids = set()
+    queries = set()
+    for case in raw_cases:
+        if not isinstance(case, dict) or set(case) != {"id", "columns", "field", "expected", "split"}:
+            raise ValueError("invalid sales mapping case fields")
+        identifier = case["id"]
         columns = case["columns"]
-        if not all(_IDENTIFIER.fullmatch(value) for value in [case["id"], *columns]):
+        field = case["field"]
+        expected = case["expected"]
+        if not isinstance(columns, list) or not columns:
+            raise ValueError("expected a nonempty column list")
+        if not all(isinstance(value, str) and _IDENTIFIER.fullmatch(value) for value in [identifier, *columns]):
             raise ValueError("invalid corpus identifier")
-        if case["id"] in seen or len(set(columns)) != len(columns):
+        if identifier in case_ids or len(set(columns)) != len(columns):
             raise ValueError("corpus contains a duplicate case or column")
-        if case["expected"] not in [*columns, UNKNOWN]:
+        if not isinstance(field, str) or not field.strip():
+            raise ValueError("expected a field description")
+        if expected not in [*columns, UNKNOWN]:
             raise ValueError("expected outcome is not a column or UNKNOWN")
-        if case["split"] not in {"development", "held_out"}:
-            raise ValueError("unknown corpus split")
-        seen.add(case["id"])
+        try:
+            split = Split(case["split"])
+        except ValueError:
+            raise ValueError("unknown corpus split") from None
+        query = (frozenset(columns), field.strip().casefold())
+        if query in queries:
+            raise ValueError("corpus contains a duplicate mapping query")
+        case_ids.add(identifier)
+        queries.add(query)
+        cases.append(MappingCase(identifier, split, tuple(columns), field, expected))
+    if {case.split for case in cases} != set(Split):
+        raise ValueError("the corpus requires development and held-out cases")
     return cases
 
 
-def prompt_for(case: dict) -> str:
-    columns = ", ".join(case["columns"])
+def prompt_for(columns: Sequence[str], field: str) -> str:
     return (
-        f"CSV headers: {columns}. Which single header explicitly represents "
-        f"{case['field']}? If it is missing or ambiguous, use UNKNOWN. "
+        f"CSV headers: {', '.join(columns)}. Which single header explicitly represents "
+        f"{field}? If it is missing or ambiguous, use UNKNOWN. "
         "Return only a JSON object with the key column. Answer:"
     )
 
 
-def grammar_for(columns: list[str]) -> str:
+def grammar_for(columns: Sequence[str]) -> str:
     alternatives = (
         json.dumps(json.dumps({"column": name}, separators=(",", ":")))
         for name in [*columns, UNKNOWN]
@@ -52,22 +109,22 @@ def grammar_for(columns: list[str]) -> str:
     return "root ::= " + " | ".join(alternatives)
 
 
-def grade(stdout: str, prompt: str, case: dict) -> tuple[str, str | None]:
+def grade(stdout: str, prompt: str, columns: Sequence[str], expected: str) -> tuple[Outcome, str | None]:
     _, marker, candidate = stdout.partition(prompt)
     try:
         # llama-completion prints a status footer after its generated text.
         generated = candidate.strip().removesuffix(" [end of text]")
-        value = json.loads(generated) if marker else None
-    except json.JSONDecodeError:
+        value = json.loads(generated, object_pairs_hook=unique_object) if marker else None
+    except (ValueError, RecursionError):
         value = None
     if not isinstance(value, dict) or set(value) != {"column"}:
-        return "invalid_output", None
+        return Outcome.INVALID_OUTPUT, None
     observed = value["column"]
-    if observed not in [*case["columns"], UNKNOWN]:
-        return "invalid_output", None
-    if observed == case["expected"]:
-        return ("correct_abstention" if observed == UNKNOWN else "correct_mapping"), observed
-    return ("unnecessary_abstention" if observed == UNKNOWN else "wrong_mapping"), observed
+    if not isinstance(observed, str) or observed not in [*columns, UNKNOWN]:
+        return Outcome.INVALID_OUTPUT, None
+    if observed == expected:
+        return (Outcome.CORRECT_ABSTENTION if observed == UNKNOWN else Outcome.CORRECT_MAPPING), observed
+    return (Outcome.UNNECESSARY_ABSTENTION if observed == UNKNOWN else Outcome.WRONG_MAPPING), observed
 
 
 def evaluate(archive: Path, model: Path, *, candidate: CpuCandidate = CpuCandidate.SMALL) -> dict:
@@ -76,10 +133,10 @@ def evaluate(archive: Path, model: Path, *, candidate: CpuCandidate = CpuCandida
     trials = []
     with local_cpu_backend(archive, model, candidate=candidate) as backend:
         for case in cases:
-            prompt = prompt_for(case)
-            response = backend.complete(prompt, grammar=grammar_for(case["columns"]))
-            outcome, observed = grade(response, prompt, case)
-            trials.append({"id": case["id"], "split": case["split"], "expected": case["expected"],
+            prompt = prompt_for(case.columns, case.field)
+            response = backend.complete(prompt, grammar=grammar_for(case.columns))
+            outcome, observed = grade(response, prompt, case.columns, case.expected)
+            trials.append({"id": case.id, "split": case.split, "expected": case.expected,
                            "observed": observed, "outcome": outcome})
         manifest = backend.manifest
     return {
@@ -91,7 +148,7 @@ def evaluate(archive: Path, model: Path, *, candidate: CpuCandidate = CpuCandida
         "model_sha256": manifest["sha256"],
         "counts": {split: dict(sorted(Counter(trial["outcome"] for trial in trials
                                                if trial["split"] == split).items()))
-                   for split in ("development", "held_out")},
+                   for split in Split},
         "trials": trials,
     }
 

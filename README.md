@@ -88,7 +88,7 @@ Run `make cpu-isolation-check` to exercise network isolation, evaluator terminat
 
 The [offline smoke evidence](quality/linux-offline-smoke.json) repeats the CPU completion and the deterministic sales demo independently in a fresh Linux network namespace. To repeat the deterministic sales demo in an isolated namespace, run `unshare --map-current-user --net target/debug/sales_fixture` with the Python interpreter path as its argument.
 
-Run `python3 -m scripts.evaluate_sales_mapping BACKEND_ARCHIVE MODEL_GGUF` for the [synthetic column-mapping corpus](examples/evals/sales-column-mapping.v1.json). The [recorded evaluation](quality/linux-sales-mapping-eval.json) reports development and held-out outcomes separately. Model output is graded and does not invoke a tool.
+Run `python3 -m scripts.evaluate_sales_mapping BACKEND_ARCHIVE MODEL_GGUF` for the [synthetic column-mapping corpus](examples/evals/sales-column-mapping.v1.json). The evaluator checks both corpus splits before loading a model and grades only responses with one valid column value. The [recorded evaluation](quality/linux-sales-mapping-eval.json) reports development and held-out outcomes separately.
 
 Measure the same candidate offline on Linux x86-64 with the pinned files and user namespaces enabled.
 

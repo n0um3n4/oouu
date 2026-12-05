@@ -34,11 +34,10 @@ def guided_preview(
     driver: Path,
     ask: Callable[[str], str],
 ) -> dict[str, object]:
-    case = {"columns": HEADER, "field": "sale amount", "expected": "amount"}
-    prompt = prompt_for(case)
+    prompt = prompt_for(HEADER, "sale amount")
     with local_cpu_backend(archive, model) as backend:
         raw = backend.complete(prompt, grammar=grammar_for(HEADER))
-        _, proposal = grade(raw, prompt, case)
+        _, proposal = grade(raw, prompt, HEADER, "amount")
         revision = str(backend.manifest["revision"])
     displayed = proposal if proposal is not None else "unavailable"
     selected = ask(f"Candidate proposal: {displayed}. Type the column to confirm, or leave blank: ")

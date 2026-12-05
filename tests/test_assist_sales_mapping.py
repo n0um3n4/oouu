@@ -35,6 +35,17 @@ class AssistedSalesMappingTests(unittest.TestCase):
         self.assertEqual(result["preview"]["total"], "10.00")
         self.assertEqual(run.call_args.args[0][1:], ["confirmed", assistant.sys.executable, "amount"])
 
+    def test_duplicate_column_keys_do_not_create_a_proposal(self) -> None:
+        backend = Mock(manifest={"revision": "fixture"})
+        backend.complete.side_effect = lambda prompt, **_: prompt + '{"column":"order_id","column":"amount"}'
+        responses = Mock(return_value="")
+        with (patch.object(assistant, "local_cpu_backend", return_value=nullcontext(backend)),
+              patch.object(assistant.subprocess, "run") as run,
+              self.assertRaisesRegex(ValueError, "supported amount")):
+            assistant.guided_preview(Path("backend"), Path("model"), Path("driver"), responses)
+        self.assertIn("unavailable", responses.call_args.args[0])
+        run.assert_not_called()
+
     def test_prompts_on_stderr_and_leaves_stdout_for_the_preview(self) -> None:
         stderr = StringIO()
         with patch("sys.stdin", StringIO("amount\n")), redirect_stderr(stderr):
