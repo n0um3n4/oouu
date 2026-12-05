@@ -304,3 +304,4 @@ deploy/watched-folder.Dockerfile
 deploy/compose.folder.yaml
 scripts/serve_watched_folder.py
 tests/test_watched_folder.py
+crates/core/tests/task_lifecycle.rs

@@ -1,0 +1,282 @@
+use std::path::PathBuf;
+
+use oouu_core::artifact::ArtifactStore;
+use oouu_core::journal::RunJournal;
+use oouu_core::journal::library::{Definition, Item, Library, LibraryError};
+use oouu_core::journal::queue::RequestKey;
+use oouu_core::journal::task_runs::FileSelection;
+use oouu_core::schedule::{Repeat, ScheduleRule};
+
+const SOURCE: &str = include_str!("../../../examples/oouu/sales-to-email.oouu");
+const SALES: &[u8] = include_bytes!("../../../examples/sales-previous.fixture.csv");
+
+struct TestState {
+    _directory: tempfile::TempDir,
+    _owner: RunJournal,
+    path: PathBuf,
+    library: Library,
+    snapshots: ArtifactStore,
+    results: ArtifactStore,
+}
+
+impl TestState {
+    fn new() -> Self {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("runs.sqlite3");
+        Self {
+            _owner: RunJournal::open(&path).unwrap(),
+            library: Library::new(&path),
+            snapshots: ArtifactStore::open_snapshots(directory.path()).unwrap(),
+            results: ArtifactStore::open(directory.path()).unwrap(),
+            path,
+            _directory: directory,
+        }
+    }
+
+    fn task(&self) -> Item {
+        self.library.create(definition(), false).unwrap()
+    }
+
+    fn attach(
+        &self,
+        run: i64,
+        port: &str,
+        label: &str,
+        bytes: &[u8],
+        remember: bool,
+    ) -> Result<(), LibraryError> {
+        self.library.attach_file(
+            FileSelection {
+                run,
+                port,
+                label,
+                bytes,
+                remember,
+            },
+            &self.snapshots,
+            8,
+        )
+    }
+}
+
+fn definition() -> Definition {
+    Definition {
+        title: "Weekly sales".into(),
+        description: "Summarize this week".into(),
+        tags: vec!["Weekly".into()],
+        source: SOURCE.into(),
+    }
+}
+
+fn key(n: u32) -> RequestKey {
+    RequestKey::parse(&format!("{n:032x}")).unwrap()
+}
+
+fn schedule() -> ScheduleRule {
+    ScheduleRule {
+        repeat: Repeat::Daily,
+        time: "08:00".into(),
+        zone: "UTC".into(),
+    }
+}
+
+#[test]
+fn validates_names_tags_authority_and_library_limits() {
+    let state = TestState::new();
+    let library = &state.library;
+    for value in [
+        Definition {
+            title: "s".repeat(161),
+            ..definition()
+        },
+        Definition {
+            title: "sales\nweek".into(),
+            ..definition()
+        },
+        Definition {
+            description: "x".repeat(513),
+            ..definition()
+        },
+        Definition {
+            tags: vec!["tag".into(); 13],
+            ..definition()
+        },
+        Definition {
+            tags: vec!["x".repeat(49)],
+            ..definition()
+        },
+        Definition {
+            tags: vec!["tag\nname".into()],
+            ..definition()
+        },
+    ] {
+        assert!(matches!(
+            library.create(value, false),
+            Err(LibraryError::Invalid(_))
+        ));
+    }
+    let template = library.create(definition(), true).unwrap();
+    assert!(matches!(
+        library.start_run(template.id, &key(1), 0),
+        Err(LibraryError::Conflict)
+    ));
+    assert!(
+        library
+            .set_task_schedule(template.id, template.revision, &schedule(), 0)
+            .is_err()
+    );
+    let task = state.task();
+    let other = state.task();
+    let run = library.start_run(task.id, &key(2), 0).unwrap();
+    assert!(matches!(
+        library.start_run(other.id, &key(2), 0),
+        Err(LibraryError::Conflict)
+    ));
+    assert!(matches!(
+        library.start_run(task.id, &key(3), 0),
+        Err(LibraryError::Conflict)
+    ));
+    assert!(library.delete_finished_run(run).is_err());
+    library.cancel_run(run, 0).unwrap();
+    library.archive(task.id).unwrap();
+    assert!(library.start_run(task.id, &key(4), 0).is_err());
+    assert!(matches!(
+        library.resume_task_schedule(task.id, 0),
+        Err(LibraryError::Conflict)
+    ));
+    assert!(library.pause_task_schedule(other.id).is_err());
+    assert!(library.resume_task_schedule(other.id, 0).is_err());
+    assert!(
+        library
+            .set_task_schedule(other.id, 999, &schedule(), 0)
+            .is_err()
+    );
+    let rule = ScheduleRule {
+        time: "25:00".into(),
+        ..schedule()
+    };
+    assert!(
+        library
+            .set_task_schedule(other.id, other.revision, &rule, 0)
+            .is_err()
+    );
+
+    let conn = rusqlite::Connection::open(&state.path).unwrap();
+    conn.execute_batch(
+        "WITH RECURSIVE ids(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM ids WHERE x < 1000)
+        INSERT INTO task_library(template) SELECT 1 FROM ids;",
+    )
+    .unwrap();
+    assert!(matches!(
+        library.create(definition(), false),
+        Err(LibraryError::Full)
+    ));
+}
+
+#[test]
+fn refuses_nonmatching_files_and_recovers_a_missing_snapshot() {
+    let state = TestState::new();
+    let library = &state.library;
+    let task = state.task();
+    let run = library.start_run(task.id, &key(1), 0).unwrap();
+    for (port, label, bytes) in [
+        ("", "file.csv", SALES),
+        ("orders", "", SALES),
+        ("orders", "week\n.csv", SALES),
+        ("orders", "week.csv", &[][..]),
+        ("orders", "week.csv", &vec![0; 1024 * 1024 + 1][..]),
+        ("orders", &format!("{}.csv", "s".repeat(181)), SALES),
+    ] {
+        assert!(state.attach(run, port, label, bytes, false).is_err());
+    }
+    state
+        .attach(run, "orders", "week.csv", SALES, false)
+        .unwrap();
+    assert!(
+        state
+            .attach(run, "orders", "week.csv", b"different", false)
+            .is_err()
+    );
+    let input = oouu_core::artifact::ArtifactId::of(SALES);
+    std::fs::remove_file(
+        state
+            ._directory
+            .path()
+            .join("task-inputs")
+            .join(format!("{input}.blob")),
+    )
+    .unwrap();
+    assert!(library.claim_run(&state.snapshots, 9).unwrap().is_none());
+    assert_eq!(
+        library.details(run, &state.results).unwrap().run.state,
+        "failed"
+    );
+    assert!(!library.log_step(run, "Report", 10).unwrap());
+    assert!(library.cancel_run(run, 11).is_err());
+}
+
+#[test]
+fn records_ambiguous_watched_files_and_respects_pause_and_disconnect() {
+    let state = TestState::new();
+    let library = &state.library;
+    let task = state.task();
+    for invalid in ["", "bad:12", &"1".repeat(65)] {
+        assert!(library.connect_folder(invalid).is_err());
+    }
+    library.connect_folder("10:20").unwrap();
+    assert!(
+        library
+            .configure_watch(task.id, 999, "orders", "week")
+            .is_err()
+    );
+    assert!(
+        library
+            .configure_watch(task.id, task.revision, "absent", "week")
+            .is_err()
+    );
+    for invalid in [".hidden", "file\\name", "file\n", &"a".repeat(101)] {
+        assert!(
+            library
+                .configure_watch(task.id, task.revision, "orders", invalid)
+                .is_err()
+        );
+    }
+    library
+        .configure_watch(task.id, task.revision, "orders", "week")
+        .unwrap();
+    assert_eq!(library.watched_rules(task.id).unwrap()[0].prefix, "week");
+    let dates = library
+        .set_task_schedule(task.id, task.revision, &schedule(), 0)
+        .unwrap();
+    assert_eq!(library.resume_task_schedule(task.id, 1).unwrap(), dates[0]);
+    assert!(library.admit_scheduled(dates[0]).unwrap());
+    let job = library.waiting_watches().unwrap().pop().unwrap();
+    assert!(
+        !library
+            .seen_watched_file(&job, "week.csv", "deadbeef")
+            .unwrap()
+    );
+    library.pause_task_schedule(task.id).unwrap();
+    assert!(library.waiting_watches().unwrap().is_empty());
+    library.resume_task_schedule(task.id, dates[0]).unwrap();
+    library
+        .log_folder_wait(&job, "Several matching files are ready.", dates[0])
+        .unwrap();
+    library
+        .log_folder_wait(&job, "Several matching files are ready.", dates[0])
+        .unwrap();
+    assert!(library.waiting_watches().unwrap().is_empty());
+    library
+        .configure_watch(task.id, task.revision, "orders", "")
+        .unwrap();
+    assert!(library.watched_rules(task.id).unwrap().is_empty());
+    let previous = library.details(job.run, &state.results).unwrap();
+    assert_eq!(
+        previous
+            .events
+            .iter()
+            .filter(|event| event.message.contains("Several"))
+            .count(),
+        1
+    );
+}
