@@ -34,7 +34,7 @@ The first command installs packages for this copy of oouu. Use `make browser-dem
 
 ## Everyday workflow demos
 
-Under **Activity** in **Run history**, choose a **Bundled example** and select **Run example**. When the run finishes, select **View preview** next to it to read the result. Use **Refresh runs** if it still shows as running.
+Under **Tasks** in **Try an example**, choose a **Bundled example** and select **Run example**. Oouu opens **Activity**. When the run finishes, select **View preview** next to it to read the result. Use **Refresh runs** if it still shows as running.
 
 | Example | What you'll see |
 | --- | --- |

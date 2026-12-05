@@ -39,7 +39,6 @@ export async function taskResponse<T>(response: Promise<Response>): Promise<T> {
 }
 
 export class TaskLibrary {
-  private readonly panel = field("task-library", HTMLDetailsElement);
   private readonly list = field("task-list", HTMLElement);
   private readonly status = field("task-status", HTMLElement);
   private readonly filters = field("task-filter", HTMLInputElement);
@@ -59,9 +58,6 @@ export class TaskLibrary {
       private readonly revisit: (run: number) => Promise<void>,
       private readonly editWorkflow: () => void,
       private readonly showTasks: () => void) {
-    this.panel.addEventListener("toggle", () => {
-      if (this.panel.open) void this.perform(() => this.open());
-    });
     for (const name of ["tasks", "templates"] as const) {
       field("show-" + name, HTMLButtonElement).addEventListener("click", () => {
         this.showing = name;
@@ -78,8 +74,13 @@ export class TaskLibrary {
     });
   }
 
+  private refreshVersion = 0;
+
   async refresh() {
-    this.items = await taskResponse<Catalog>(this.request("/api/tasks"));
+    const version = ++this.refreshVersion;
+    const items = await taskResponse<Catalog>(this.request("/api/tasks"));
+    if (version !== this.refreshVersion) return;
+    this.items = items;
     this.render();
   }
 
@@ -89,12 +90,14 @@ export class TaskLibrary {
     });
   }
 
-  private async open() {
-    if (this.starters.length === 0) {
-      const catalog = await taskResponse<{ templates: Starter[] }>(this.request("/api/workflows"));
-      this.starters = catalog.templates;
-    }
-    await this.refresh();
+  activate(): Promise<void> {
+    return this.perform(async () => {
+      if (this.starters.length === 0) {
+        const catalog = await taskResponse<{ templates: Starter[] }>(this.request("/api/workflows"));
+        this.starters = catalog.templates;
+      }
+      await this.refresh();
+    });
   }
 
   private edit(task?: Task) {
@@ -125,7 +128,6 @@ export class TaskLibrary {
     this.form.hidden = true;
     this.showing = template || (edit?.template ?? false) ? "templates" : "tasks";
     this.status.textContent = template ? "Template saved." : "Task saved.";
-    await this.refresh();
     this.showTasks();
   }
 
@@ -154,32 +156,92 @@ export class TaskLibrary {
     if (this.showing === "templates") {
       for (const starter of this.starters.filter((item) => item.title.toLowerCase().includes(query))) {
         const card = document.createElement("li");
-        const title = document.createElement("strong");
+        card.className = "task-card template-card";
+        const title = document.createElement("h3");
         title.textContent = starter.title;
-        card.append(title, action("Use template", "plus", () => void this.perform(() => this.useStarter(starter))));
+        const controls = document.createElement("div");
+        controls.className = "task-controls";
+        controls.append(action("Use template", "plus", () => void this.perform(() => this.useStarter(starter))));
+        card.append(title, controls);
         this.list.append(card);
       }
     }
     if (!this.list.childElementCount) {
       const empty = document.createElement("li");
-      empty.textContent = query ? "No matching tasks." : "Choose a template or save a workflow as a task.";
+      empty.className = "task-empty";
+      empty.textContent = query ? "No tasks match your search." : "Choose a template or save a workflow as a task.";
+      if (!query && this.showing === "tasks") {
+        empty.append(action("Browse templates", "document-duplicate", () => {
+          this.showing = "templates";
+          this.render();
+          field("show-templates", HTMLButtonElement).focus();
+        }));
+      }
       this.list.append(empty);
     }
   }
 
   private card(task: Task) {
     const card = document.createElement("li");
-    const title = document.createElement("strong");
+    card.className = task.template ? "task-card template-card" : "task-card";
+    const title = document.createElement("h3");
     title.textContent = task.title;
-    const details = document.createElement("span");
-    details.textContent = task.description || task.tags.join(" · ");
-    if (task.description && task.tags.length) details.textContent += " · " + task.tags.join(" · ");
-    const tools = document.createElement("div");
-    tools.className = "workflow-tools";
-    tools.append(
-      action(task.template ? "Use template" : "Make a copy", "document-duplicate",
-        () => void this.perform(() => this.copy(task, false))),
-      action("Edit", "code-bracket", () => this.edit(task)),
+    card.append(title);
+    if (task.description) {
+      const description = document.createElement("p");
+      description.textContent = task.description;
+      card.append(description);
+    }
+    if (task.tags.length) {
+      const tags = document.createElement("ul");
+      tags.className = "task-tags";
+      tags.setAttribute("aria-label", "Tags");
+      for (const tag of task.tags) {
+        const item = document.createElement("li");
+        item.textContent = tag;
+        tags.append(item);
+      }
+      card.append(tags);
+    }
+    if (task.next_at !== null) {
+      const time = new Date(task.next_at * 1000);
+      const next = document.createElement("time");
+      next.dateTime = time.toISOString();
+      next.append(icon("calendar-days"), "Next run " + time.toLocaleString([], {
+        dateStyle: "medium", timeStyle: "short",
+      }));
+      card.append(next);
+    }
+
+    const controls = document.createElement("div");
+    controls.className = "task-controls";
+    const waiting = task.waiting_run;
+    if (task.template) {
+      controls.append(action("Use template", "document-duplicate", () => void this.perform(() => this.copy(task, false))));
+    } else if (waiting !== null) {
+      const status = document.createElement("p");
+      status.className = "task-waiting";
+      status.append(icon("exclamation-triangle"), "Waiting for a file");
+      card.append(status);
+      controls.append(action("Choose a file", "arrow-up-tray", () => void this.perform(() => this.revisit(waiting))));
+    } else {
+      controls.append(action("Run now", "play", () => void this.perform(() => this.start(task))));
+    }
+    if (!task.template) {
+      controls.append(action("Repeat", "calendar-days", () => void this.perform(() => this.repeat(task)), true));
+    }
+    controls.append(action("Edit", "code-bracket", () => this.edit(task), true));
+    card.append(controls);
+
+    const menu = document.createElement("details");
+    menu.className = "task-menu";
+    const caption = document.createElement("summary");
+    caption.textContent = "More actions";
+    menu.append(caption);
+    if (!task.template) {
+      menu.append(action("Make a copy", "document-duplicate", () => void this.perform(() => this.copy(task, false))));
+    }
+    menu.append(
       action("Save as template", "plus", () => void this.perform(() => this.copy(task, true))),
       action("Archive", "x-mark", () => void this.perform(async () => {
         await taskResponse(this.request("/api/tasks", { action: "archive", id: task.id }));
@@ -187,34 +249,17 @@ export class TaskLibrary {
         await this.refresh();
       })),
     );
-    if (!task.template) {
-      tools.prepend(action("Run now", "play", () => void this.perform(() => this.start(task))),
-        action("Repeat", "calendar-days", () => void this.perform(() => this.repeat(task))));
-    }
-    card.append(title, details);
-    if (task.next_at !== null) {
-      const time = new Date(task.next_at * 1000);
-      const next = document.createElement("time");
-      next.dateTime = time.toISOString();
-      next.textContent = "Next run " + time.toLocaleString([], {
-        dateStyle: "medium", timeStyle: "short",
-      });
-      card.append(next);
-    }
-    const waiting = task.waiting_run;
-    if (waiting !== null) {
-      tools.prepend(action("Choose a file", "arrow-up-tray",
-        () => void this.perform(() => this.revisit(waiting))));
-    }
-    card.append(tools);
     const previous = task.copied_run;
     if (previous !== null) {
-      card.append(action("Open original run", "eye", () => void this.perform(() => this.revisit(previous))));
+      const lineage = action("Open original run", "eye", () => void this.perform(() => this.revisit(previous)));
+      lineage.className = "task-lineage";
+      card.append(lineage);
     } else if (task.copied_from !== null) {
       const source = document.createElement("small");
       source.textContent = "Copied from a saved task or template.";
       card.append(source);
     }
+    card.append(menu);
     return card;
   }
 }

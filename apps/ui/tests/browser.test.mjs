@@ -505,13 +505,17 @@ test("Chromium pairs, reviews, cancels and safely recovers from errors", { timeo
   await demoCode.fill(demo.code);
   await demoCode.press("Enter");
   const tab = (name) => demoPage.getByRole("link", { name, exact: true });
-  await demoPage.getByRole("heading", { name: "Tasks", exact: true }).waitFor();
+  await demoPage.locator('.workspace-nav a[href="#tasks"][aria-current="page"]').waitFor();
   await tab("Activity").press("Enter");
   await demoPage.getByRole("heading", { name: "Activity", exact: true }).waitFor();
   assert.equal(new URL(demoPage.url()).hash, "#activity");
-  await demoPage.getByLabel("Bundled example").selectOption("repair-quotes");
   const startButton = demoPage.getByRole("button", { name: "Run example" });
   const refreshDemos = demoPage.getByRole("button", { name: "Refresh runs" });
+  const startExample = async (id) => {
+    await tab("Tasks").click();
+    await demoPage.getByLabel("Bundled example").selectOption(id);
+    await startButton.click();
+  };
   const waitForAction = async (name) => {
     const action = demoPage.getByRole("button", { name, exact: true });
     const deadline = performance.now() + 5000;
@@ -535,7 +539,7 @@ test("Chromium pairs, reviews, cancels and safely recovers from errors", { timeo
     assert.match(refusedKey, /^[a-f0-9]{32}$/);
     await route.fulfill({ status: 507 });
   });
-  await startButton.click();
+  await startExample("repair-quotes");
   await demoPage.getByText("Free space on the drive where OOUU saves runs, then try again.").waitFor();
   await demoPage.unroute(startRoute);
   await demoPage.route(startRoute, async (route) => {
@@ -544,10 +548,10 @@ test("Chromium pairs, reviews, cancels and safely recovers from errors", { timeo
     assert.equal(accepted.status(), 202);
     await route.abort();
   });
-  await startButton.click();
+  await startExample("repair-quotes");
   await demoPage.getByText("The request could not be confirmed. Run the same example to retry.").waitFor();
   await demoPage.unroute(startRoute);
-  await startButton.click();
+  await startExample("repair-quotes");
   await demoPage.getByText("Run 1 accepted. Refresh runs to see its status.").waitFor();
   const historyRoute = `${demo.origin}/api/runs`;
   await demoPage.route(historyRoute, async (route) => {
@@ -571,8 +575,7 @@ test("Chromium pairs, reviews, cancels and safely recovers from errors", { timeo
   assert.equal(choices.length, 7);
   for (const [index, choice] of choices.slice(1).entries()) {
     const id = index + 2;
-    await demoPage.getByLabel("Bundled example").selectOption(choice.id);
-    await startButton.click();
+    await startExample(choice.id);
     await demoPage.getByText(`Run ${id} accepted. Refresh runs to see its status.`).waitFor();
     await viewDemo(id);
     await demoPage.getByRole("heading", { name: choice.title }).waitFor();
@@ -588,8 +591,7 @@ test("Chromium pairs, reviews, cancels and safely recovers from errors", { timeo
   ], { timeout: 5000, stdio: "ignore" });
   journalSql(`CREATE TRIGGER expire_demo AFTER INSERT ON run_leases WHEN NEW.run_id = ${interruptId}
               BEGIN UPDATE run_leases SET expires_at_ms = 0 WHERE generation = NEW.generation; END;`);
-  await demoPage.getByLabel("Bundled example").selectOption("repair-quotes");
-  await startButton.click();
+  await startExample("repair-quotes");
   await demoPage.getByText(`Run ${interruptId} accepted. Refresh runs to see its status.`).waitFor();
   const retryButton = await waitForAction(`Retry for run ${interruptId}`);
   journalSql("DROP TRIGGER expire_demo;");
@@ -644,14 +646,16 @@ test("Chromium pairs, reviews, cancels and safely recovers from errors", { timeo
   await demoPage.getByRole("button", { name: "Add step" }).click();
   await demoPage.getByRole("button", { name: "Add result" }).click();
   await tab("Tasks").click();
-  await demoPage.getByRole("button", { name: "Templates", exact: true }).click();
+  await demoPage.getByRole("button", { name: "Browse templates", exact: true }).click();
   const starters = demoPage.locator("#task-list");
   await starters.getByRole("listitem").filter({ hasText: "Sales report and email draft" }).getByRole("button", { name: "Use template" }).click();
   await demoPage.getByText("Task added.", { exact: true }).waitFor();
   await demoPage.getByLabel("Find by name or tag").fill("Sales");
+  await starters.getByText("More actions", { exact: true }).click();
   await starters.getByRole("button", { name: "Make a copy" }).click();
   await demoPage.getByText("Copy added.", { exact: true }).waitFor();
   const copy = starters.getByRole("listitem").filter({ hasText: "Copy of Sales report and email draft" });
+  await copy.getByText("More actions", { exact: true }).click();
   await copy.getByRole("button", { name: "Save as template" }).click();
   await demoPage.getByText("Template saved.", { exact: true }).waitFor();
   await demoPage.getByRole("button", { name: "My tasks", exact: true }).click();
@@ -660,7 +664,8 @@ test("Chromium pairs, reviews, cancels and safely recovers from errors", { timeo
   await demoPage.getByRole("button", { name: "Save task", exact: true }).click();
   await demoPage.getByText("Task saved.", { exact: true }).waitFor();
   await demoPage.getByLabel("Find by name or tag").fill("Weekly");
-  assert.equal(await starters.getByRole("listitem").count(), 1);
+  assert.equal(await starters.locator(":scope > li").count(), 1);
+  assert.equal(await copy.getByRole("list", { name: "Tags" }).getByText("Weekly").textContent(), "Weekly");
   await copy.getByRole("button", { name: "Run now", exact: true }).click();
   const activity = demoPage.locator("#task-activity");
   await demoPage.getByRole("heading", { name: "Activity", exact: true }).waitFor();

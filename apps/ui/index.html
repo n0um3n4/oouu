@@ -104,8 +104,8 @@
           </div>
         </form>
         <p id="task-library-note" data-view="tasks" data-inactive hidden>Saved tasks are available in the full oouu preview.</p>
-        <details id="task-library" class="workspace-panel" data-view="tasks" data-inactive hidden>
-          <summary>Task library</summary>
+        <section id="task-library" class="workspace-panel" aria-labelledby="task-library-title" data-view="tasks" data-inactive hidden>
+          <h2 id="task-library-title">Your tasks</h2>
           <div class="workflow-tools">
             <button type="button" id="show-tasks" aria-pressed="true">My tasks</button>
             <button type="button" id="show-templates" aria-pressed="false">Templates</button>
@@ -113,8 +113,15 @@
             <label>Find by name or tag <input type="search" id="task-filter"></label>
           </div>
           <p id="task-status" role="status"></p>
-          <ul id="task-list" class="runs"></ul>
-        </details>
+          <ul id="task-list" class="task-cards"></ul>
+        </section>
+        <fieldset id="demo-controls" class="workspace-panel demo-controls" data-view="tasks" data-inactive hidden>
+          <legend>Try an example</legend>
+          <div class="workflow-tools">
+            <label>Bundled example <select id="demo-choice"></select></label>
+            <button id="start-demo" type="button"><svg class="icon" aria-hidden="true"><use href="#icon-play"></use></svg>Run example</button>
+          </div>
+        </fieldset>
         <section id="task-schedule" data-view="tasks" data-inactive class="workspace-panel" aria-labelledby="schedule-title" hidden>
           <h2 id="schedule-title"></h2>
           <p>Repeats run while oouu is running, even with the browser closed. After a break, oouu catches up on the latest missed run.</p>
@@ -207,11 +214,6 @@
         <section aria-labelledby="history-title" class="history" data-view="activity" data-inactive>
           <h2 id="history-title" tabindex="-1">Run history</h2>
           <fieldset id="run-controls" aria-labelledby="history-title">
-            <div id="demo-controls" class="demo-controls" hidden>
-              <label for="demo-choice">Bundled example</label>
-              <select id="demo-choice"></select>
-              <button id="start-demo" type="button"><svg class="icon" aria-hidden="true"><use href="#icon-play"></use></svg>Run example</button>
-            </div>
             <button id="refresh" class="icon-action" type="button" aria-label="Refresh runs" data-tip="Refresh runs"><svg class="icon" aria-hidden="true"><use href="#icon-arrow-path"></use></svg></button>
             <ul id="runs" class="runs"></ul>
           </fieldset>

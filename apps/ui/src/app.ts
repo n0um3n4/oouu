@@ -40,7 +40,7 @@ const workspace = element("workspace", HTMLElement);
 const workspaceTitle = element("workspace-title", HTMLElement);
 const screens = workspace.querySelectorAll<HTMLElement>("[data-view]");
 const viewLinks = workspace.querySelectorAll<HTMLAnchorElement>(".workspace-nav a");
-const tasksPanel = element("task-library", HTMLDetailsElement);
+const tasksPanel = element("task-library", HTMLElement);
 const workflowPanel = element("workflow-editor", HTMLDetailsElement);
 const activityPanel = element("task-activity", HTMLDetailsElement);
 const taskLibraryNote = element("task-library-note", HTMLElement);
@@ -64,7 +64,7 @@ const notice = element("notice", HTMLElement);
 const list = element("runs", HTMLUListElement);
 const preview = element("preview", HTMLElement);
 const demoReport = element("demo-report", HTMLElement);
-const demoControls = element("demo-controls", HTMLElement);
+const demoControls = element("demo-controls", HTMLFieldSetElement);
 const demoChoice = element("demo-choice", HTMLSelectElement);
 const requests = new Map<string, string>();
 const hint = element("preview-hint", HTMLElement);
@@ -119,7 +119,7 @@ function renderWorkspace(focus = false) {
     if (link.hash === "#" + view) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   }
-  if (view === "tasks" && !tasksPanel.hidden) tasksPanel.open = true;
+  if (view === "tasks" && !tasksPanel.hidden) void taskLibrary.activate();
   if (view === "workflows") workflowPanel.open = true;
   activityPanel.open = view === "activity" && !activityPanel.hidden;
   if (focus) workspaceTitle.focus();
@@ -224,6 +224,7 @@ async function perform(action: () => Promise<void>, failure: string) {
   const startedPaired = session.kind === "paired";
   pairControls.disabled = true;
   runControls.disabled = true;
+  demoControls.disabled = true;
   importControls.disabled = true;
   notice.textContent = "";
   try {
@@ -242,10 +243,11 @@ async function perform(action: () => Promise<void>, failure: string) {
   } finally {
     pairControls.disabled = false;
     runControls.disabled = false;
+    demoControls.disabled = false;
     importControls.disabled = false;
-    if (pairing.hidden !== startedPaired) {
-      const target = pairing.hidden ? workspaceTitle : code;
-      target.focus();
+    if (!pairing.hidden && startedPaired) code.focus();
+    if (pairing.hidden && !startedPaired && !workspace.contains(document.activeElement)) {
+      workspaceTitle.focus();
     }
   }
 }
@@ -636,6 +638,7 @@ element("start-demo", HTMLButtonElement).addEventListener("click", () => {
       requests.set(id, key);
       await enqueueRun(`/api/demos/${id}/run`, token, key);
       requests.delete(id);
+      navigate("activity");
     }, "The request could not be confirmed. Run the same example to retry.");
   }
 });
