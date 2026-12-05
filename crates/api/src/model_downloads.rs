@@ -134,6 +134,7 @@ impl ModelDownloads {
                 "scripts.download_model",
                 kind.cli_name(),
             ])
+            .arg(kind.manifest_digest().to_string())
             .arg(&self.directory)
             .arg(&tools.cache_identity)
             .arg(std::process::id().to_string())

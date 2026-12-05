@@ -38,11 +38,18 @@ impl CpuCandidate {
     }
 
     pub fn manifest(self) -> Result<ModelCandidate, serde_json::Error> {
-        let manifest = match self {
+        serde_json::from_str(self.manifest_source())
+    }
+
+    pub fn manifest_digest(self) -> ArtifactId {
+        ArtifactId::of(self.manifest_source().as_bytes())
+    }
+
+    fn manifest_source(self) -> &'static str {
+        match self {
             Self::Small => SMALL_MANIFEST,
             Self::Reference => REFERENCE_MANIFEST,
-        };
-        serde_json::from_str(manifest)
+        }
     }
 }
 

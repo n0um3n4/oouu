@@ -8,15 +8,18 @@ from enum import IntEnum
 from errno import EDQUOT, ENOSPC
 from hashlib import sha256
 from http.client import HTTPException
+import json
 import os
 from pathlib import Path
 import stat
-from typing import BinaryIO, cast
+from typing import BinaryIO
 from urllib.error import URLError
 
 from scripts.cpu_workspace import directory_fd, private_directory
 from scripts.model_transfer import CHUNK_BYTES, TransferError, transfer_model
-from scripts.smoke_local_model import CpuCandidate, read_candidate_manifest
+from scripts.smoke_local_model import CATALOG, CpuCandidate
+
+MAX_MANIFEST_BYTES = 8 * 1024
 
 
 class DownloadExit(IntEnum):
@@ -121,6 +124,7 @@ def install(cache: Path, identity: str, artifact: Artifact) -> None:
 def main() -> DownloadExit:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("candidate", type=CpuCandidate, choices=list(CpuCandidate))
+    parser.add_argument("manifest_digest")
     parser.add_argument("cache", type=Path)
     parser.add_argument("cache_identity")
     parser.add_argument("parent_pid", type=int)
@@ -128,11 +132,13 @@ def main() -> DownloadExit:
     if os.getppid() != args.parent_pid:
         return DownloadExit.UNAVAILABLE
 
-    manifest = read_candidate_manifest(args.candidate)
-    artifact = Artifact(
-        cast(str, manifest["url"]), cast(int, manifest["size_bytes"]), cast(str, manifest["sha256"]),
-    )
     try:
+        with (CATALOG / f"{args.candidate.value}.json").open("rb") as source:
+            pinned = source.read(MAX_MANIFEST_BYTES + 1)
+        if len(pinned) > MAX_MANIFEST_BYTES or sha256(pinned).hexdigest() != args.manifest_digest:
+            return DownloadExit.UNAVAILABLE
+        manifest = json.loads(pinned)
+        artifact = Artifact(manifest["url"], manifest["size_bytes"], manifest["sha256"])
         install(args.cache, args.cache_identity, artifact)
     except DownloadError as error:
         return error.outcome

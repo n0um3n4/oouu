@@ -112,9 +112,18 @@ class DownloadModelTests(unittest.TestCase):
             transfer.assert_not_called()
 
     def test_cli_reports_closed_parent_and_expected_exit_codes(self) -> None:
-        command = ["-B", "-m", "scripts.download_model", "qwen2.5-0.5b-q4-k-m", str(self.cache), self.identity]
+        candidate = "qwen2.5-0.5b-q4-k-m"
+        manifest = download.CATALOG / f"{candidate}.json"
+        digest = sha256(manifest.read_bytes()).hexdigest()
+        command = ["-B", "-m", "scripts.download_model", candidate, digest, str(self.cache), self.identity]
         child = subprocess.run([sys.executable, *command, "0"], check=False, timeout=5)
         self.assertEqual(child.returncode, download.DownloadExit.UNAVAILABLE)
+        with patch.object(download, "CATALOG", self.cache), patch.object(download, "install") as install:
+            for changed in (b"{}", b" " * (download.MAX_MANIFEST_BYTES + 1)):
+                (self.cache / manifest.name).write_bytes(changed)
+                with patch.object(sys, "argv", [*command[2:], str(os.getppid())]):
+                    self.assertEqual(download.main(), download.DownloadExit.UNAVAILABLE)
+            install.assert_not_called()
         for effect, expected in (
             (None, download.DownloadExit.VERIFIED),
             (download.DownloadError(download.DownloadExit.INTEGRITY_FAILED), download.DownloadExit.INTEGRITY_FAILED),
