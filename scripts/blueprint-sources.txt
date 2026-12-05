@@ -35,6 +35,7 @@ crates/api/src/setup.rs
 crates/api/tests/http.rs
 crates/core/Cargo.toml
 crates/core/src/artifact.rs
+crates/core/src/calendar.rs
 crates/core/src/bin/hardware_probe.rs
 crates/core/src/bin/model_candidate.rs
 crates/core/src/bin/sales_fixture.rs
