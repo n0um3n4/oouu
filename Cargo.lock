@@ -344,6 +344,7 @@ dependencies = [
  "hyper-util",
  "oouu-core",
  "rusqlite",
+ "serde",
  "serde_json",
  "subtle",
  "tempfile",

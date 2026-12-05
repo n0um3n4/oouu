@@ -28,6 +28,7 @@ crates/api/src/history.rs
 crates/api/src/main.rs
 crates/api/src/sales_import.rs
 crates/api/src/session.rs
+crates/api/src/setup.rs
 crates/api/tests/http.rs
 crates/core/Cargo.toml
 crates/core/src/artifact.rs

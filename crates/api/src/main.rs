@@ -5,6 +5,7 @@ mod demo_worker;
 mod history;
 mod sales_import;
 mod session;
+mod setup;
 
 use std::convert::Infallible;
 use std::error::Error;
@@ -48,6 +49,7 @@ struct LocalService {
     history: Option<Arc<History>>,
     assets: Option<Assets>,
     imports: Option<Arc<SalesImports>>,
+    setup: Option<Bytes>,
 }
 
 #[tokio::main(flavor = "current_thread")]
@@ -68,12 +70,13 @@ async fn run_preview() -> Result<(), Box<dyn Error>> {
         None => 8787,
     };
     let directory = arguments.next();
-    const USAGE: &str = "usage: oouu-api [port] [artifact-directory] [ui-directory] [--run-demos] [--import-socket PATH] [--watch-launcher] [--retain-imports]";
+    const USAGE: &str = "usage: oouu-api [port] [artifact-directory] [ui-directory] [--run-demos] [--import-socket PATH] [--watch-launcher] [--retain-imports] [--setup-report]";
     let ui = arguments.next_if(|arg| {
         arg != "--run-demos"
             && arg != "--import-socket"
             && arg != "--watch-launcher"
             && arg != "--retain-imports"
+            && arg != "--setup-report"
     });
     let demos = arguments.next_if(|arg| arg == "--run-demos").is_some();
     let mut imports = if arguments.next_if(|arg| arg == "--import-socket").is_some() {
@@ -85,9 +88,13 @@ async fn run_preview() -> Result<(), Box<dyn Error>> {
     };
     let watch_launcher = arguments.next_if(|arg| arg == "--watch-launcher").is_some();
     let retain_imports = arguments.next_if(|arg| arg == "--retain-imports").is_some();
-    if arguments.next().is_some() {
+    let read_setup = arguments.next_if(|arg| arg == "--setup-report").is_some();
+    if arguments.next().is_some() || (read_setup && watch_launcher) {
         return Err(USAGE.into());
     }
+    let setup = read_setup
+        .then(|| setup::response_body(io::stdin().lock()))
+        .transpose()?;
     let root = directory.as_deref().map(Path::new);
     let assets = ui
         .as_ref()
@@ -132,6 +139,7 @@ async fn run_preview() -> Result<(), Box<dyn Error>> {
         history,
         assets,
         imports: imports.map(Arc::new),
+        setup,
     });
     let result = tokio::select! {
         result = serve(listener, service) => result,
@@ -323,6 +331,16 @@ impl LocalService {
                     unauthorized()
                 }
             }
+            (&Method::GET, Some("/api/setup")) => {
+                if !bearer(headers).is_some_and(|token| self.session.authorizes(token, now)) {
+                    return unauthorized();
+                }
+                let body = self
+                    .setup
+                    .clone()
+                    .unwrap_or_else(|| Bytes::from_static(br#"{"report":null}"#));
+                json(StatusCode::OK, body)
+            }
             (method, Some(path)) => {
                 let key = single_header(headers, HeaderName::from_static("idempotency-key"))
                     .and_then(|value| value.to_str().ok());
@@ -423,6 +441,7 @@ mod tests {
             history: None,
             assets: None,
             imports: None,
+            setup: None,
         };
         for (uri, hosts, expected) in [
             ("/health", vec![authority], StatusCode::OK),

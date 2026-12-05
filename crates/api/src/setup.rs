@@ -1,0 +1,98 @@
+//! Accept a bounded setup report from the trusted preview launcher.
+
+use std::io::{self, Read};
+
+use hyper::body::Bytes;
+use serde::{Deserialize, Serialize};
+
+const MAX_REPORT_BYTES: u64 = 8 * 1024;
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct SetupReport {
+    schema_version: u8,
+    storage: Check<Storage>,
+    docker: Check<Docker>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
+enum Check<T> {
+    Passed { details: T },
+    Blocked { action: String },
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Storage {
+    available_bytes: u64,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Docker {
+    engine_version: String,
+    engine_memory_bytes: u64,
+    required_container_memory_bytes: u64,
+}
+
+pub(crate) fn response_body(source: impl Read) -> io::Result<Bytes> {
+    let mut input = Vec::new();
+    source.take(MAX_REPORT_BYTES + 1).read_to_end(&mut input)?;
+    if input.len() as u64 > MAX_REPORT_BYTES {
+        return Err(invalid("preview setup report exceeds 8 KiB"));
+    }
+    let report: SetupReport =
+        serde_json::from_slice(&input).map_err(|_| invalid("invalid preview setup report"))?;
+    if report.schema_version != 1 {
+        return Err(invalid("unsupported preview setup report version"));
+    }
+    Ok(serde_json::to_vec(&serde_json::json!({ "report": report }))?.into())
+}
+
+fn invalid(message: &str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, message)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{Value, json};
+
+    #[test]
+    fn refuses_oversized_unversioned_and_unexpected_setup_data() {
+        let mut report = json!({
+            "schema_version": 1,
+            "storage": {"status": "passed", "details": {"available_bytes": 1024}},
+            "docker": {"status": "blocked", "action": "Start the local engine."},
+        });
+        let input = serde_json::to_vec(&report).unwrap();
+        let enclosed: Value =
+            serde_json::from_slice(&response_body(input.as_slice()).unwrap()).unwrap();
+        assert_eq!(enclosed["report"], report);
+
+        report["schema_version"] = json!(2);
+        let input = serde_json::to_vec(&report).unwrap();
+        assert!(
+            response_body(input.as_slice())
+                .unwrap_err()
+                .to_string()
+                .contains("version")
+        );
+
+        report["schema_version"] = json!(1);
+        report["docker"]["unexpected"] = json!("synthetic unknown field");
+        let input = serde_json::to_vec(&report).unwrap();
+        for invalid_payload in [
+            input.as_slice(),
+            b"{",
+            b"",
+            &[b' '; MAX_REPORT_BYTES as usize + 1],
+        ] {
+            assert_eq!(
+                response_body(invalid_payload).unwrap_err().kind(),
+                io::ErrorKind::InvalidData
+            );
+        }
+    }
+}

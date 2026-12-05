@@ -108,4 +108,6 @@ A request binds the model artifact hash, backend build, chat-template hash, prom
 
 Initial API concepts: list templates, inspect hardware, recommend models, approve a download, import files, preview a plan, create a run, stream run events, cancel, review artifacts, approve an effect, inspect history, and export/delete data. Idempotency keys are required for create/approve/submission commands. The UI uses typed clients generated or checked against the same schema as the backend, with runtime validation at trust boundaries.
 
+Paired `GET /api/setup` returns `report` with the launcher's startup checks, or null for a regular preview. Version 1 reports contain `storage` and `docker` checks. A `passed` check contains `details`. Storage reports `available_bytes`, and Docker reports `engine_version`, `engine_memory_bytes`, and `required_container_memory_bytes`. A `blocked` check contains an `action` describing how to proceed. The launcher supplies the report on a private startup pipe with an 8 KiB input limit.
+
 A localhost session is authenticated. Approval requests require CSRF protection and exact operation binding. Render model/document content without arbitrary HTML or script execution. Never turn a model-generated URL into an automatic external navigation or connector call.

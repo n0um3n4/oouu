@@ -44,8 +44,18 @@ impl Preview {
         Self::spawn(command)
     }
 
-    fn spawn(mut command: Command) -> Self {
+    fn spawn(command: Command) -> Self {
+        Self::spawn_with_input(command, None)
+    }
+
+    fn spawn_with_input(mut command: Command, input: Option<&[u8]>) -> Self {
+        if input.is_some() {
+            command.stdin(Stdio::piped());
+        }
         let mut child = command.stdout(Stdio::piped()).spawn().unwrap();
+        if let Some(input) = input {
+            child.stdin.take().unwrap().write_all(input).unwrap();
+        }
         let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
         let origin = lines.next().unwrap().unwrap();
         let address: SocketAddr = origin.strip_prefix("http://").unwrap().parse().unwrap();
@@ -105,6 +115,60 @@ impl Preview {
             token["token"].as_str().unwrap()
         )
     }
+}
+
+#[test]
+fn setup_report_requires_pairing_and_the_listener_origin() {
+    let root = tempfile::tempdir().unwrap();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_oouu-api"));
+    command.arg("0").arg(root.path()).arg("--setup-report");
+    let report = serde_json::json!({
+        "schema_version": 1,
+        "storage": {"status": "blocked", "action": "Choose a writable local directory."},
+        "docker": {"status": "passed", "details": {
+            "engine_version": "28.5.2",
+            "engine_memory_bytes": 536_870_912,
+            "required_container_memory_bytes": 134_217_728,
+        }},
+    });
+    let preview = Preview::spawn_with_input(command, Some(report.to_string().as_bytes()));
+    let route = "/api/setup";
+    assert!(
+        preview
+            .request("GET", route, "")
+            .starts_with("HTTP/1.1 401 ")
+    );
+    let auth = preview.pair();
+    let wrong_origin = format!("{auth}Origin: https://example.invalid\r\n");
+    assert!(
+        preview
+            .request("GET", route, &wrong_origin)
+            .starts_with("HTTP/1.1 403 ")
+    );
+    let response = preview.request("GET", route, &auth);
+    assert!(response.starts_with("HTTP/1.1 200 "));
+    assert!(response.contains("cache-control: no-store"));
+    assert_eq!(
+        serde_json::from_str::<Value>(body(&response)).unwrap()["report"],
+        report
+    );
+    assert!(
+        preview
+            .request(
+                "POST",
+                route,
+                &format!("{auth}Origin: {}\r\n", preview.origin)
+            )
+            .starts_with("HTTP/1.1 404 ")
+    );
+    preview.stop();
+
+    let plain = Preview::launch(None, None);
+    assert_eq!(
+        body(&plain.request("GET", route, &plain.pair())),
+        r#"{"report":null}"#
+    );
+    plain.stop();
 }
 
 #[tokio::test]
