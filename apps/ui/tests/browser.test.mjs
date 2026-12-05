@@ -90,7 +90,7 @@ async function exerciseSetup(t, context, directory, python, coverageReport) {
   await page.coverage.startJSCoverage();
   await page.goto(preview.origin);
   const setup = page.getByRole("region", { name: "Linux preview setup" });
-  const next = page.getByText("make browser-imports", { exact: true });
+  const next = page.getByText("make browser-setup-imports", { exact: true });
   assert.equal(await setup.isVisible(), false);
   const pairing = page.getByLabel("Pairing code");
   await pairing.fill(preview.code);

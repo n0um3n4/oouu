@@ -64,7 +64,15 @@ class BrowserImportBrokerTests(unittest.TestCase):
                 self.worker.summarize.side_effect = failure
                 self.assert_private_socket_launch(expected, retain=failure is None)
 
-    def assert_private_socket_launch(self, expected: bytes, *, retain: bool) -> None:
+    def test_setup_report_uses_the_open_launcher_pipe(self) -> None:
+        self.assert_private_socket_launch(b'ok\n{"total":"0.09"}', retain=True, setup_report=b'{}')
+        with patch.object(broker, "require_local_docker") as engine, \
+                self.assertRaisesRegex(SystemExit, "setup report exceeds 8 KiB"):
+            broker.launch_imports(self.root, ["preview"], self.root, setup_report=b" " * 8193)
+        engine.assert_not_called()
+
+    def assert_private_socket_launch(self, expected: bytes, *, retain: bool,
+                                     setup_report: bytes | None = None) -> None:
         app = Mock(spec=subprocess.Popen)
         app.stdin = Mock()
         app.poll.side_effect = [None, 0, 0]
@@ -77,6 +85,8 @@ class BrowserImportBrokerTests(unittest.TestCase):
                 expected_args = ["preview", "--import-socket", endpoint, "--watch-launcher"]
                 if retain:
                     expected_args.append("--retain-imports")
+                if setup_report is not None:
+                    expected_args.append("--setup-report")
                 self.assertEqual(argv, expected_args)
                 self.assertEqual(cwd, self.root)
                 self.assertEqual(stdin, subprocess.PIPE)
@@ -92,11 +102,17 @@ class BrowserImportBrokerTests(unittest.TestCase):
                  patch.object(broker, "open_import_lease", return_value=nullcontext(self.lease)), \
                  patch.object(broker, "prepare_worker", return_value=self.worker), \
                  patch.object(broker.subprocess, "Popen", side_effect=start):
-                self.assertEqual(broker.launch_imports(self.root, ["preview"], self.root, retain=retain), 0)
+                self.assertEqual(broker.launch_imports(self.root, ["preview"], self.root, retain=retain,
+                                                       setup_report=setup_report), 0)
             with client.makefile("rb") as response:
                 self.assertEqual(response.read(), expected)
         self.assertFalse(endpoint.parent.exists())
         app.stdin.close.assert_called_once_with()
+        if setup_report is None:
+            app.stdin.write.assert_not_called()
+        else:
+            app.stdin.write.assert_called_once_with(len(setup_report).to_bytes(4, "big") + setup_report)
+            app.stdin.flush.assert_called_once_with()
 
     def test_launcher_stops_an_idle_session_and_reaps_a_nonresponsive_app(self) -> None:
         app = Mock(spec=subprocess.Popen)
@@ -113,5 +129,12 @@ class BrowserImportBrokerTests(unittest.TestCase):
             app.wait.side_effect = [KeyboardInterrupt, subprocess.TimeoutExpired("preview", 5), 0]
             with self.assertRaises(KeyboardInterrupt):
                 broker.launch_imports(self.root, ["preview"], self.root)
-        self.assertEqual(app.stdin.close.call_count, 2)
+
+            app.poll.side_effect = [1]
+            app.wait.side_effect = None
+            app.wait.return_value = 1
+            app.stdin.flush.side_effect = BrokenPipeError()
+            app.stdin.close.side_effect = BrokenPipeError()
+            self.assertEqual(broker.launch_imports(self.root, ["preview"], self.root, setup_report=b'{}'), 1)
+        self.assertEqual(app.stdin.close.call_count, 3)
         app.kill.assert_called_once()

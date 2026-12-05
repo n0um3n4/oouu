@@ -50,6 +50,8 @@ For your own spreadsheet, install and start Docker Engine on the same computer. 
 make browser-imports
 ```
 
+Use `make browser-setup-imports` if you also want model recommendations and downloads in the same session.
+
 1. Open the address printed in the terminal and pair your browser.
 2. Under **Summarize a sales file**, choose a file and select **Summarize file**.
 3. Select **Check import** to see the total and row count. Try the sample first to see two rows and a total of **MXN 3.50**. [Sample sales CSV](examples/sales-previous.fixture.csv)

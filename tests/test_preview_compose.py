@@ -331,7 +331,7 @@ class PreviewComposeTests(unittest.TestCase):
                 self.assertEqual(command[3:], [ui, "--run-demos"])
                 self.assertEqual(command[2], state)
                 self.assertFalse(command[2].exists())
-                self.assertEqual(imports.call_args.kwargs, {"retain": False})
+                self.assertEqual(imports.call_args.kwargs, {"retain": False, "setup_report": None})
 
                 with patch.object(launcher, "launch_imports", side_effect=launcher.LeaseError("Import state is busy")), \
                      self.assertRaisesRegex(SystemExit, "Import state is busy"):
@@ -346,7 +346,7 @@ class PreviewComposeTests(unittest.TestCase):
                 with patch.object(launcher, "launch_imports", return_value=0) as imports:
                     self.assertEqual(launcher.launch(root, demos_only=True, imports=True, state_dir=state), 0)
                 self.assertEqual(imports.call_args.args[2], state)
-                self.assertEqual(imports.call_args.kwargs, {"retain": True})
+                self.assertEqual(imports.call_args.kwargs, {"retain": True, "setup_report": None})
 
     def test_persistent_demo_state_requires_a_private_owned_directory(self) -> None:
         with TemporaryDirectory() as directory:
@@ -440,8 +440,17 @@ class PreviewComposeTests(unittest.TestCase):
                 self.assertEqual(payload["model_storage"]["details"]["directory"], str(destination))
                 compose.assert_not_called()
                 imports.assert_not_called()
-            with self.assertRaisesRegex(SystemExit, "Choose --setup"):
-                launcher.launch(root, setup=True, imports=True)
+
+                imports.return_value = 0
+                state = root / "retained preview"
+                self.assertEqual(launcher.launch(root, setup=True, imports=True, state_dir=state,
+                                                 model_directory=destination), 0)
+                imports.assert_called_once()
+                self.assertEqual(imports.call_args.args, (root, [binary, "0", state, ui, "--run-demos"], state))
+                self.assertTrue(imports.call_args.kwargs["retain"])
+                combined = json.loads(imports.call_args.kwargs["setup_report"])
+                self.assertEqual(combined["model_storage"]["details"]["directory"], str(destination))
+                run.assert_called_once()
             with self.assertRaisesRegex(SystemExit, "Select --setup"):
                 launcher.launch(root, demos_only=True, model_directory=root / "unused")
             self.assertFalse((root / "unused").exists())

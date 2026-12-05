@@ -498,6 +498,7 @@ async function loadWorkspace(token: string) {
   const imports = await request("/api/sales-import", token);
   const availability = parseImportAvailability(await imports.json());
   importForm.hidden = !availability.enabled;
+  setupNext.hidden ||= availability.enabled;
   if (availability.latest !== undefined) {
     setImportKey(availability.latest);
     await checkImport(token, availability.latest);

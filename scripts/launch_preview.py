@@ -137,8 +137,6 @@ def launch(
     root: Path = ROOT, *, demos_only: bool = False, state_dir: Path | None = None,
     imports: bool = False, setup: bool = False, model_directory: Path | None = None,
 ) -> int:
-    if setup and imports:
-        raise SystemExit("Choose --setup to check prerequisites or --imports to start spreadsheet imports.")
     if model_directory is not None and not setup:
         raise SystemExit("Select --setup to choose a model directory.")
     demos_only = demos_only or setup
@@ -157,11 +155,14 @@ def launch(
         with prepared as artifacts:
             print("Open the loopback URL and enter the pairing code. Press Ctrl-C to stop.", flush=True)
             command = [binary, "0", Path(artifacts), ui, "--run-demos"]
-            if imports:
-                return launch_imports(root, command, Path(artifacts), retain=state_dir is not None)
+            payload = None
             if setup:
                 model_storage = run_setup_check(lambda: prepare_model_storage(root, model_directory))
                 payload = json.dumps(setup_report(Path(artifacts), model_storage)).encode("utf-8")
+            if imports:
+                return launch_imports(root, command, Path(artifacts), retain=state_dir is not None,
+                                      setup_report=payload)
+            if payload is not None:
                 return subprocess.run([*command, "--setup-report"], input=payload, cwd=root, check=False).returncode
             return subprocess.run(command, cwd=root, check=False).returncode
     except LeaseError as error:

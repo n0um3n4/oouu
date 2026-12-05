@@ -19,11 +19,11 @@ function crashFixtureCommand(python, args, timeout) {
   return execFileSync(python, [...crashFixture, ...args], { cwd: root, encoding: "utf8", timeout }).trim();
 }
 
-async function waitFor(description, condition, milliseconds) {
+async function waitFor(description, condition, milliseconds, interval = 100) {
   const deadline = performance.now() + milliseconds;
   while (!(await condition())) {
     assert.ok(performance.now() < deadline, description);
-    await delay(100);
+    await delay(interval);
   }
 }
 
@@ -46,7 +46,16 @@ async function interruptImport(t, python, state, checkpoint) {
   });
   assert.equal(upload.status, 202);
   assert.equal((await upload.json()).id, key);
-  await waitFor("Docker worker did not reach the crash checkpoint", () => existsSync(checkpoint), 220_000);
+  await waitFor("Docker worker did not reach the crash checkpoint", async () => {
+    if (existsSync(checkpoint)) return true;
+    const receipt = await fetch(`${origin}/api/sales-import/${key}`, {
+      headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(5000),
+    });
+    assert.equal(receipt.status, 200);
+    const { status } = await receipt.json();
+    assert.equal(status, "running", `Import reached ${status} before the crash checkpoint`);
+    return false;
+  }, 220_000, 1000);
   const worker = readFileSync(checkpoint, "ascii");
   assert.match(worker, /^[a-f0-9]{64}$/);
   assert.ok(child.kill("SIGKILL"));
@@ -148,7 +157,8 @@ async function checkRecoveredImports(t, python, directory, state, competingState
   await competing.getByText(refusal, { exact: true }).waitFor();
   assert.equal(await competing.getByRole("button", { name: "Summarize file" }).isEnabled(), true);
 
-  const preview = await demoLauncher(t, python, state, ["--imports"]);
+  const modelDirectory = join(directory, "models");
+  const preview = await demoLauncher(t, python, state, ["--setup", "--imports", "--model-directory", modelDirectory]);
   assert.equal(crashFixtureCommand(python, ["container", abandoned], 10_000), "absent");
   assert.equal(await summarize(competing, csv), "Sales summary verified.");
   await assertSummary(competing, "3.50", createHash("sha256").update(readFileSync(csv)).digest("hex"));
@@ -156,6 +166,11 @@ async function checkRecoveredImports(t, python, directory, state, competingState
   t.diagnostic("A competing launcher admitted the import after recovery released the abandoned worker's reservation");
 
   const recovered = await pair(browser, preview, foreign);
+  await recovered.getByRole("heading", { name: "Model recommendation" }).waitFor();
+  await recovered.getByRole("button", { name: "Download for qwen2.5-0.5b-instruct-q4-k-m" }).waitFor();
+  await recovered.getByLabel("Sales spreadsheet").waitFor();
+  assert.equal(await recovered.locator("#setup-next").isVisible(), false);
+  assert.deepEqual(readdirSync(modelDirectory), []);
   const status = recovered.locator("#import-status");
   await status.filter({ hasText: /\S/ }).waitFor();
   assert.equal(await status.textContent(), "Import interrupted. Select the spreadsheet again to start a new import.");

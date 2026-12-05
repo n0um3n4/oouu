@@ -6,7 +6,7 @@ PYTHON ?= $(if $(wildcard .venv/bin/python),.venv/bin/python,python3)
         runtime-check rust-check rust-coverage rust-demo worker-check ui-check benchmark docker-check \
         fixture-worker-check fixture-worker-coverage compose-preview-check ui-preview-check \
         compose-browser-preview demos browser-demos browser-setup browser-imports browser-import-assets browser-imports-check \
-        browser-preview-assets rust-branch-coverage \
+        browser-preview-assets browser-setup-imports rust-branch-coverage \
         cpu-isolation-check model-candidate-benchmark model-evidence-check sales-import preview-preflight preview-storage-check
 
 help: ## Show implemented blueprint commands and future-runtime boundaries.
@@ -17,6 +17,7 @@ help: ## Show implemented blueprint commands and future-runtime boundaries.
 	  'Run browser-setup to review Linux prerequisites and get evaluation models' \
 	  'Summarize a selected CSV or XLSX in one offline worker: sales-import' \
 	  'Start the browser import preview on local Linux Docker: browser-imports' \
+	  'Open model downloads and spreadsheet imports together: browser-setup-imports' \
 	  'Check Chromium imports with the real offline Docker worker: browser-imports-check' \
 	  'Check the local engine, resource limits and Compose plugin: preview-preflight' \
 	  'Check browser API recovery on a full Linux filesystem: preview-storage-check' \
@@ -130,6 +131,9 @@ browser-import-assets: browser-preview-assets
 
 browser-imports: browser-import-assets ## Open the paired preview with isolated spreadsheet imports.
 	"$(PYTHON)" -m scripts.launch_preview --demos-only --imports
+
+browser-setup-imports: browser-import-assets ## Open model setup and isolated spreadsheet imports together.
+	"$(PYTHON)" -B -m scripts.launch_preview --setup --imports
 
 browser-imports-check: browser-import-assets ## Check Chromium file selection through the offline Docker worker.
 	OOUU_TEST_PYTHON="$$("$(PYTHON)" -c 'import sys; print(sys.executable)')" npm --prefix apps/ui run test:e2e:imports

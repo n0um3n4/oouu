@@ -1,5 +1,6 @@
 """Serve one bounded spreadsheet import at a time from the trusted launcher."""
 
+from contextlib import suppress
 from pathlib import Path
 import socket
 import subprocess
@@ -15,6 +16,7 @@ from tools.sales_table import MAX_SOURCE_BYTES
 
 
 FORMATS = {b"sales.csv.v1\n": Format.CSV, b"sales.xlsx.v1\n": Format.XLSX}
+MAX_SETUP_REPORT_BYTES = 8 * 1024
 
 
 def process_import(connection: socket.socket, worker: SalesWorker) -> bool:
@@ -51,7 +53,12 @@ def send_reply(connection: socket.socket, reply: bytes) -> None:
         pass
 
 
-def launch_imports(root: Path, command: list[str | Path], state: Path, *, retain: bool = False) -> int:
+def launch_imports(
+    root: Path, command: list[str | Path], state: Path, *,
+    retain: bool = False, setup_report: bytes | None = None,
+) -> int:
+    if setup_report is not None and len(setup_report) > MAX_SETUP_REPORT_BYTES:
+        raise SystemExit("The setup report exceeds 8 KiB. Choose a shorter model directory path.")
     engine = require_local_docker()
     with open_import_lease(state, engine) as lease, \
          TemporaryDirectory(prefix="oouu-import-broker-") as directory, \
@@ -65,8 +72,18 @@ def launch_imports(root: Path, command: list[str | Path], state: Path, *, retain
         argv = [*command, "--import-socket", endpoint, "--watch-launcher"]
         if retain:
             argv.append("--retain-imports")
+        if setup_report is not None:
+            argv.append("--setup-report")
         app = subprocess.Popen(argv, cwd=root, stdin=subprocess.PIPE, pass_fds=(lease.lock_fd,))
+        pipe = app.stdin
+        assert pipe is not None
         try:
+            if setup_report is not None:
+                try:
+                    pipe.write(len(setup_report).to_bytes(4, "big") + setup_report)
+                    pipe.flush()
+                except BrokenPipeError:
+                    return app.wait()
             while app.poll() is None:
                 try:
                     connection, _ = listener.accept()
@@ -78,7 +95,8 @@ def launch_imports(root: Path, command: list[str | Path], state: Path, *, retain
                         break
             return app.wait()
         finally:
-            app.stdin.close()
+            with suppress(BrokenPipeError):
+                pipe.close()
             if app.poll() is None:
                 try:
                     app.wait(timeout=5)
