@@ -8,6 +8,7 @@ pub mod demos;
 mod family;
 pub mod fixture;
 pub mod hardware;
+mod household;
 pub mod journal;
 pub mod model_candidate;
 pub mod model_recommendation;

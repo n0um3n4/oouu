@@ -57,6 +57,7 @@ crates/core/src/demos/spending.rs
 crates/core/src/demos/volunteers.rs
 crates/core/src/fixture.rs
 crates/core/src/hardware.rs
+crates/core/src/household.rs
 crates/core/src/journal.rs
 crates/core/src/journal/backup.rs
 crates/core/src/journal/history.rs
@@ -148,6 +149,8 @@ examples/demos/workflow.json
 examples/model_manifest.fixture.json
 examples/model_residency.fixture.json
 examples/sales-mapped.fixture.csv
+examples/bills.fixture.csv
+examples/home-maintenance.fixture.csv
 examples/sales-previous.fixture.csv
 examples/sales.fixture.csv
 examples/spending.fixture.csv
@@ -280,6 +283,8 @@ docs/adrs/ADR-015.md
 docs/adrs/ADR-016.md
 docs/adrs/ADR-017.md
 examples/oouu/check-spending.oouu
+examples/oouu/bills.oouu
+examples/oouu/home-maintenance.oouu
 examples/oouu/family-week.oouu
 examples/oouu/positive-sales.oouu
 examples/oouu/sales-to-email.oouu

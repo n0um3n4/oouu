@@ -151,6 +151,12 @@ impl Admitted {
                     crate::family::plan(&calendar.bytes, &notes.bytes)
                         .map(|(text, facts)| Value::Reviewed(text, facts))
                 }
+                (Operation::Bills, [Value::File(file)]) => crate::household::bills(&file.bytes)
+                    .map(|(text, facts)| Value::Reviewed(text, facts)),
+                (Operation::Maintenance, [Value::File(file)]) => {
+                    crate::household::maintenance(&file.bytes)
+                        .map(|(text, facts)| Value::Reviewed(text, facts))
+                }
                 _ => return Err(RunError::Connection),
             }
             .map_err(|error| RunError::Step {

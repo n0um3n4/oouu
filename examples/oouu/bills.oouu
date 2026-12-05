@@ -1,0 +1,5 @@
+oouu 1
+workflow bills
+input bills: csv
+step renewals = household.review-bills(file: bills)
+output bill-review = renewals.text
