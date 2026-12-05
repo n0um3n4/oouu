@@ -104,6 +104,14 @@ OOUU_BACKEND_ARCHIVE=/path/to/backend.tar.gz OOUU_MODEL_GGUF=/path/to/model.gguf
 
 The [recorded benchmark](quality/linux-model-candidate-benchmark.json) reports timing, per-process peak memory and quality separately. The model remains an evaluation candidate.
 
+Run `make model-evidence-check < benchmark.json` on a saved benchmark report. The audit checks the pinned identities and recomputes grades and header reviews from the recorded answers. The bundled 1.5B benchmark shows a guess on the ambiguous-currency case, where the reviewed answer was an abstention.
+
+```sh
+python3 -m scripts.audit_sales_mapping < quality/linux-model-reference-benchmark.json
+```
+
+Older records are marked `incomplete` when they lack pins such as the prompt and grammar digest. The Python command exits with 0 for consistent evidence, 1 for incomplete evidence, and 2 for invalid or contradictory reports.
+
 Set `OOUU_MODEL_HELD_OUT_PASSES=3` on the benchmark command to run the full corpus once and its held-out cases twice more. The report records each held-out pass and identifies cases whose graded outcome or observed column changed. It also records the SHA-256 of the ordered case IDs, prompts, and grammars.
 
 Set `OOUU_MODEL_EVAL_LANGUAGE=es` to use localized prompts and normalized Spanish headers. Use `--language es` with the standalone evaluator. Reports identify the language and corpus digest. English is the default. [Spanish corpus](examples/evals/sales-column-mapping.es.v1.json)

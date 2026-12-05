@@ -7,7 +7,7 @@ PYTHON ?= $(if $(wildcard .venv/bin/python),.venv/bin/python,python3)
         fixture-worker-check fixture-worker-coverage compose-preview-check ui-preview-check \
         compose-browser-preview demos browser-demos browser-setup browser-imports browser-import-assets browser-imports-check \
         browser-preview-assets rust-branch-coverage \
-        cpu-isolation-check model-candidate-benchmark sales-import preview-preflight preview-storage-check
+        cpu-isolation-check model-candidate-benchmark model-evidence-check sales-import preview-preflight preview-storage-check
 
 help: ## Show implemented blueprint commands and future-runtime boundaries.
 	@printf '%s\n' 'Implemented: bootstrap test validate docs-check lint check demo coverage package clean' \
@@ -22,6 +22,7 @@ help: ## Show implemented blueprint commands and future-runtime boundaries.
 	  'Check browser API recovery on a full Linux filesystem: preview-storage-check' \
 	  'Check CPU evaluation isolation and recovery: cpu-isolation-check' \
 	  'Measure the pinned Linux CPU candidate: model-candidate-benchmark' \
+	  'Run model-evidence-check to audit saved benchmark JSON from stdin' \
 	  'Future implementation gates: runtime-check worker-check ui-check benchmark docker-check' \
 	  'The Rust fixture driver runs the bundled sales demo. Product runtime gates remain separate.'
 
@@ -157,6 +158,9 @@ model-candidate-benchmark: ## Measure the pinned CPU candidate with off-device n
 	@unshare --map-current-user --net "$(PYTHON)" -m scripts.benchmark_sales_mapping \
 	  "$${OOUU_BACKEND_ARCHIVE:?Set OOUU_BACKEND_ARCHIVE to the pinned release archive}" \
 	  "$${OOUU_MODEL_GGUF:?Set OOUU_MODEL_GGUF to the pinned model file}"
+
+model-evidence-check: ## Audit a saved column-mapping benchmark supplied on stdin.
+	@"$(PYTHON)" -B -m scripts.audit_sales_mapping
 
 benchmark:
 	@printf '%s\n' 'BLOCKED: full workflow and hardware-tier benchmarks are pending. Use make model-candidate-benchmark for the synthetic CPU candidate.'

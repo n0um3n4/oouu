@@ -169,6 +169,7 @@ schemas/model-manifest.schema.json
 schemas/residency-plan.schema.json
 schemas/workflow.schema.json
 scripts/assist_sales_mapping.py
+scripts/audit_sales_mapping.py
 scripts/benchmark_sales_mapping.py
 scripts/blueprint-sources.txt
 scripts/build_preview_core.py
@@ -192,6 +193,7 @@ scripts/smoke_local_model.py
 scripts/summarize_local_sales.py
 scripts/validate_blueprint.py
 tests/test_assist_sales_mapping.py
+tests/test_audit_sales_mapping.py
 tests/test_benchmark_sales_mapping.py
 tests/test_coverage_gate.py
 tests/test_cpu_workspace.py

@@ -83,6 +83,7 @@ def main() -> None:
             for paths, scope in (
                 (WORKER_FILES, "synthetic sales worker"),
                 (("scripts/assist_sales_mapping.py", "tools/sales_mapping.py"), "guided sales mapping"),
+                (("scripts/audit_sales_mapping.py",), "column-mapping evidence audit"),
                 (("scripts/build_preview_core.py", "scripts/check_fixture_container.py",
                   "scripts/check_preview_compose.py", "scripts/launch_preview.py", "scripts/preview_memory.py",
                   "scripts/preview_reservations.py"),
