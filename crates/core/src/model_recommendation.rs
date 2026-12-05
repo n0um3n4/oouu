@@ -29,14 +29,23 @@ pub enum UnavailableReason {
     UnsupportedPlatform,
     UnknownMemory,
     InsufficientMemory,
+    InsufficientStorage,
+}
+
+pub struct EvaluationStorage {
+    pub available_bytes: u64,
+    pub cached_bytes: [u64; 2],
 }
 
 pub fn recommend_cpu_evaluation<'a>(
     hardware: &HardwareObservations,
     candidates: &'a [ModelCandidate; 2],
+    storage: Option<EvaluationStorage>,
 ) -> EvaluationRecommendation<'a> {
     use EvaluationRecommendation::{Recommended, Unavailable};
-    use UnavailableReason::{InsufficientMemory, UnknownMemory, UnsupportedPlatform};
+    use UnavailableReason::{
+        InsufficientMemory, InsufficientStorage, UnknownMemory, UnsupportedPlatform,
+    };
 
     if (hardware.os, hardware.architecture) != ("linux", "x86_64") {
         return Unavailable {
@@ -59,21 +68,28 @@ pub fn recommend_cpu_evaluation<'a>(
     };
 
     // The reference candidate had the higher held-out score in both languages.
-    let [small, reference] = candidates;
-    for (candidate, estimated_memory_bytes) in [
-        (reference, REFERENCE_WORKING_BYTES),
-        (small, SMALL_WORKING_BYTES),
-    ] {
-        if headroom >= estimated_memory_bytes {
-            return Recommended {
-                candidate_id: candidate.id(),
-                estimated_memory_bytes,
-            };
+    let mut reason = InsufficientMemory;
+    for (index, estimated_memory_bytes) in [(1, REFERENCE_WORKING_BYTES), (0, SMALL_WORKING_BYTES)]
+    {
+        if headroom < estimated_memory_bytes {
+            continue;
         }
+        let candidate = &candidates[index];
+        if storage.as_ref().is_some_and(|space| {
+            candidate
+                .size_bytes()
+                .saturating_sub(space.cached_bytes[index])
+                > space.available_bytes
+        }) {
+            reason = InsufficientStorage;
+            continue;
+        }
+        return Recommended {
+            candidate_id: candidate.id(),
+            estimated_memory_bytes,
+        };
     }
-    Unavailable {
-        reason: InsufficientMemory,
-    }
+    Unavailable { reason }
 }
 
 #[cfg(test)]
@@ -109,7 +125,7 @@ mod tests {
                     },
                 },
             };
-            let recommendation = recommend_cpu_evaluation(&hardware, &candidates);
+            let recommendation = recommend_cpu_evaluation(&hardware, &candidates, None);
             match expected {
                 Some(index) => assert_eq!(
                     recommendation,
@@ -141,23 +157,73 @@ mod tests {
             },
         };
         assert!(matches!(
-            recommend_cpu_evaluation(&hardware, &candidates),
+            recommend_cpu_evaluation(&hardware, &candidates, None),
             EvaluationRecommendation::Recommended { .. },
         ));
         hardware.memory.visible_cgroup = VisibleCgroupMemory::Unknown;
         let unknown = EvaluationRecommendation::Unavailable {
             reason: UnavailableReason::UnknownMemory,
         };
-        assert_eq!(recommend_cpu_evaluation(&hardware, &candidates), unknown);
+        assert_eq!(
+            recommend_cpu_evaluation(&hardware, &candidates, None),
+            unknown
+        );
         hardware.memory.visible_cgroup = VisibleCgroupMemory::NoVisibleLimit;
         hardware.memory.proc_available_bytes = None;
-        assert_eq!(recommend_cpu_evaluation(&hardware, &candidates), unknown);
+        assert_eq!(
+            recommend_cpu_evaluation(&hardware, &candidates, None),
+            unknown
+        );
         hardware.architecture = "aarch64";
         assert_eq!(
-            recommend_cpu_evaluation(&hardware, &candidates),
+            recommend_cpu_evaluation(&hardware, &candidates, None),
             EvaluationRecommendation::Unavailable {
                 reason: UnavailableReason::UnsupportedPlatform
             },
         );
+    }
+
+    #[test]
+    fn fits_the_download_in_available_storage_with_credit_for_cached_bytes() {
+        let candidates = evaluation_candidates().unwrap();
+        let [small, reference] = candidates.each_ref().map(ModelCandidate::size_bytes);
+        let hardware = HardwareObservations {
+            os: "linux",
+            architecture: "x86_64",
+            memory: MemoryObservations {
+                proc_available_bytes: Some(REFERENCE_WORKING_BYTES),
+                visible_cgroup: VisibleCgroupMemory::NoVisibleLimit,
+            },
+        };
+        for (available_bytes, cached_bytes, expected) in [
+            (reference, [0, 0], Some(1)),
+            (small, [0, 0], Some(0)),
+            (small - 1, [0, 0], None),
+            (small - 1, [1, 0], Some(0)),
+            (0, [0, reference], Some(1)),
+        ] {
+            let recommendation = recommend_cpu_evaluation(
+                &hardware,
+                &candidates,
+                Some(EvaluationStorage {
+                    available_bytes,
+                    cached_bytes,
+                }),
+            );
+            match (recommendation, expected) {
+                (EvaluationRecommendation::Recommended { candidate_id, .. }, Some(index)) => {
+                    assert_eq!(candidate_id, candidates[index].id());
+                }
+                (
+                    EvaluationRecommendation::Unavailable {
+                        reason: UnavailableReason::InsufficientStorage,
+                    },
+                    None,
+                ) => {}
+                (actual, expected) => {
+                    panic!("unexpected recommendation {actual:?}, expected index {expected:?}")
+                }
+            }
+        }
     }
 }

@@ -67,6 +67,7 @@ const evaluationIssues = {
   unsupported_platform: "Local CPU evaluation uses Linux x86-64.",
   unknown_memory: "oouu could not determine how much memory is available for evaluation.",
   insufficient_memory: "Free memory to evaluate one of the pinned models.",
+  insufficient_storage: "Free space in the model folder for a candidate that fits your available memory.",
 } as const;
 
 export type EvaluationRecommendation =

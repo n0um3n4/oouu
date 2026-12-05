@@ -179,14 +179,8 @@ impl ModelDownloads {
     fn snapshot(&self, index: usize) -> Snapshot {
         let state = self.state.lock().unwrap();
         let candidate = &self.catalog[index];
-        let name = candidate.artifact_name();
         let size_bytes = candidate.size_bytes();
-        let saved = file_size(&self.directory.join(&name)) == size_bytes;
-        let received_bytes = if saved {
-            size_bytes
-        } else {
-            file_size(&self.directory.join(format!("{name}.part"))).min(size_bytes)
-        };
+        let (saved, received_bytes) = cached_model(&self.directory, candidate);
         let active = state.active.as_ref().filter(|active| active.index == index);
         let status = match active {
             Some(active) if active.pause.is_some() => Status::Downloading,
@@ -201,6 +195,16 @@ impl ModelDownloads {
             size_bytes,
         }
     }
+}
+
+pub(crate) fn cached_model(directory: &Path, candidate: &ModelCandidate) -> (bool, u64) {
+    let name = candidate.artifact_name();
+    let size = candidate.size_bytes();
+    if file_size(&directory.join(&name)) == size {
+        return (true, size);
+    }
+    let partial = file_size(&directory.join(format!("{name}.part")));
+    (false, if partial <= size { partial } else { 0 })
 }
 
 fn file_size(path: &Path) -> u64 {
@@ -251,6 +255,11 @@ mod tests {
         let file = directory.path().join(candidate.artifact_name());
         fs::write(file.with_extension("gguf.part"), b"part").unwrap();
         assert_eq!(downloads.snapshot(0).received_bytes, 4);
+        fs::File::create(file.with_extension("gguf.part"))
+            .unwrap()
+            .set_len(candidate.size_bytes() + 1)
+            .unwrap();
+        assert_eq!(downloads.snapshot(0).received_bytes, 0);
         assert_eq!(downloads.reply(&Method::GET, id).status(), StatusCode::OK);
         assert_eq!(
             downloads

@@ -32,6 +32,16 @@ Under **Run history**, choose a **Bundled example** and select **Run example**. 
 | Plan meals from the pantry | A week of meals and a shopping list |
 | Organize a volunteer event | Missing shifts, double bookings, and a reminder draft |
 
+## Download a model for evaluation
+
+After the first setup, stop oouu if it is running and start it with `make browser-setup`. Open the address from the terminal and pair your browser.
+
+1. Read **Model recommendation** to see which CPU candidate fits the available memory and model storage.
+2. Select **Download** beside the candidate you want. The screen shows its size, license, and save location. oouu downloads it from Hugging Face and verifies the file before saving it.
+3. Use **Pause download** and **Resume download** if needed. After reopening setup, select **Verify saved file** to check a previously downloaded model.
+
+Models are saved in `~/.local/share/oouu/models` by default. The downloadable models are for CPU evaluation. The built-in workflows handle bundled examples and sales summaries.
+
 ## Import a sales file
 
 For your own spreadsheet, install and start Docker Engine on the same computer. Use your regular Linux account with access to Docker. After the one-time `npm` setup above, stop oouu if it's running and run this command in the oouu folder. [Docker Engine installation](https://docs.docker.com/engine/install/)

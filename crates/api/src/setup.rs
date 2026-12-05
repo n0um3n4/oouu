@@ -6,10 +6,10 @@ use std::path::PathBuf;
 use hyper::body::Bytes;
 use oouu_core::hardware::observe_local_hardware;
 use oouu_core::model_candidate::evaluation_candidates;
-use oouu_core::model_recommendation::recommend_cpu_evaluation;
+use oouu_core::model_recommendation::{EvaluationStorage, recommend_cpu_evaluation};
 use serde::{Deserialize, Serialize};
 
-use crate::model_downloads::{DownloadTools, ModelDownloads};
+use crate::model_downloads::{DownloadTools, ModelDownloads, cached_model};
 
 const MAX_REPORT_BYTES: u64 = 8 * 1024;
 
@@ -71,11 +71,20 @@ pub(crate) fn prepare(source: impl Read) -> io::Result<PreparedSetup> {
     }
     let hardware = observe_local_hardware();
     let candidates = evaluation_candidates()?;
+    let storage = match &report.model_storage {
+        Some(Check::Passed { details }) => Some(EvaluationStorage {
+            available_bytes: details.available_bytes,
+            cached_bytes: candidates
+                .each_ref()
+                .map(|candidate| cached_model(&details.directory, candidate).1),
+        }),
+        _ => None,
+    };
     let response = serde_json::json!({
         "report": report,
         "hardware": hardware,
         "evaluation_candidates": candidates,
-        "evaluation_recommendation": recommend_cpu_evaluation(&hardware, &candidates),
+        "evaluation_recommendation": recommend_cpu_evaluation(&hardware, &candidates, storage),
     });
     let body = serde_json::to_vec(&response)?.into();
     let downloads = report.model_storage.and_then(|check| match check {

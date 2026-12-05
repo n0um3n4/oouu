@@ -76,6 +76,9 @@ test("keeps CPU setup estimates and candidate file sizes distinct", () => {
   assert.equal(parseSetupReport({
     ...payload, evaluation_recommendation: { status: "unavailable", reason: "unknown_memory" },
   }).evaluationRecommendation.status, "unavailable");
+  assert.equal(parseSetupReport({
+    ...payload, evaluation_recommendation: { status: "unavailable", reason: "insufficient_storage" },
+  }).evaluationRecommendation.explanation, "Free space in the model folder for a candidate that fits your available memory.");
 
   for (const status of ["unknown", "no_visible_limit"]) {
     const unavailable = { ...hardware, memory: { proc_available_bytes: null, visible_cgroup: { status } } };
