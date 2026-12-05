@@ -57,7 +57,7 @@ interface SetupHardware {
   readonly visibleCgroup: VisibleCgroup;
 }
 
-interface EvaluationCandidate {
+export interface EvaluationCandidate {
   readonly id: string;
   readonly licenseId: string;
   readonly sizeBytes: number;
@@ -83,6 +83,17 @@ export interface SetupReport {
   readonly hardware?: SetupHardware;
   readonly evaluationCandidates?: readonly EvaluationCandidate[];
   readonly evaluationRecommendation?: EvaluationRecommendation;
+  readonly modelStorage?: SetupCheck<{ readonly directory: string; readonly availableBytes: number }>;
+}
+
+const downloadStates = [
+  "ready", "saved", "downloading", "pausing", "paused", "verified", "transfer_failed",
+  "integrity_failed", "storage_full", "busy", "unavailable",
+] as const;
+
+export interface ModelDownload {
+  readonly status: typeof downloadStates[number];
+  readonly receivedBytes: number;
 }
 
 interface SalesSourceColumns {
@@ -250,12 +261,34 @@ function readEvaluationRecommendation(
   throw new InvalidReply();
 }
 
+function readModelStorage(value: unknown) {
+  return setupCheck(value, (details) => {
+    const storage = object(details);
+    const directory = text(storage.directory);
+    if (!directory.startsWith("/")) {
+      throw new InvalidReply();
+    }
+    return { directory, availableBytes: byteCount(storage.available_bytes) };
+  });
+}
+
+export function parseModelDownload(value: unknown, expectedSize: number): ModelDownload {
+  const { status, received_bytes: received, size_bytes: size } = object(value);
+  const state = downloadStates.find((allowed) => allowed === status);
+  const receivedBytes = byteCount(received);
+  if (state === undefined || size !== expectedSize || receivedBytes > expectedSize
+      || ((state === "saved" || state === "verified") && receivedBytes !== expectedSize)) {
+    throw new InvalidReply();
+  }
+  return { status: state, receivedBytes };
+}
+
 export function parseSetupReport(value: unknown): SetupReport | undefined {
   const { report, hardware, evaluation_candidates: candidates, evaluation_recommendation: advice } = object(value);
   if (report === null) {
     return undefined;
   }
-  const { schema_version: version, storage, docker } = object(report);
+  const { schema_version: version, storage, docker, model_storage: modelStorage } = object(report);
   if (version !== 1) {
     throw new InvalidReply();
   }
@@ -275,6 +308,7 @@ export function parseSetupReport(value: unknown): SetupReport | undefined {
     ...(hardware === undefined ? {} : { hardware: readSetupHardware(hardware) }),
     ...(evaluationCandidates === undefined ? {} : { evaluationCandidates }),
     ...(advice === undefined ? {} : { evaluationRecommendation: readEvaluationRecommendation(advice, evaluationCandidates ?? []) }),
+    ...(modelStorage === undefined ? {} : { modelStorage: readModelStorage(modelStorage) }),
   };
 }
 

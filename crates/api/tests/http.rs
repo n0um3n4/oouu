@@ -953,6 +953,11 @@ fn serves_only_the_bounded_ui_files_with_a_same_origin_policy() {
         ("/", "index.html", "text/html"),
         ("/app.js", "app.js", "text/javascript"),
         ("/contract.js", "contract.js", "text/javascript"),
+        (
+            "/model_downloads.js",
+            "model_downloads.js",
+            "text/javascript",
+        ),
         ("/styles.css", "styles.css", "text/css"),
     ];
     for (_, name, _) in assets {

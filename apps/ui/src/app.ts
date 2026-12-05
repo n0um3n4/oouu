@@ -3,6 +3,8 @@ import {
   parsePreview, parseRunHistory, parseSession, parseSetupReport, parseStart, statusLabels,
 } from "./contract.js";
 import type { ImportEmailDraft, Run, SetupReport } from "./contract.js";
+import { attachModelDownload } from "./model_downloads.js";
+import type { DownloadRequest } from "./model_downloads.js";
 
 const SESSION_KEY = "oouu.preview.session";
 
@@ -40,6 +42,7 @@ const setupLinuxMemory = element("setup-linux-memory", HTMLElement);
 const setupCgroupMemory = element("setup-cgroup-memory", HTMLElement);
 const setupModels = element("setup-models", HTMLElement);
 const setupModelList = element("setup-model-list", HTMLUListElement);
+const setupModelStorage = element("setup-model-storage", HTMLElement);
 const notice = element("notice", HTMLElement);
 const list = element("runs", HTMLUListElement);
 const preview = element("preview", HTMLElement);
@@ -412,7 +415,7 @@ function mebibytes(bytes: number): string {
   return Math.floor(bytes / 1024 ** 2).toLocaleString();
 }
 
-function showSetupEvaluation(report?: SetupReport) {
+function showSetupEvaluation(report?: SetupReport, downloadRequest?: DownloadRequest) {
   const hardware = report?.hardware;
   const candidates = report?.evaluationCandidates ?? [];
   const advice = report?.evaluationRecommendation;
@@ -424,7 +427,7 @@ function showSetupEvaluation(report?: SetupReport) {
   }
   setupHardware.hidden = hardware === undefined;
   setupModels.hidden = candidates.length === 0;
-  setupEvaluation.hidden = setupHardware.hidden && setupModels.hidden;
+  setupEvaluation.hidden = setupHardware.hidden;
   if (setupEvaluation.hidden) {
     setupEvaluation.open = false;
   }
@@ -437,21 +440,34 @@ function showSetupEvaluation(report?: SetupReport) {
   } else {
     setupCgroupMemory.textContent = cgroup?.status === "no_visible_limit" ? "No limit visible" : "Unknown";
   }
-  setupModelList.replaceChildren(...candidates.map(({ id, licenseId, sizeBytes }) => {
+  const storage = report?.modelStorage;
+  setupModelStorage.hidden = storage === undefined;
+  setupModelStorage.textContent = storage?.status === "passed"
+    ? `Download from Hugging Face to ${storage.details.directory}. ${mebibytes(storage.details.availableBytes)} MiB free when setup opened.`
+    : storage?.action ?? "";
+  setupModelList.replaceChildren();
+  for (const candidate of candidates) {
+    const { id, licenseId, sizeBytes } = candidate;
     const model = document.createElement("li");
+    const metadata = document.createElement("span");
+    metadata.className = "model-metadata";
     const name = document.createElement("strong");
     name.textContent = id;
-    model.append(name, ` · ${sizeBytes.toLocaleString()} bytes · ${licenseId} · Evaluation candidate`);
-    return model;
-  }));
+    metadata.append(name, ` · ${sizeBytes.toLocaleString()} bytes · ${licenseId} · Evaluation candidate`);
+    model.append(metadata);
+    setupModelList.append(model);
+    if (storage?.status === "passed" && downloadRequest) {
+      attachModelDownload(model, candidate, downloadRequest);
+    }
+  }
 }
 
-function showSetup(report?: SetupReport) {
+function showSetup(report?: SetupReport, downloadRequest?: DownloadRequest) {
   setupGuide.hidden = report === undefined;
   setupStorage.textContent = "";
   setupDocker.textContent = "";
   setupNext.hidden = true;
-  showSetupEvaluation(report);
+  showSetupEvaluation(report, downloadRequest);
   if (!report) {
     return;
   }
@@ -470,7 +486,10 @@ function showSetup(report?: SetupReport) {
 
 async function loadWorkspace(token: string) {
   const setup = await request("/api/setup", token);
-  showSetup(parseSetupReport(await setup.json()));
+  showSetup(parseSetupReport(await setup.json()), async (path, method) => {
+    const response = await request(path, token, method);
+    return response.json();
+  });
   await refresh(token);
   const response = await request("/api/demos", token);
   const catalogue = parseDemoCatalogue(await response.json());

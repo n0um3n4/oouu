@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
   checkImportId, parseDemoCatalogue, parseDemoReport, parseImportAvailability, parseImportReceipt,
-  parsePreview, parseRunHistory, parseSession, parseSetupReport, parseStart, statusLabels,
+  parseModelDownload, parsePreview, parseRunHistory, parseSession, parseSetupReport, parseStart, statusLabels,
 } from "../dist/contract.js";
 
 const fixture = JSON.parse(readFileSync(new URL("../../../quality/demo-result.json", import.meta.url), "utf8"));
@@ -95,6 +95,28 @@ test("keeps CPU setup estimates and candidate file sizes distinct", () => {
     { evaluation_recommendation: { status: "unsupported" } },
   ]) {
     assert.throws(() => parseSetupReport({ ...payload, ...change }), /invalid response/);
+  }
+});
+
+test("validates model storage and bounded download progress", () => {
+  const blocked = { status: "blocked", action: "Choose writable storage." };
+  const report = { schema_version: 1, storage: blocked, docker: blocked };
+  const details = { directory: "/fixture/models", available_bytes: 1024 };
+  assert.deepEqual(parseSetupReport({ report: { ...report, model_storage: blocked } }).modelStorage, blocked);
+  const modelStorage = (values) => ({ ...report, model_storage: { status: "passed", details: values } });
+  assert.deepEqual(parseSetupReport({ report: modelStorage(details) }).modelStorage, {
+    status: "passed", details: { directory: "/fixture/models", availableBytes: 1024 },
+  });
+  assert.throws(() => parseSetupReport({ report: modelStorage({ ...details, directory: "relative" }) }), /invalid response/);
+
+  const progress = { status: "paused", received_bytes: 512, size_bytes: 1024 };
+  assert.deepEqual(parseModelDownload(progress, 1024), { status: "paused", receivedBytes: 512 });
+  for (const status of ["saved", "verified"]) {
+    assert.deepEqual(parseModelDownload({ ...progress, status, received_bytes: 1024 }, 1024), { status, receivedBytes: 1024 });
+    assert.throws(() => parseModelDownload({ ...progress, status }, 1024), /invalid response/);
+  }
+  for (const invalid of [{ status: "unknown" }, { size_bytes: 1025 }, { received_bytes: 1025 }, { received_bytes: -1 }]) {
+    assert.throws(() => parseModelDownload({ ...progress, ...invalid }, 1024), /invalid response/);
   }
 });
 

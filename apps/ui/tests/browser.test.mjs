@@ -44,12 +44,14 @@ async function stallRun(t, directory) {
 
 async function collectApplicationCoverage(page, origin, report) {
   const entries = await page.coverage.stopJSCoverage();
-  const entry = entries.find(({ url }) => url === `${origin}/app.js`);
-  assert.ok(entry?.source, "Chromium did not report the application script");
-  const converter = v8ToIstanbul(join(dist, "app.js"), 0, { source: entry.source });
-  await converter.load();
-  converter.applyCoverage(entry.functions);
-  report.merge(converter.toIstanbul());
+  for (const script of ["app.js", "model_downloads.js"]) {
+    const entry = entries.find(({ url }) => url === `${origin}/${script}`);
+    assert.ok(entry?.source, `Chromium did not report ${script}`);
+    const converter = v8ToIstanbul(join(dist, script), 0, { source: entry.source });
+    await converter.load();
+    converter.applyCoverage(entry.functions);
+    report.merge(converter.toIstanbul());
+  }
 }
 
 async function importFrame(server) {
@@ -77,6 +79,14 @@ async function exerciseSetup(t, context, directory, python, coverageReport) {
     foreign.add(origin);
     return route.abort();
   });
+  const reference = "qwen2.5-1.5b-instruct-q4-k-m";
+  await page.route(`${preview.origin}/api/model-downloads/${reference}`, (route) => route.fulfill({
+    json: {
+      status: route.request().method() === "POST" ? "verified" : "saved",
+      size_bytes: 1117320736,
+      received_bytes: 1117320736,
+    },
+  }));
   await page.coverage.startJSCoverage();
   await page.goto(preview.origin);
   const setup = page.getByRole("region", { name: "Linux preview setup" });
@@ -102,8 +112,13 @@ async function exerciseSetup(t, context, directory, python, coverageReport) {
     [1, "qwen2.5-1.5b-instruct-q4-k-m", 1117320736],
   ]) {
     const bytes = await page.evaluate((value) => value.toLocaleString(), size);
-    assert.equal(await models.nth(index).textContent(), `${id} · ${bytes} bytes · Apache-2.0 · Evaluation candidate`);
+    assert.equal(await models.nth(index).locator(".model-metadata").textContent(),
+      `${id} · ${bytes} bytes · Apache-2.0 · Evaluation candidate`);
   }
+  assert.match(await page.locator("#setup-model-storage").textContent(), /^Download from Hugging Face to /);
+  await exerciseModelDownload(page, preview.origin, models.first());
+  await models.nth(1).getByRole("button", { name: `Verify saved file for ${reference}` }).click();
+  await models.nth(1).getByText("Verified and saved.", { exact: true }).waitFor();
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   assert.deepEqual((await new AxeBuilder({ page }).include("#setup-guide").analyze()).violations, []);
   await collectApplicationCoverage(page, preview.origin, coverageReport);
@@ -140,6 +155,7 @@ async function exerciseSetup(t, context, directory, python, coverageReport) {
   await collectApplicationCoverage(page, preview.origin, coverageReport);
 
   report.storage = { status: "blocked", action: "Free space for OOUU." };
+  report.model_storage = { status: "blocked", action: "Choose a model folder you own." };
   hardware.memory = { proc_available_bytes: null, visible_cgroup: { status: "no_visible_limit" } };
   const candidateId = "qwen2.5-1.5b-instruct-q4-k-m";
   setupResponse.evaluation_candidates = [{
@@ -157,9 +173,49 @@ async function exerciseSetup(t, context, directory, python, coverageReport) {
   assert.equal(await page.locator("#setup-cgroup-memory").textContent(), "No limit visible");
   assert.equal(await page.locator("#setup-evaluation-advice").textContent(),
     `For CPU evaluation, try ${candidateId}. Estimated memory needed is 512 MiB.`);
+  assert.equal(await page.locator("#setup-model-storage").textContent(), "Choose a model folder you own.");
+  assert.equal(await page.locator("#setup-model-list button").count(), 0);
   await collectApplicationCoverage(page, preview.origin, coverageReport);
   assert.deepEqual([...foreign], []);
   await preview.stop();
+}
+
+async function exerciseModelDownload(page, origin, model) {
+  const path = "/api/model-downloads/qwen2.5-0.5b-instruct-q4-k-m";
+  const posted = [];
+  let status = "ready";
+  const size = 491400032;
+  const modelAction = (label) => model.getByRole("button", { name: new RegExp(`^${label} for `) });
+  await modelAction("Download").waitFor();
+  await page.route(`${origin}${path}**`, async (route) => {
+    assert.ok(route.request().headers().authorization?.startsWith("Bearer "));
+    if (route.request().method() === "POST") {
+      const nextPath = new URL(route.request().url()).pathname;
+      posted.push(nextPath);
+      assert.equal(route.request().postData(), null);
+      if (posted.length === 1) {
+        await route.fulfill({ status: 503, json: {} });
+        return;
+      }
+      status = nextPath.endsWith("/pause") ? "pausing" : posted.length === 2 ? "downloading" : "verified";
+    } else if (status === "pausing") {
+      status = "paused";
+    }
+    const received = status === "ready" ? 0 : status === "verified" ? size : 4 * 1024 * 1024;
+    await route.fulfill({ json: { status, size_bytes: size, received_bytes: received } });
+  });
+  assert.deepEqual(posted, []);
+  await modelAction("Download").click();
+  await modelAction("Check download").click();
+  await modelAction("Download").click();
+  await model.getByText("Downloading…", { exact: true }).waitFor();
+  assert.equal(await model.locator("progress").getAttribute("value"), "4194304");
+  await modelAction("Pause download").click();
+  await model.getByText("Pausing…", { exact: true }).waitFor();
+  await modelAction("Resume download").click();
+  await model.getByText("Verified and saved.", { exact: true }).waitFor();
+  assert.equal(await model.getByRole("button").count(), 0);
+  assert.deepEqual(posted, [path, path, `${path}/pause`, path]);
 }
 
 async function exerciseImports(t, context, directory, report) {
@@ -556,5 +612,10 @@ test("Chromium pairs, reviews, cancels and safely recovers from errors", { timeo
   for (const [metric, summary] of [["line", lineSummary], ["branch", branches]]) {
     console.log(`Browser application ${metric} coverage: ${summary.pct}%`);
     assert.ok(summary.total > 0 && summary.covered / summary.total >= 0.9);
+  }
+  const downloads = report.fileCoverageFor(join(dist, "model_downloads.js")).toSummary().data;
+  for (const metric of ["lines", "branches"]) {
+    console.log(`Model download UI ${metric} coverage: ${downloads[metric].pct}%`);
+    assert.ok(downloads[metric].total > 0 && downloads[metric].covered / downloads[metric].total >= 0.9);
   }
 });

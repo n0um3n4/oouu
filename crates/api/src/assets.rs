@@ -8,12 +8,17 @@ use hyper::body::Bytes;
 use crate::{Reply, response};
 
 const MAX_ASSET_BYTES: u64 = 64 * 1024;
-const ASSET_ROUTES: [(&str, &str, &str); 4] = [
+const ASSET_ROUTES: [(&str, &str, &str); 5] = [
     ("/", "index.html", "text/html; charset=utf-8"),
     ("/app.js", "app.js", "text/javascript; charset=utf-8"),
     (
         "/contract.js",
         "contract.js",
+        "text/javascript; charset=utf-8",
+    ),
+    (
+        "/model_downloads.js",
+        "model_downloads.js",
         "text/javascript; charset=utf-8",
     ),
     ("/styles.css", "styles.css", "text/css; charset=utf-8"),

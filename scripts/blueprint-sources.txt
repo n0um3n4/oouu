@@ -14,6 +14,7 @@ apps/ui/package.json
 apps/ui/package-lock.json
 apps/ui/src/app.ts
 apps/ui/src/contract.ts
+apps/ui/src/model_downloads.ts
 apps/ui/styles.css
 apps/ui/tests/browser-imports.test.mjs
 apps/ui/tests/browser-preview.mjs

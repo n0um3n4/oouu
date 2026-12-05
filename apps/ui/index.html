@@ -45,11 +45,12 @@
               <dt>Linux available memory estimate</dt><dd id="setup-linux-memory"></dd>
               <dt>Visible cgroup v2 headroom</dt><dd id="setup-cgroup-memory"></dd>
             </dl>
-            <div id="setup-models" hidden>
-              <h3>Pinned GGUF candidates</h3>
-              <ul id="setup-model-list"></ul>
-            </div>
           </details>
+          <div id="setup-models" hidden>
+            <h3>Pinned GGUF candidates</h3>
+            <p id="setup-model-storage" hidden></p>
+            <ul id="setup-model-list" class="runs"></ul>
+          </div>
           <p>Start the setup preview again to refresh these checks.</p>
         </section>
         <form id="sales-import" aria-labelledby="import-title" hidden>
