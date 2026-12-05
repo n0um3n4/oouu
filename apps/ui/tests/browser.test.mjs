@@ -405,11 +405,7 @@ async function exerciseImports(t, context, directory, report) {
   await collectApplicationCoverage(page, origin, report);
 }
 
-test("Chromium pairs, reviews, cancels and safely recovers from errors", { timeout: 45_000 }, async (t) => {
-  const python = process.env.OOUU_TEST_PYTHON;
-  assert.ok(python, "set OOUU_TEST_PYTHON to the fixture worker interpreter path");
-  const directory = mkdtempSync(join(tmpdir(), "oouu-ui-"));
-  t.after(() => rmSync(directory, { recursive: true, force: true }));
+async function exerciseBrowser(t, directory, python) {
   execFileSync(fixture, [python, directory], { cwd: root, stdio: "ignore", timeout: 10_000 });
   const { origin, code } = await previewServer(t, directory);
 
@@ -926,4 +922,12 @@ test("Chromium pairs, reviews, cancels and safely recovers from errors", { timeo
     console.log(`Model download UI ${metric} coverage: ${downloads[metric].pct}%`);
     assert.ok(downloads[metric].total > 0 && downloads[metric].covered / downloads[metric].total >= 0.9);
   }
+}
+
+test("Chromium pairs, reviews, cancels and safely recovers from errors", { timeout: 45_000 }, async (t) => {
+  const python = process.env.OOUU_TEST_PYTHON;
+  assert.ok(python, "set OOUU_TEST_PYTHON to the fixture worker interpreter path");
+  const directory = mkdtempSync(join(tmpdir(), "oouu-ui-"));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  await t.test("workflows and recovery", (session) => exerciseBrowser(session, directory, python));
 });
