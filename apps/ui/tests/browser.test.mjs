@@ -88,7 +88,7 @@ async function exerciseSetup(t, context, directory, python, coverageReport) {
     },
   }));
   await page.coverage.startJSCoverage();
-  await page.goto(preview.origin);
+  await page.goto(preview.origin + "/#settings");
   const setup = page.getByRole("region", { name: "Linux preview setup" });
   const next = page.getByText("make browser-setup-imports", { exact: true });
   assert.equal(await setup.isVisible(), false);
@@ -96,11 +96,11 @@ async function exerciseSetup(t, context, directory, python, coverageReport) {
   await pairing.fill(preview.code);
   await pairing.press("Enter");
   await setup.waitFor();
-  await page.locator("#setup-title:focus").waitFor();
+  await page.locator("#workspace-title:focus").waitFor();
   assert.match(await page.locator("#setup-storage").textContent(), /^Local write verified\./);
   assert.match(await page.locator("#setup-docker").textContent(), /^Action needed\. .*Docker/);
   assert.equal(await next.isVisible(), false);
-  await page.getByRole("button", { name: "Run example" }).waitFor();
+  assert.equal(await page.getByRole("link", { name: "Settings", exact: true }).getAttribute("aria-current"), "page");
   assert.equal(await page.getByLabel("Sales spreadsheet").isVisible(), false);
   const evaluation = page.getByText("Local CPU evaluation", { exact: true });
   await evaluation.press("Enter");
@@ -504,6 +504,11 @@ test("Chromium pairs, reviews, cancels and safely recovers from errors", { timeo
   const demoCode = demoPage.getByLabel("Pairing code");
   await demoCode.fill(demo.code);
   await demoCode.press("Enter");
+  const tab = (name) => demoPage.getByRole("link", { name, exact: true });
+  await demoPage.getByRole("heading", { name: "Tasks", exact: true }).waitFor();
+  await tab("Activity").press("Enter");
+  await demoPage.getByRole("heading", { name: "Activity", exact: true }).waitFor();
+  assert.equal(new URL(demoPage.url()).hash, "#activity");
   await demoPage.getByLabel("Bundled example").selectOption("repair-quotes");
   const startButton = demoPage.getByRole("button", { name: "Run example" });
   const refreshDemos = demoPage.getByRole("button", { name: "Refresh runs" });
@@ -607,7 +612,12 @@ test("Chromium pairs, reviews, cancels and safely recovers from errors", { timeo
   await viewDemo(retryId);
   await demoPage.getByRole("heading", { name: "Compare repair quotes" }).waitFor();
   assert.deepEqual((await new AxeBuilder({ page: demoPage }).include("#runs").analyze()).violations, []);
-  await demoPage.getByText("Workflows", { exact: true }).click();
+  await tab("Workflows").click();
+  await demoPage.getByRole("heading", { name: "Workflows", exact: true }).waitFor();
+  assert.equal(await tab("Workflows").getAttribute("aria-current"), "page");
+  await demoPage.goBack();
+  await demoPage.getByRole("heading", { name: "Activity", exact: true }).waitFor();
+  await demoPage.goForward();
   await demoPage.locator("#workflow-status").getByText("The workflow is ready.").waitFor();
   await demoPage.getByLabel("Bundled workflow").selectOption({ label: "Group positive sales" });
   await demoPage.getByLabel("rows for totals").waitFor();
@@ -633,7 +643,7 @@ test("Chromium pairs, reviews, cancels and safely recovers from errors", { timeo
   await demoPage.getByLabel("Step", { exact: true }).selectOption("sales.summarize");
   await demoPage.getByRole("button", { name: "Add step" }).click();
   await demoPage.getByRole("button", { name: "Add result" }).click();
-  await demoPage.getByText("Task library", { exact: true }).click();
+  await tab("Tasks").click();
   await demoPage.getByRole("button", { name: "Templates", exact: true }).click();
   const starters = demoPage.locator("#task-list");
   await starters.getByRole("listitem").filter({ hasText: "Sales report and email draft" }).getByRole("button", { name: "Use template" }).click();
@@ -653,12 +663,16 @@ test("Chromium pairs, reviews, cancels and safely recovers from errors", { timeo
   assert.equal(await starters.getByRole("listitem").count(), 1);
   await copy.getByRole("button", { name: "Run now", exact: true }).click();
   const activity = demoPage.locator("#task-activity");
+  await demoPage.getByRole("heading", { name: "Activity", exact: true }).waitFor();
+  await tab("Tasks").click();
   await copy.getByRole("button", { name: "Choose a file" }).click();
   await activity.getByLabel("File for orders").setInputFiles(join(root, "examples/sales-previous.fixture.csv"));
   await activity.getByText("Reuse this file in future runs").click();
   await activity.getByRole("button", { name: "Use this file" }).click();
   await activity.getByText("The results are ready to open or download.", { exact: false }).waitFor();
+  await tab("Tasks").click();
   await copy.getByRole("button", { name: "Choose a file" }).waitFor({ state: "hidden" });
+  await tab("Activity").click();
   await activity.getByText("Review email draft", { exact: true }).click();
   await activity.getByText("Total: MXN 3.50", { exact: false }).filter({ visible: true }).waitFor();
   const [log] = await Promise.all([demoPage.waitForEvent("download"),
@@ -666,6 +680,7 @@ test("Chromium pairs, reviews, cancels and safely recovers from errors", { timeo
   assert.equal(log.suggestedFilename(), "task-activity.txt");
   await demoPage.getByLabel("Find a run").fill("Weekly");
   assert.equal(await activity.locator("#task-activity-list > li").count(), 1);
+  await tab("Tasks").click();
   await copy.getByRole("button", { name: "Repeat", exact: true }).click();
   const schedule = demoPage.locator("#task-schedule");
   await schedule.getByLabel("Repeat every").selectOption("monthly");
@@ -682,8 +697,10 @@ test("Chromium pairs, reviews, cancels and safely recovers from errors", { timeo
   await schedule.getByRole("button", { name: "Resume repeat" }).click();
   await schedule.getByText("Next run", { exact: true }).waitFor();
   await copy.locator("time").waitFor();
+  await tab("Activity").click();
   await activity.getByRole("button", { name: "Make a copy", exact: true }).click();
   await activity.getByText("Task copied from this run.", { exact: true }).waitFor();
+  await tab("Tasks").click();
   await starters.getByRole("button", { name: "Open original run", exact: true }).click();
   await activity.getByText("Ready to review", { exact: true }).waitFor();
   await collectApplicationCoverage(demoPage, demo.origin, report);
@@ -694,7 +711,7 @@ test("Chromium pairs, reviews, cancels and safely recovers from errors", { timeo
   const restarted = await demoLauncher(t, python, restored);
   const reopened = await context.newPage();
   reopened.setDefaultTimeout(5000);
-  await reopened.goto(restarted.origin);
+  await reopened.goto(restarted.origin + "/#activity");
   const newCode = reopened.getByLabel("Pairing code");
   await newCode.fill(restarted.code);
   await newCode.press("Enter");

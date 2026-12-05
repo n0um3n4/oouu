@@ -257,6 +257,7 @@ apps/ui/icons/arrow-up-tray.svg
 apps/ui/icons/calendar-days.svg
 apps/ui/icons/check-circle.svg
 apps/ui/icons/code-bracket.svg
+apps/ui/icons/cog-6-tooth.svg
 apps/ui/icons/document-duplicate.svg
 apps/ui/icons/envelope.svg
 apps/ui/icons/exclamation-triangle.svg

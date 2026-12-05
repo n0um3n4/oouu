@@ -28,8 +28,15 @@
       </form>
       <p id="notice" role="status"></p>
       <div id="workspace" hidden>
-        <h1 class="workspace-title">Workflow previews</h1>
-        <section id="setup-guide" aria-labelledby="setup-title" hidden>
+        <nav class="workspace-nav" aria-label="Workspace">
+          <a href="#tasks"><svg class="icon" aria-hidden="true"><use href="#icon-table-cells"></use></svg>Tasks</a>
+          <a href="#workflows"><svg class="icon" aria-hidden="true"><use href="#icon-link"></use></svg>Workflows</a>
+          <a href="#activity"><svg class="icon" aria-hidden="true"><use href="#icon-eye"></use></svg>Activity</a>
+          <a href="#settings"><svg class="icon" aria-hidden="true"><use href="#icon-cog-6-tooth"></use></svg>Settings</a>
+        </nav>
+        <h1 id="workspace-title" class="workspace-title" tabindex="-1">Tasks</h1>
+        <p id="settings-note" data-view="settings" data-inactive hidden>Open oouu in setup mode to check storage and models.</p>
+        <section id="setup-guide" data-view="settings" data-inactive aria-labelledby="setup-title" hidden>
           <h2 id="setup-title" tabindex="-1">Linux preview setup</h2>
           <dl id="setup-host">
             <dt>Local browser connection</dt><dd>Paired on this device.</dd>
@@ -57,7 +64,7 @@
           </div>
           <p>Start the setup preview again to refresh these checks.</p>
         </section>
-        <form id="sales-import" aria-labelledby="import-title" hidden>
+        <form id="sales-import" data-view="tasks" data-inactive aria-labelledby="import-title" hidden>
           <h2 id="import-title"><svg class="icon" aria-hidden="true"><use href="#icon-table-cells"></use></svg>Summarize a sales file</h2>
           <fieldset id="import-controls" aria-labelledby="import-title">
             <label for="import-file">Sales spreadsheet</label>
@@ -96,7 +103,8 @@
             </details>
           </div>
         </form>
-        <details id="task-library" class="workspace-panel">
+        <p id="task-library-note" data-view="tasks" data-inactive hidden>Saved tasks are available in the full oouu preview.</p>
+        <details id="task-library" class="workspace-panel" data-view="tasks" data-inactive hidden>
           <summary>Task library</summary>
           <div class="workflow-tools">
             <button type="button" id="show-tasks" aria-pressed="true">My tasks</button>
@@ -106,17 +114,8 @@
           </div>
           <p id="task-status" role="status"></p>
           <ul id="task-list" class="runs"></ul>
-          <form id="task-definition" hidden>
-            <label>Task name <input id="task-title" required maxlength="80"></label>
-            <label>What does it do? <input id="task-description" maxlength="256"></label>
-            <label>Tags separated by commas <input id="task-tags" maxlength="160"></label>
-            <div class="workflow-tools">
-              <button type="submit">Save task</button>
-              <button type="submit" id="task-save-template">Save as template</button>
-            </div>
-          </form>
         </details>
-        <section id="task-schedule" class="workspace-panel" aria-labelledby="schedule-title" hidden>
+        <section id="task-schedule" data-view="tasks" data-inactive class="workspace-panel" aria-labelledby="schedule-title" hidden>
           <h2 id="schedule-title"></h2>
           <p>Repeats run while oouu is running, even with the browser closed. After a break, oouu catches up on the latest missed run.</p>
           <form id="schedule-form">
@@ -162,15 +161,25 @@
             </form>
           </section>
         </section>
-        <details id="task-activity" class="workspace-panel">
-          <summary>Activity</summary>
+        <details id="task-activity" class="workspace-panel" data-view="activity" data-inactive hidden>
+          <summary>Task runs</summary>
           <label>Find a run <input type="search" id="task-activity-filter"></label>
           <p id="task-activity-status" role="status"></p>
           <ol id="task-activity-list" class="runs"></ol>
           <section id="task-activity-detail" aria-label="Selected run"></section>
         </details>
-        <details id="workflow-editor" class="workspace-panel">
-          <summary>Workflows</summary>
+        <details id="workflow-editor" class="workspace-panel" data-view="workflows" data-inactive>
+          <summary>Workflow steps</summary>
+          <form id="task-definition" hidden>
+            <label>Task name <input id="task-title" required maxlength="80"></label>
+            <label>What does it do? <input id="task-description" maxlength="256"></label>
+            <label>Tags separated by commas <input id="task-tags" maxlength="160"></label>
+            <div class="workflow-tools">
+              <button type="submit">Save task</button>
+              <button type="submit" id="task-save-template">Save as template</button>
+            </div>
+            <p id="task-definition-status" role="status"></p>
+          </form>
           <div class="workflow-tools">
             <label>Bundled workflow <select id="workflow-example"></select></label>
             <button type="button" id="workflow-new">New workflow</button>
@@ -195,7 +204,7 @@
           </details>
           <p id="workflow-status" role="status"></p>
         </details>
-        <section aria-labelledby="history-title" class="history">
+        <section aria-labelledby="history-title" class="history" data-view="activity" data-inactive>
           <h2 id="history-title" tabindex="-1">Run history</h2>
           <fieldset id="run-controls" aria-labelledby="history-title">
             <div id="demo-controls" class="demo-controls" hidden>
@@ -207,7 +216,7 @@
             <ul id="runs" class="runs"></ul>
           </fieldset>
         </section>
-        <section class="review" aria-labelledby="preview-title">
+        <section class="review" data-view="activity" data-inactive aria-labelledby="preview-title">
           <h2 id="preview-title">Saved preview</h2>
           <p id="preview-hint">Choose a completed run to review its results.</p>
           <div id="demo-report" hidden>

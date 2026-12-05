@@ -34,7 +34,7 @@ The first command installs packages for this copy of oouu. Use `make browser-dem
 
 ## Everyday workflow demos
 
-Under **Run history**, choose a **Bundled example** and select **Run example**. When the run finishes, select **View preview** next to it to read the result. Use **Refresh runs** if it still shows as running.
+Under **Activity** in **Run history**, choose a **Bundled example** and select **Run example**. When the run finishes, select **View preview** next to it to read the result. Use **Refresh runs** if it still shows as running.
 
 | Example | What you'll see |
 | --- | --- |
@@ -48,7 +48,7 @@ Under **Run history**, choose a **Bundled example** and select **Run example**. 
 
 ## Save and reuse a task
 
-Open **Task library**, choose **Templates**, then select **Use template**. Your copy appears under **My tasks**. Choose **Run now** and attach the file the task asks for. In **Activity**, open the run to see what oouu did and download its results.
+Open **Tasks**, choose **Templates**, then select **Use template**. Your copy appears under **My tasks**. Choose **Run now** and attach the file the task asks for. In **Activity**, open the run to see what oouu did and download its results.
 
 Use **Edit** to rename a task or give it tags such as *Weekly* and *Sales*. You can **Make a copy** to try a variation or **Save as template** to reuse its steps. Open **Workflows** to connect steps or import and export an `.oouu` script. [Sample sales workflow](examples/oouu/sales-to-email.oouu)
 
@@ -76,7 +76,7 @@ COMPOSE_FILE=compose.yaml:compose.models.yaml ./start-oouu
 
 With a watched folder, use `COMPOSE_FILE=compose.yaml:compose.override.yaml:compose.models.yaml` to turn on both. From the source folder, use `make browser-setup`. Open the address from the terminal and pair your browser.
 
-1. Open **Linux preview setup** to see the evaluation models. The source setup also shows a recommendation based on available memory and storage.
+1. Open **Settings** to see the evaluation models. The source setup also shows a recommendation based on available memory and storage.
 2. Select **Download** beside the candidate you want. The screen shows its size, license, and save location. oouu downloads it from Hugging Face and verifies the file before saving it.
 3. Use **Pause download** and **Resume download** if needed. After reopening setup, select **Verify saved file** to check a previously downloaded model.
 

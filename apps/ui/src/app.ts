@@ -13,6 +13,8 @@ import { WorkflowEditor } from "./workflow_editor.js";
 import type { WorkspaceRequest } from "./workflow_editor.js";
 
 const SESSION_KEY = "oouu.preview.session";
+const viewTitles = { tasks: "Tasks", workflows: "Workflows", activity: "Activity", settings: "Settings" } as const;
+type WorkspaceView = keyof typeof viewTitles;
 
 type Session = { kind: "unpaired" } | { kind: "paired"; token: string };
 
@@ -35,6 +37,14 @@ const pairControls = element("pair-controls", HTMLFieldSetElement);
 const code = element("pairing-code", HTMLInputElement);
 const runControls = element("run-controls", HTMLFieldSetElement);
 const workspace = element("workspace", HTMLElement);
+const workspaceTitle = element("workspace-title", HTMLElement);
+const screens = workspace.querySelectorAll<HTMLElement>("[data-view]");
+const viewLinks = workspace.querySelectorAll<HTMLAnchorElement>(".workspace-nav a");
+const tasksPanel = element("task-library", HTMLDetailsElement);
+const workflowPanel = element("workflow-editor", HTMLDetailsElement);
+const activityPanel = element("task-activity", HTMLDetailsElement);
+const taskLibraryNote = element("task-library-note", HTMLElement);
+const settingsNote = element("settings-note", HTMLElement);
 const setupGuide = element("setup-guide", HTMLElement);
 const setupHost = element("setup-host", HTMLElement);
 const setupStorage = element("setup-storage", HTMLElement);
@@ -94,6 +104,36 @@ const importMessages = {
 
 let session: Session = readSession();
 let importKey: string | undefined;
+let defaultView: WorkspaceView = "tasks";
+
+function viewFromAddress(): WorkspaceView {
+  const name = location.hash.slice(1);
+  return Object.hasOwn(viewTitles, name) ? name as WorkspaceView : defaultView;
+}
+
+function renderWorkspace(focus = false) {
+  const view = viewFromAddress();
+  workspaceTitle.textContent = viewTitles[view];
+  for (const screen of screens) screen.toggleAttribute("data-inactive", screen.dataset.view !== view);
+  for (const link of viewLinks) {
+    if (link.hash === "#" + view) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  }
+  if (view === "tasks" && !tasksPanel.hidden) tasksPanel.open = true;
+  if (view === "workflows") workflowPanel.open = true;
+  activityPanel.open = view === "activity" && !activityPanel.hidden;
+  if (focus) workspaceTitle.focus();
+}
+
+function navigate(view: WorkspaceView) {
+  const fragment = "#" + view;
+  if (location.hash !== fragment) history.pushState(null, "", fragment);
+  renderWorkspace(true);
+}
+
+window.addEventListener("hashchange", () => {
+  if (session.kind === "paired") renderWorkspace(true);
+});
 
 function readSession(): Session {
   try {
@@ -169,8 +209,13 @@ const workspaceRequest: WorkspaceRequest = (path, data, headers) => {
 const workflowEditor = new WorkflowEditor(workspaceRequest);
 const taskActivity: TaskActivity = new TaskActivity(workspaceRequest, () => taskLibrary.refresh());
 const taskSchedule = new TaskSchedule(workspaceRequest, () => taskLibrary.refresh());
-const taskLibrary: TaskLibrary = new TaskLibrary(workspaceRequest, workflowEditor, (task) => taskActivity.start(task),
-  (task) => taskSchedule.open(task), (run) => taskActivity.revisit(run));
+const taskLibrary: TaskLibrary = new TaskLibrary(workspaceRequest, workflowEditor, async (task) => {
+  await taskActivity.start(task);
+  navigate("activity");
+}, (task) => taskSchedule.open(task), (run) => {
+  navigate("activity");
+  return taskActivity.revisit(run);
+}, () => navigate("workflows"), () => navigate("tasks"));
 
 async function perform(action: () => Promise<void>, failure: string) {
   if (runControls.disabled) {
@@ -199,8 +244,7 @@ async function perform(action: () => Promise<void>, failure: string) {
     runControls.disabled = false;
     importControls.disabled = false;
     if (pairing.hidden !== startedPaired) {
-      const heading = setupGuide.hidden ? "history-title" : "setup-title";
-      const target = pairing.hidden ? element(heading, HTMLElement) : code;
+      const target = pairing.hidden ? workspaceTitle : code;
       target.focus();
     }
   }
@@ -485,6 +529,7 @@ function showSetupEvaluation(report?: SetupReport, downloadRequest?: DownloadReq
 
 function showSetup(report?: SetupReport, downloadRequest?: DownloadRequest) {
   setupGuide.hidden = report === undefined;
+  settingsNote.hidden = report !== undefined;
   setupStorage.textContent = "";
   setupDocker.textContent = "";
   setupNext.hidden = true;
@@ -517,11 +562,17 @@ async function loadWorkspace(token: string) {
   const response = await request("/api/demos", token);
   const catalogue = parseDemoCatalogue(await response.json());
   demoChoice.replaceChildren(...catalogue.map(({ id, title }) => new Option(title, id)));
-  demoControls.hidden = catalogue.length === 0;
+  const savedTasks = catalogue.length > 0;
+  demoControls.hidden = !savedTasks;
+  tasksPanel.hidden = !savedTasks;
+  activityPanel.hidden = !savedTasks;
+  taskLibraryNote.hidden = savedTasks;
   const imports = await request("/api/sales-import", token);
   const availability = parseImportAvailability(await imports.json());
   importForm.hidden = !availability.enabled;
   setupNext.hidden ||= availability.enabled;
+  defaultView = savedTasks || availability.enabled ? "tasks" : "activity";
+  renderWorkspace();
   if (availability.latest !== undefined) {
     setImportKey(availability.latest);
     await checkImport(token, availability.latest);

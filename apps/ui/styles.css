@@ -1,4 +1,4 @@
-[hidden] {
+[hidden], [data-inactive] {
   display: none !important;
 }
 
@@ -57,8 +57,7 @@ h1, h2, h3 {
 }
 
 .workspace-title {
-  grid-column: 1 / -1;
-  margin-block: 1.6rem 0;
+  margin-block: 0;
 }
 
 h2 .icon, h3 .icon {
@@ -90,10 +89,50 @@ h3 .ai {
 
 #workspace {
   display: grid;
-  grid-template-columns: minmax(16rem, 1fr) minmax(0, 2fr);
+  grid-template-columns: 12rem minmax(0, 1fr);
   align-items: start;
-  gap: 1rem;
-  margin-bottom: 2rem;
+  gap: 1rem 1.5rem;
+  margin-block: 1.75rem 2rem;
+}
+
+#workspace > :is([data-view], .workspace-title) {
+  grid-column: 2;
+}
+
+.workspace-nav {
+  position: sticky;
+  inset-block-start: 1rem;
+  grid-column: 1;
+  grid-row: 1 / span 7;
+  display: grid;
+  gap: .3rem;
+  padding: .5rem;
+  border: 1px solid var(--line);
+  border-radius: .5rem;
+  background: var(--surface);
+}
+
+.workspace-nav a {
+  display: flex;
+  align-items: center;
+  gap: .55rem;
+  min-height: 2.75rem;
+  padding-inline: .65rem;
+  border-inline-start: 3px solid transparent;
+  border-radius: .25rem;
+  color: var(--muted);
+  text-decoration: none;
+  font-weight: 650;
+}
+
+.workspace-nav a:hover,
+.workspace-nav a[aria-current="page"] {
+  color: var(--ink);
+  background: var(--raised);
+}
+
+.workspace-nav a[aria-current="page"] {
+  border-inline-start-color: var(--teal);
 }
 
 #pairing {
@@ -149,11 +188,6 @@ fieldset {
   padding: 0;
   border: 0;
   min-inline-size: 0;
-}
-
-#setup-guide,
-#sales-import {
-  grid-column: 1 / -1;
 }
 
 #setup-evaluation,
@@ -358,7 +392,29 @@ button:disabled {
 
 @media (max-width: 45rem) {
   #workspace {
-    grid-template-columns: minmax(0, 1fr);
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 1rem;
+  }
+
+  .workspace-nav {
+    position: static;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .workspace-nav a {
+    flex-direction: column;
+    justify-content: center;
+    gap: .25rem;
+    padding: .45rem .15rem;
+    border-inline-start: 0;
+    border-block-end: 2px solid transparent;
+    font-size: .875rem;
+  }
+
+  .workspace-nav a[aria-current="page"] {
+    border-block-end-color: var(--teal);
   }
 }
 

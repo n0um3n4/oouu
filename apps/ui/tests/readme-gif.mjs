@@ -127,11 +127,11 @@ async function render(page) {
   await frame("Open the email draft and download it", 3500);
   const text = await downloadSalesDraft(page);
   assert.ok(text.startsWith("Subject: Sales summary\n") && text.includes("Total: MXN 3.50\n"));
-  await page.getByText("Workflows", { exact: true }).click();
+  await page.getByRole("link", { name: "Workflows", exact: true }).click();
   await page.locator("#workflow-status").getByText("The workflow is ready.").waitFor();
   await page.locator("#workflow-editor").evaluate((node) => node.scrollIntoView({ block: "start" }));
   await frame("Connect steps in a workflow of your own", 3000);
-  await page.getByText("Task library", { exact: true }).click();
+  await page.getByRole("link", { name: "Tasks", exact: true }).click();
   await page.getByRole("button", { name: "Templates", exact: true }).click();
   await page.getByRole("button", { name: "Use template" }).first().waitFor();
   await page.locator("#task-library").evaluate((node) => node.scrollIntoView({ block: "start" }));

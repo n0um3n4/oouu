@@ -44,6 +44,7 @@ export class TaskLibrary {
   private readonly status = field("task-status", HTMLElement);
   private readonly filters = field("task-filter", HTMLInputElement);
   private readonly form = field("task-definition", HTMLFormElement);
+  private readonly formStatus = field("task-definition-status", HTMLElement);
   private readonly title = field("task-title", HTMLInputElement);
   private readonly description = field("task-description", HTMLInputElement);
   private readonly tags = field("task-tags", HTMLInputElement);
@@ -55,7 +56,9 @@ export class TaskLibrary {
   constructor(private readonly request: WorkspaceRequest, private readonly editor: WorkflowEditor,
       private readonly start: (task: Task) => Promise<void>,
       private readonly repeat: (task: Task) => Promise<void>,
-      private readonly revisit: (run: number) => Promise<void>) {
+      private readonly revisit: (run: number) => Promise<void>,
+      private readonly editWorkflow: () => void,
+      private readonly showTasks: () => void) {
     this.panel.addEventListener("toggle", () => {
       if (this.panel.open) void this.perform(() => this.open());
     });
@@ -70,7 +73,8 @@ export class TaskLibrary {
     this.form.addEventListener("submit", (event) => {
       event.preventDefault();
       const template = (event.submitter as HTMLElement | null)?.id === "task-save-template";
-      void this.perform(() => this.save(template));
+      this.formStatus.textContent = "";
+      void this.perform(() => this.save(template), this.formStatus);
     });
   }
 
@@ -79,9 +83,9 @@ export class TaskLibrary {
     this.render();
   }
 
-  perform(change: () => Promise<void>): Promise<void> {
+  perform(change: () => Promise<void>, status = this.status): Promise<void> {
     return change().catch((error: unknown) => {
-      this.status.textContent = error instanceof Error ? error.message : "Could not complete the change.";
+      status.textContent = error instanceof Error ? error.message : "Could not complete the change.";
     });
   }
 
@@ -94,13 +98,18 @@ export class TaskLibrary {
   }
 
   private edit(task?: Task) {
-    this.editing = task;
-    this.title.value = task?.title ?? "";
-    this.description.value = task?.description ?? "";
-    this.tags.value = task?.tags.join(", ") ?? "";
-    this.form.hidden = false;
-    this.title.focus();
-    void this.perform(() => task ? this.editor.openSource(task.source) : this.editor.open());
+    void this.perform(async () => {
+      if (task) await this.editor.openSource(task.source);
+      else await this.editor.open();
+      this.editing = task;
+      this.title.value = task?.title ?? "";
+      this.description.value = task?.description ?? "";
+      this.tags.value = task?.tags.join(", ") ?? "";
+      this.formStatus.textContent = "";
+      this.form.hidden = false;
+      this.editWorkflow();
+      this.title.focus();
+    });
   }
 
   private async save(template: boolean) {
@@ -117,6 +126,7 @@ export class TaskLibrary {
     this.showing = template || (edit?.template ?? false) ? "templates" : "tasks";
     this.status.textContent = template ? "Template saved." : "Task saved.";
     await this.refresh();
+    this.showTasks();
   }
 
   private async useStarter(starter: Starter) {
