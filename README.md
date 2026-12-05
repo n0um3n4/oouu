@@ -105,7 +105,7 @@ Set `OOUU_MODEL_EVAL_LANGUAGE=es` to use localized prompts and normalized Spanis
 
 Set `OOUU_MODEL_CANDIDATE=qwen2.5-1.5b-q4-k-m` and supply the pinned larger model file to measure it on the same corpus and CPU settings. [1.5B candidate manifest](models/catalog/qwen2.5-1.5b-q4-k-m.json) · [Recorded reference benchmark](quality/linux-model-reference-benchmark.json)
 
-Build the Rust driver with `cargo build --locked -p oouu-core --bin sales_fixture`, then run `python3 -m scripts.assist_sales_mapping BACKEND_ARCHIVE MODEL_GGUF` for the guided local fixture. The candidate sees the synthetic header names. The operator must type the supported amount column before the Rust demo calculates a report and unsent draft.
+Build the Rust driver with `cargo build --locked -p oouu-core --bin sales_fixture`, then run `python3 -m scripts.assist_sales_mapping BACKEND_ARCHIVE MODEL_GGUF` for the guided local fixture. The fixture shows the candidate's proposal when it agrees with the uniquely supported header. The operator explicitly confirms `amount` before the Rust demo calculates a report and unsent draft.
 
 Run `make fixture-worker-check` as a non-root user on a Linux Docker host. It checks the reviewed preview, exact CSV and XLSX summaries, rejection of cached formulas, and memory-limit enforcement in a disposable 32 MiB container. It also checks journal replay and the Rust XLSX result through a read-only worker socket mount. The fixture driver uses `sales_fixture isolated <socket-path> [artifact-directory]` with a worker provisioned by a trusted launcher.
 

@@ -202,6 +202,7 @@ tests/test_preview_memory.py
 tests/test_preview_reservations.py
 tests/test_run_tests.py
 tests/test_sales_csv.py
+tests/test_sales_mapping.py
 tests/test_import_worker_lease.py
 tests/test_sales_import_broker.py
 tests/test_sales_source.py
@@ -216,6 +217,7 @@ tests/test_xlsx_package.py
 tests/test_xlsx_sheet.py
 tools/__init__.py
 tools/sales_csv.py
+tools/sales_mapping.py
 tools/sales_preview.py
 tools/sales_source.py
 tools/sales_table.py

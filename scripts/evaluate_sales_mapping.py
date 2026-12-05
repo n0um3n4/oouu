@@ -12,9 +12,9 @@ import re
 from typing import TypedDict
 
 from scripts.smoke_local_model import BACKEND, BACKEND_SHA256, ROOT, CpuCandidate, LocalCpuBackend, local_cpu_backend
+from tools.sales_mapping import UNKNOWN
 
 
-UNKNOWN = "UNKNOWN"
 MAX_HELD_OUT_PASSES = 3
 _IDENTIFIER = re.compile(r"[a-z][a-z0-9_-]{0,63}")
 
@@ -144,7 +144,7 @@ def grammar_for(columns: Sequence[str]) -> str:
     return "root ::= " + " | ".join(alternatives)
 
 
-def grade(stdout: str, prompt: str, columns: Sequence[str], expected: str) -> tuple[Outcome, str | None]:
+def read_column_answer(stdout: str, prompt: str, columns: Sequence[str]) -> str | None:
     _, marker, candidate = stdout.partition(prompt)
     try:
         # llama-completion prints a status footer after its generated text.
@@ -153,9 +153,16 @@ def grade(stdout: str, prompt: str, columns: Sequence[str], expected: str) -> tu
     except (ValueError, RecursionError):
         value = None
     if not isinstance(value, dict) or set(value) != {"column"}:
-        return Outcome.INVALID_OUTPUT, None
+        return None
     observed = value["column"]
     if not isinstance(observed, str) or observed not in [*columns, UNKNOWN]:
+        return None
+    return observed
+
+
+def grade(stdout: str, prompt: str, columns: Sequence[str], expected: str) -> tuple[Outcome, str | None]:
+    observed = read_column_answer(stdout, prompt, columns)
+    if observed is None:
         return Outcome.INVALID_OUTPUT, None
     if observed == expected:
         return (Outcome.CORRECT_ABSTENTION if observed == UNKNOWN else Outcome.CORRECT_MAPPING), observed

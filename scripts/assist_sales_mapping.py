@@ -8,24 +8,21 @@ import subprocess
 import sys
 from typing import Callable
 
-from scripts.evaluate_sales_mapping import grade, grammar_for, prompt_for
+from scripts.evaluate_sales_mapping import grammar_for, prompt_for, read_column_answer
 from scripts.smoke_local_model import ROOT, local_cpu_backend
 from tools.sales_csv import HEADER
+from tools.sales_mapping import HEADER_POLICY, SalesField, UniqueHeader, check_proposal, inspect_header
 
 
 @dataclass(frozen=True)
 class ConfirmedMapping:
-    proposed_column: str | None
     selected_column: str
-    model_revision: str
 
     @classmethod
-    def from_operator(
-        cls, proposal: str | None, selected: str, model_revision: str
-    ) -> "ConfirmedMapping":
-        if selected.strip() != "amount":
+    def from_operator(cls, evidence: UniqueHeader, selected: str) -> "ConfirmedMapping":
+        if selected.strip() != evidence.name:
             raise ValueError("choose the supported amount column to run the fixture")
-        return cls(proposal, "amount", model_revision)
+        return cls(evidence.name)
 
 
 def guided_preview(
@@ -34,23 +31,33 @@ def guided_preview(
     driver: Path,
     ask: Callable[[str], str],
 ) -> dict[str, object]:
+    evidence = inspect_header(SalesField.AMOUNT, HEADER)
+    if not isinstance(evidence, UniqueHeader) or evidence.name != SalesField.AMOUNT:
+        raise ValueError("the guided fixture requires a unique amount header")
     prompt = prompt_for(HEADER, "sale amount")
     with local_cpu_backend(archive, model) as backend:
         raw = backend.complete(prompt, grammar=grammar_for(HEADER))
-        _, proposal = grade(raw, prompt, HEADER, "amount")
+        proposal = check_proposal(evidence, read_column_answer(raw, prompt, HEADER))
         revision = str(backend.manifest["revision"])
-    displayed = proposal if proposal is not None else "unavailable"
-    selected = ask(f"Candidate proposal: {displayed}. Type the column to confirm, or leave blank: ")
-    decision = ConfirmedMapping.from_operator(proposal, selected, revision)
+    if isinstance(proposal, UniqueHeader):
+        proposed_column, status = proposal.name, "supported"
+        review_prompt = f"The candidate proposed {proposal.name}."
+    else:
+        proposed_column, status = None, proposal.value
+        review_prompt = f"The candidate proposal is unavailable. The supported header is {evidence.name}."
+    selected = ask(f"{review_prompt} Type the column to confirm, or leave blank. ")
+    decision = ConfirmedMapping.from_operator(evidence, selected)
     result = subprocess.run(
         [str(driver.resolve()), "confirmed", sys.executable, decision.selected_column],
         cwd=ROOT, capture_output=True, text=True, timeout=70, check=True,
     )
     return {
         "mapping_review": {
-            "proposed_column": decision.proposed_column,
+            "proposed_column": proposed_column,
+            "proposal_status": status,
+            "header_policy": HEADER_POLICY,
             "confirmed_column": decision.selected_column,
-            "model_revision": decision.model_revision,
+            "model_revision": revision,
         },
         "preview": json.loads(result.stdout),
     }
