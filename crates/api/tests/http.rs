@@ -189,6 +189,15 @@ async fn imports_only_the_paired_snapshot_with_bounded_admission() {
         let state: Value = serde_json::from_str(body(&response)).unwrap();
         if state["status"] == "complete" {
             assert_eq!(state["summary"], summary);
+            assert_eq!(
+                state["report"],
+                format!(
+                    "Sales summary\n\nTotal: MXN 0.09\nRows: 1\nSource SHA-256: {}\n\
+                     CSV lines: 2\nContract: synthetic-sales-csv-v1\nOrder ID column: order_id\n\
+                     Currency column: currency\nSale amount column: amount\n",
+                    ArtifactId::of(data),
+                )
+            );
             break;
         }
         assert_eq!(state["status"], "running");

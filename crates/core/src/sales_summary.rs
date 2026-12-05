@@ -9,6 +9,7 @@ use crate::artifact::ArtifactId;
 
 pub const MAX_SUMMARY_BYTES: usize = 64 * 1024;
 const MAX_DATA_ROWS: usize = 1_000;
+const CANONICAL_HEADER: [&str; 3] = ["order_id", "currency", "amount"];
 // Three normalized aliases and their optional CSV quotes fit on one short line.
 const MAX_HEADER_BYTES: usize = 128;
 static SALES_HEADER_ALIASES: LazyLock<SourceColumns<Vec<String>>> = LazyLock::new(|| {
@@ -72,6 +73,35 @@ struct XlsxSummary {
     total: String,
 }
 
+struct SalesFacts<'a> {
+    digest: &'a str,
+    rows: usize,
+    coordinates: &'a [usize],
+    currency: &'a str,
+    total: &'a str,
+}
+
+impl Report {
+    fn facts(&self) -> SalesFacts<'_> {
+        match self {
+            Self::Csv(row) => SalesFacts {
+                digest: &row.source_sha256,
+                rows: row.rows,
+                coordinates: &row.source_lines,
+                currency: &row.currency,
+                total: &row.total,
+            },
+            Self::Xlsx(row) => SalesFacts {
+                digest: &row.source_sha256,
+                rows: row.rows,
+                coordinates: &row.source_rows,
+                currency: &row.currency,
+                total: &row.total,
+            },
+        }
+    }
+}
+
 impl SalesSummary {
     pub(crate) fn matches(&self, format: SalesFormat, source: ArtifactId) -> bool {
         let (expected, digest) = match &self.0 {
@@ -120,23 +150,14 @@ impl SalesSummary {
                 Report::Xlsx(report)
             }
         };
-        let (digest, rows, coordinates, currency, total) = match &report {
-            Report::Csv(row) => (
-                &row.source_sha256,
-                row.rows,
-                &row.source_lines,
-                &row.currency,
-                &row.total,
-            ),
-            Report::Xlsx(row) => (
-                &row.source_sha256,
-                row.rows,
-                &row.source_rows,
-                &row.currency,
-                &row.total,
-            ),
-        };
-        if digest != &source.to_string() {
+        let SalesFacts {
+            digest,
+            rows,
+            coordinates,
+            currency,
+            total,
+        } = report.facts();
+        if digest != source.to_string() {
             return Err(invalid(
                 "sales worker summary has the wrong snapshot digest",
             ));
@@ -151,6 +172,48 @@ impl SalesSummary {
             ));
         }
         Ok(Self(report))
+    }
+
+    /// Render a verified summary and its source evidence as UTF-8 text.
+    pub fn render_text(&self) -> String {
+        let SalesFacts {
+            digest,
+            rows,
+            currency,
+            total,
+            ..
+        } = self.0.facts();
+        // Verified coordinates are contiguous and start after the header.
+        let positions = if rows == 1 {
+            "2".to_owned()
+        } else {
+            format!("2-{}", rows + 1)
+        };
+        let (contract, location, headings) = match &self.0 {
+            Report::Csv(row) => (
+                &row.csv_contract,
+                format!("CSV lines: {positions}\n"),
+                row.source_columns
+                    .as_ref()
+                    .map_or(CANONICAL_HEADER, |columns| {
+                        columns.fields().map(String::as_str)
+                    }),
+            ),
+            Report::Xlsx(row) => (
+                &row.xlsx_contract,
+                format!(
+                    "Worksheet: {}\nWorksheet rows: {positions}\n",
+                    row.worksheet
+                ),
+                CANONICAL_HEADER,
+            ),
+        };
+        let [order_id, currency_column, amount] = headings;
+        format!(
+            "Sales summary\n\nTotal: {currency} {total}\nRows: {rows}\nSource SHA-256: {digest}\n\
+             {location}Contract: {contract}\nOrder ID column: {order_id}\n\
+             Currency column: {currency_column}\nSale amount column: {amount}\n"
+        )
     }
 
     fn verify_source_columns(&self, source: &[u8]) -> io::Result<()> {
@@ -178,7 +241,7 @@ impl SalesSummary {
             _ => name,
         });
         let matches = match &summary.source_columns {
-            None => header.eq(["order_id", "currency", "amount"]),
+            None => header.eq(CANONICAL_HEADER),
             Some(columns) => {
                 header.clone().count() == 3
                     && columns
@@ -242,6 +305,16 @@ mod tests {
             let body = payload(snapshot, mapped, Some(mapping.clone()));
             let summary = SalesSummary::for_snapshot(SalesFormat::Csv, snapshot, &body).unwrap();
             assert_eq!(
+                summary.render_text(),
+                format!(
+                    "Sales summary\n\nTotal: MXN 0.09\nRows: 2\nSource SHA-256: {}\n\
+                     CSV lines: 2-3\nContract: synthetic-sales-csv-v2\n\
+                     Order ID column: folio_pedido\nCurrency column: codigo_moneda\n\
+                     Sale amount column: importe_venta\n",
+                    ArtifactId::of(snapshot)
+                )
+            );
+            assert_eq!(
                 serde_json::to_value(summary).unwrap()["source_columns"],
                 mapping
             );
@@ -278,6 +351,27 @@ mod tests {
             let body = payload(snapshot, mapped, Some(mapping.clone()));
             assert!(SalesSummary::for_snapshot(SalesFormat::Csv, snapshot, &body).is_err());
         }
+    }
+
+    #[test]
+    fn renders_the_exact_total_and_worksheet_evidence_from_a_retained_summary() {
+        let digest = ArtifactId::of(b"workbook fixture");
+        let payload = serde_json::to_vec(&json!({
+            "source_sha256": digest.to_string(), "worksheet": "Sales", "source_rows": [2],
+            "xlsx_contract": "synthetic-sales-xlsx-v1", "rows": 1, "currency": "MXN",
+            "total": "-92233720368547758.08",
+        }))
+        .unwrap();
+        let summary = SalesSummary::parse(SalesFormat::Xlsx, digest, &payload).unwrap();
+        assert_eq!(
+            summary.render_text(),
+            format!(
+                "Sales summary\n\nTotal: MXN -92233720368547758.08\nRows: 1\n\
+                 Source SHA-256: {digest}\nWorksheet: Sales\nWorksheet rows: 2\n\
+                 Contract: synthetic-sales-xlsx-v1\nOrder ID column: order_id\n\
+                 Currency column: currency\nSale amount column: amount\n"
+            )
+        );
     }
 
     #[test]

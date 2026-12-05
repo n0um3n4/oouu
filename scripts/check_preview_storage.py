@@ -166,7 +166,13 @@ def qualify_imports(state: Path, origin: str, session_headers: dict[str, str], b
     sheet = (ROOT / "examples/sales-previous.fixture.csv").read_bytes()
     report = {"currency": "MXN", "total": "3.50", "rows": 2, "source_sha256": sha256(sheet).hexdigest(),
               "source_lines": [2, 3], "csv_contract": "synthetic-sales-csv-v1"}
-    expected = {"status": "complete", "summary": report}
+    text = (
+        "Sales summary\n\nTotal: MXN 3.50\nRows: 2\n"
+        f"Source SHA-256: {report['source_sha256']}\n"
+        "CSV lines: 2-3\nContract: synthetic-sales-csv-v1\n"
+        "Order ID column: order_id\nCurrency column: currency\nSale amount column: amount\n"
+    )
+    expected = {"status": "complete", "summary": report, "report": text}
     running = (200, {"status": "running"})
     waiting_for_space = (200, {"status": "running", "storage_exhausted": True})
 

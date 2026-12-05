@@ -229,7 +229,7 @@ impl SalesImports {
             ImportStatus::Running => object!({ "status": "running" }),
             ImportStatus::Interrupted => object!({ "status": "interrupted" }),
             ImportStatus::Finished(ImportCompletion::Complete(report)) => {
-                object!({ "status": "complete", "summary": report })
+                object!({ "status": "complete", "summary": report, "report": report.render_text() })
             }
             ImportStatus::Finished(ImportCompletion::Rejected) => object!({ "status": "rejected" }),
             ImportStatus::Finished(ImportCompletion::LowMemory) => {
