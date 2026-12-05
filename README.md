@@ -2,6 +2,8 @@
 
 oouu runs on your computer and opens in your usual browser. Try a task with sample data, or summarize a sales spreadsheet and prepare an email draft from the result.
 
+![oouu imports the bundled sales CSV, shows two rows totaling MXN 3.50, and opens the email draft.](docs/media/sales-import-demo.gif)
+
 ## Local browser preview
 
 These steps are for the current Linux x86-64 preview. To start from the source folder, you'll need a browser, Python 3.12 or later, Node.js 22.22.2, Rust through rustup, Make, and a C compiler. The first start needs internet access to download dependencies. [Node.js download](https://nodejs.org/en/download/archive/v22.22.2) · [Rust installation](https://rust-lang.org/tools/install/)
@@ -51,13 +53,6 @@ make browser-imports
 ```
 
 Use `make browser-setup-imports` if you also want model recommendations and downloads in the same session.
-
-<details>
-<summary>Watch the sales import demo</summary>
-
-![oouu imports the bundled sales CSV, shows two rows totaling MXN 3.50, and opens the email draft.](docs/media/sales-import-demo.gif)
-
-</details>
 
 1. Open the address printed in the terminal and pair your browser.
 2. Under **Summarize a sales file**, choose a file and select **Summarize file**.
