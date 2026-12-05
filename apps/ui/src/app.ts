@@ -665,19 +665,21 @@ importCheck.addEventListener("click", () => {
   }
 });
 
-element("start-demo", HTMLButtonElement).addEventListener("click", () => {
+function startExample(id: string) {
   if (session.kind === "paired") {
     const { token } = session;
-    const id = demoChoice.value;
+    const requestedFrom = viewRevision;
     void perform(async () => {
       const key = requests.get(id) ?? crypto.randomUUID().replaceAll("-", "");
       requests.set(id, key);
       await enqueueRun(`/api/demos/${id}/run`, token, key);
       requests.delete(id);
-      navigate("activity");
+      if (viewRevision === requestedFrom) navigate("activity");
     }, "The request could not be confirmed. Run the same example to retry.");
   }
-});
+}
+element("start-demo", HTMLButtonElement).addEventListener("click", () => startExample(demoChoice.value));
+element("today-sample", HTMLButtonElement).addEventListener("click", () => startExample("monthly-spending"));
 
 pairing.addEventListener("submit", (event) => {
   event.preventDefault();

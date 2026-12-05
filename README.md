@@ -12,7 +12,7 @@ The Linux x86-64 bundle keeps your tasks, schedules, and results between starts.
 ./start-oouu
 ```
 
-The launcher loads the included images on the first start. Open the address printed by oouu, enter the pairing code, and select **Pair browser**. Leave oouu running for scheduled tasks. Press **Ctrl+C** to stop and use the same bundle to start again.
+The launcher loads the included images on the first start and opens your browser on a Linux desktop. You can also open the address printed by oouu. Enter the pairing code and select **Pair browser**, then choose **Try a spending example** on **Today**. Leave oouu running for scheduled tasks. Press **Ctrl+C** to stop and use the same bundle to start again.
 
 If you have the source folder, use **make package-preview** to build a bundle. Building needs internet access to fetch the pinned images and dependencies.
 
@@ -88,7 +88,7 @@ When you attach a file, select **Reuse this file in future runs** to keep using 
 
 ### Watch a folder for new files
 
-In your Docker bundle, set **OOUU_WATCH_FOLDER** in the **.env** file to the full path of a dedicated folder accessible to Docker. Save a copy of **compose.folder.yaml** as **compose.override.yaml**, then start the bundle again.
+Start the Docker bundle with `./start-oouu --choose-folder` and select a dedicated folder. You can also provide a path with `./start-oouu --watch-folder PATH`. Use the same folder choice when starting again.
 
 Open **Repeat** on your task. Under **Watched folder**, select **Connect folder** and enter a file name or its first few letters. For example, **sales-** matches **sales-week.csv**. Select **Save file choice**. When the task repeats, oouu uses one new matching file. If there are several, open **Activity** to select one yourself. Use **Disconnect folder** to stop reading new files.
 

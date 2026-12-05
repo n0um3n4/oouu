@@ -39,8 +39,14 @@ export class TaskFolder {
     this.task = task;
     const state = await taskResponse<{ available: boolean; connected: boolean }>(this.request("/api/folder"));
     if (this.task !== task) return;
-    this.panel.hidden = !state.available;
-    if (!state.available) return;
+    this.panel.hidden = false;
+    if (!state.available) {
+      this.connect.hidden = true;
+      this.disconnect.hidden = true;
+      this.form.hidden = true;
+      this.status.textContent = "Start the Docker bundle with --choose-folder to select a watched folder.";
+      return;
+    }
     this.connect.hidden = state.connected;
     this.disconnect.hidden = !state.connected;
     this.form.hidden = !state.connected;

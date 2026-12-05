@@ -879,6 +879,11 @@ test("Chromium pairs, reviews, cancels and safely recovers from errors", { timeo
   await activity.getByText("Review family-checklist", { exact: true }).click();
   await activity.getByText(/Soccer practice overlaps with Pick up library books/).waitFor();
   await tab("Today").click();
+  await demoPage.getByRole("button", { name: "Try a spending example" }).click();
+  await demoPage.getByText(`Run ${retryId + 1} accepted. Refresh runs to see its status.`).waitFor();
+  await viewDemo(retryId + 1);
+  await demoPage.getByRole("heading", { name: "Review monthly spending", exact: true }).waitFor();
+  await tab("Today").click();
   const schoolForm = demoPage.locator("#today-dates > li").filter({ hasText: "Return the school form" });
   await schoolForm.getByRole("button", { name: "Open source" }).click();
   await activity.getByText("Review family-checklist", { exact: true }).waitFor();
@@ -902,7 +907,7 @@ test("Chromium pairs, reviews, cancels and safely recovers from errors", { timeo
   await newCode.press("Enter");
   await reopened.getByRole("button", { name: `View preview for run ${retryId}` }).click();
   await reopened.getByText(lineage, { exact: true }).waitFor();
-  assert.equal(await reopened.locator("#runs > li").count(), retryId);
+  assert.equal(await reopened.locator("#runs > li").count(), retryId + 1);
   await reopened.getByRole("heading", { name: "Compare repair quotes" }).waitFor();
   await reopened.locator("#demo-report").getByText("Source details", { exact: true }).click();
   await reopened.getByText(originalDigest, { exact: true }).waitFor();

@@ -6,6 +6,54 @@ fail() {
     exit 1
 }
 
+oouu_open_browser=yes
+oouu_pick_folder=no
+oouu_selected_folder=
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --no-browser) oouu_open_browser=no ;;
+        --choose-folder) oouu_pick_folder=yes ;;
+        --watch-folder)
+            [ "$#" -gt 1 ] || fail 'Choose a folder after --watch-folder.'
+            shift
+            oouu_selected_folder=$1
+            ;;
+        --help)
+            printf '%s\n' 'Usage: ./start-oouu [--choose-folder | --watch-folder PATH] [--no-browser]'
+            exit 0
+            ;;
+        *) fail 'Run ./start-oouu --help to see startup options.' ;;
+    esac
+    shift
+done
+
+if [ "$oouu_pick_folder" = yes ]; then
+    [ -z "$oouu_selected_folder" ] || fail 'Choose one way to select a folder.'
+    if command -v zenity >/dev/null 2>&1 && [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
+        oouu_selected_folder=$(zenity --file-selection --directory --title='Choose the folder oouu can read') || exit 0
+    elif command -v kdialog >/dev/null 2>&1 && [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
+        oouu_selected_folder=$(kdialog --getexistingdirectory . --title 'Choose the folder oouu can read') || exit 0
+    else
+        printf '%s\n' 'Enter the path of the dedicated folder oouu can read.'
+        IFS= read -r oouu_selected_folder || exit 0
+    fi
+    [ -n "$oouu_selected_folder" ] || exit 0
+fi
+if [ -n "$oouu_selected_folder" ]; then
+    oouu_selected_folder=$(CDPATH='' cd -- "$oouu_selected_folder" && pwd -P) ||
+        fail 'Choose an existing folder.'
+    case "$oouu_selected_folder" in
+        /|/home|/etc|/etc/*|/usr|/usr/*|/var|/var/*|/dev|/dev/*|/sys|/sys/*|/proc|/proc/*|"${HOME:-/}")
+            fail 'Choose a dedicated folder.'
+            ;;
+    esac
+    export OOUU_WATCH_FOLDER="$oouu_selected_folder"
+    case ":${COMPOSE_FILE:-compose.yaml}:" in
+        *:compose.folder.yaml:*) ;;
+        *) export COMPOSE_FILE="${COMPOSE_FILE:-compose.yaml}:compose.folder.yaml" ;;
+    esac
+fi
+
 cd "$(dirname "$0")"
 command -v docker >/dev/null 2>&1 || fail 'Install Docker Engine and Docker Compose first.'
 endpoint=${DOCKER_HOST:-}
@@ -40,5 +88,21 @@ if ! has_images; then
     [ -f images.tar ] || fail 'Extract the bundle with its images.tar file.'
     docker image load --input images.tar
     has_images || fail 'The image archive does not match this bundle.'
+fi
+
+if [ "$oouu_open_browser" = yes ] && [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] &&
+   command -v xdg-open >/dev/null 2>&1; then
+    (
+        oouu_attempts=0
+        while [ "$oouu_attempts" -lt 60 ]; do
+            oouu_health=$(docker compose ps --format '{{.Health}}' browser 2>/dev/null) || oouu_health=
+            if [ "$oouu_health" = healthy ]; then
+                xdg-open 'http://127.0.0.1:8787/'
+                exit
+            fi
+            oouu_attempts=$((oouu_attempts + 1))
+            sleep 1
+        done
+    ) >/dev/null 2>&1 &
 fi
 exec docker compose up

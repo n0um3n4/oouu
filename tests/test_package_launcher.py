@@ -5,6 +5,7 @@ import os
 import shutil
 import subprocess
 from tempfile import TemporaryDirectory
+from time import monotonic, sleep
 import unittest
 
 from scripts.check_fixture_container import ROOT
@@ -29,7 +30,12 @@ elif command == ("image", "inspect"):
         sys.exit(1)
 elif command == ("image", "load"):
     Path("loaded").touch()
-elif command != ("compose", "up"):
+elif command == ("compose", "ps"):
+    print("healthy")
+elif command == ("compose", "up"):
+    Path("selection").write_text(os.environ.get("OOUU_WATCH_FOLDER", ""), encoding="utf-8")
+    Path("compose-files").write_text(os.environ.get("COMPOSE_FILE", ""), encoding="utf-8")
+else:
     sys.exit(2)
 """
 
@@ -47,9 +53,9 @@ class PackageLauncherTests(unittest.TestCase):
         docker.chmod(0o700)
         self.environment = {"PATH": str(self.folder) + os.pathsep + os.defpath}
 
-    def run_launcher(self) -> subprocess.CompletedProcess:
-        return subprocess.run([str(self.launcher)], env=self.environment, cwd=self.folder.parent,
-                              capture_output=True, text=True, timeout=10, check=False)
+    def run_launcher(self, *arguments: str, selection: str | None = None) -> subprocess.CompletedProcess:
+        return subprocess.run([str(self.launcher), *arguments], env=self.environment, cwd=self.folder.parent,
+                              input=selection, capture_output=True, text=True, timeout=10, check=False)
 
     def test_loads_the_archive_once_from_the_bundle_and_starts(self) -> None:
         (self.folder / "images.tar").touch()
@@ -75,3 +81,34 @@ class PackageLauncherTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("on this computer", result.stderr)
         self.assertFalse((self.folder / "commands").exists())
+
+    def test_selected_folder_uses_the_fixed_read_only_overlay(self) -> None:
+        (self.folder / "images.tar").touch()
+        chosen = self.folder.parent / "watch this & that"
+        chosen.mkdir()
+        result = self.run_launcher("--choose-folder", selection=chosen.name + "\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((self.folder / "selection").read_text(encoding="utf-8"), str(chosen))
+        self.assertEqual((self.folder / "compose-files").read_text(encoding="utf-8"),
+                         "compose.yaml:compose.folder.yaml")
+        result = self.run_launcher("--watch-folder", "/")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("dedicated folder", result.stderr)
+
+    def test_opens_the_loopback_page_after_service_health(self) -> None:
+        (self.folder / "images.tar").touch()
+        self.environment["DISPLAY"] = ":test"
+        opener = self.folder / "xdg-open"
+        opener.write_text('#!/bin/sh\nprintf "%s\\n" "$1" > opened\n', encoding="utf-8")
+        opener.chmod(0o700)
+        result = self.run_launcher()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        opened = self.folder / "opened"
+        deadline = monotonic() + 5
+        while not opened.is_file() and monotonic() < deadline:
+            sleep(0.05)
+        self.assertEqual(opened.read_text(encoding="utf-8"), "http://127.0.0.1:8787/\n")
+        opened.unlink()
+        result = self.run_launcher("--no-browser")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(opened.exists())
