@@ -38,7 +38,7 @@
 | `make model-evidence-check` | The audit verified a synthetic two-pass Spanish report and refused changed pins, missing trials, and inconsistent grades. It reproduced the saved English held-out scores of 5 of 8 and 7 of 8 and identified the missing-date and ambiguous-currency guesses, respectively. Both historical records lacked current input pins and were marked incomplete. |
 | Matrix evidence audit | The CLI audited all four synthetic candidate and language combinations with three held-out passes each. It reported missing combinations, short runs and missing pins as incomplete, and rejected duplicates, oversized reports and named pipes. |
 | Git review policy | Eight unit and end-to-end tests passed with 100% line and branch coverage. |
-| Source packaging | The archive passed ZIP integrity, allowlist, length and SHA-256 checks for 232 files. |
+| Source packaging | The archive passed ZIP integrity, allowlist, length and SHA-256 checks for 234 files. |
 
 Chromium paired with the loopback service, displayed the exact synthetic MXN total and unsent draft, showed an error when Rust rejected an altered artifact, and requested cancellation of a stalled fixture worker. It also ran all seven examples, retried an accepted request after losing its response, and reopened the original history and source digest in a fresh browser session from a state copy. The pairing and review screens passed automated accessibility checks, including the review screen at a narrow viewport.
 
@@ -57,6 +57,15 @@ The deterministic import test recovered a lost upload response using the origina
 The earlier Linux isolation checks verified exact CSV and XLSX results, rejected cached formulas, and replayed a saved sales draft in a fresh core container. [Worker container results](linux-worker-container-smoke.json), [Compose baseline](linux-compose-preview-smoke.json)
 
 Rust branch coverage uses a pinned nightly instrumentation toolchain. Runtime code builds and runs with the pinned stable toolchain. Production worker scheduling and recovery, model qualification, guided setup on supported platforms, signing and update recovery, and the real-user pilot remain release gates. [Release roadmap](../docs/ROADMAP.md)
+
+## Pinned Linux CPU evaluations
+
+On 2026-12-05, each run verified the pinned llama.cpp and GGUF bytes and completed 20 synthetic cases followed by two further passes over the same eight held-out cases. The evaluator and completions used loopback-only Linux network namespaces. Durations cover the entire benchmark including staging. Peak RSS describes the largest waited child process.
+
+| Candidate | Corpus | Initial score | Correct on each held-out pass | Guesses where abstention was required, per held-out pass | Elapsed | Peak child RSS | Report |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 0.5B | English | 13/20 | 5/8 | 1/3 | 68.056 s | 622,116 KiB | [English report](model-eval/0.5b-en.json) |
+| 0.5B | Spanish | 10/20 | 2/8 | 3/3 | 80.754 s | 612,628 KiB | [Spanish report](model-eval/0.5b-es.json) |
 
 ## Initial blueprint baseline
 

@@ -162,6 +162,8 @@ quality/linux-model-reference-benchmark.json
 quality/linux-offline-smoke.json
 quality/linux-sales-mapping-eval.json
 quality/linux-worker-container-smoke.json
+quality/model-eval/0.5b-en.json
+quality/model-eval/0.5b-es.json
 quality/test-results.json
 requirements-dev.txt
 rust-toolchain.toml
