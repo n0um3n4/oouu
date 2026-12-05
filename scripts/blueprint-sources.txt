@@ -164,6 +164,8 @@ quality/linux-sales-mapping-eval.json
 quality/linux-worker-container-smoke.json
 quality/model-eval/0.5b-en.json
 quality/model-eval/0.5b-es.json
+quality/model-eval/1.5b-en.json
+quality/model-eval/1.5b-es.json
 quality/test-results.json
 requirements-dev.txt
 rust-toolchain.toml

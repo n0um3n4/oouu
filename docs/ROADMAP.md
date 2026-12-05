@@ -90,6 +90,8 @@ The guided sales fixture shows candidate proposals backed by a unique header mat
 
 The offline benchmark audit checks saved records against pinned inputs and recalculates each held-out grade. It reports guesses on cases that require abstention and identifies missing pins in historical evidence. [Model evidence check](../README.md#rust-workflow-compiler)
 
+The four current Linux CPU reports cover both pinned candidates in English and Spanish with three held-out passes per candidate and language. The matrix audit verifies all four records. Both candidates repeatedly selected columns where the cases required abstention and remain evaluation candidates. [Recorded CPU matrix](../quality/VALIDATION_REPORT.md#pinned-linux-cpu-evaluations)
+
 The Linux CPU evaluation records byte limits for completion text and diagnostics and stops the completion process group if a stream exceeds its limit or the deadline expires. The evaluator loads private copies of the archive and model after verifying their sizes and digests. Each completion enters a fresh network namespace, including when launched by the direct evaluation and guided demo commands. A running backend exits if its evaluator dies. The next evaluation using the same temporary location reclaims abandoned managed workspaces and preserves those with active leases. [Preview validation](../quality/VALIDATION_REPORT.md)
 
 The [Linux fixture worker container check](../quality/linux-worker-container-smoke.json) verified the reviewed preview and exact summary of a second synthetic CSV. The container ran with a read-only root, loopback-only networking, a non-root UID, and zero effective capabilities. Rust published and replayed a journaled preview with the worker limited to a single read-only socket directory.

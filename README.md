@@ -116,10 +116,10 @@ Set `OOUU_MODEL_HELD_OUT_PASSES=3` on the benchmark command to run the full corp
 
 Set `OOUU_MODEL_EVAL_LANGUAGE=es` to use localized prompts and normalized Spanish headers. Use `--language es` with the standalone evaluator. Reports identify the language and corpus digest. English is the default. [Spanish corpus](examples/evals/sales-column-mapping.es.v1.json)
 
-Save a benchmark with three held-out passes for each candidate and language. Pass the four reports to the matrix audit in any order.
+Audit the four recorded Linux runs with this command. To collect a new matrix, save a benchmark with three held-out passes for each candidate and language and pass the four file paths in any order.
 
 ```sh
-python3 -m scripts.audit_sales_mapping --matrix /path/to/reports/*.json
+python3 -m scripts.audit_sales_mapping --matrix quality/model-eval/*.json
 ```
 
 The matrix lists missing pairs, pairs with too few held-out passes, and each report's grades and abstention cases. It uses the same exit codes as the single-report audit and leaves model qualification as a separate release decision.

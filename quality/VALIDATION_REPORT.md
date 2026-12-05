@@ -38,7 +38,7 @@
 | `make model-evidence-check` | The audit verified a synthetic two-pass Spanish report and refused changed pins, missing trials, and inconsistent grades. It reproduced the saved English held-out scores of 5 of 8 and 7 of 8 and identified the missing-date and ambiguous-currency guesses, respectively. Both historical records lacked current input pins and were marked incomplete. |
 | Matrix evidence audit | The CLI audited all four synthetic candidate and language combinations with three held-out passes each. It reported missing combinations, short runs and missing pins as incomplete, and rejected duplicates, oversized reports and named pipes. |
 | Git review policy | Eight unit and end-to-end tests passed with 100% line and branch coverage. |
-| Source packaging | The archive passed ZIP integrity, allowlist, length and SHA-256 checks for 234 files. |
+| Source packaging | The archive passed ZIP integrity, allowlist, length and SHA-256 checks for 236 files. |
 
 Chromium paired with the loopback service, displayed the exact synthetic MXN total and unsent draft, showed an error when Rust rejected an altered artifact, and requested cancellation of a stalled fixture worker. It also ran all seven examples, retried an accepted request after losing its response, and reopened the original history and source digest in a fresh browser session from a state copy. The pairing and review screens passed automated accessibility checks, including the review screen at a narrow viewport.
 
@@ -66,6 +66,12 @@ On 2026-12-05, each run verified the pinned llama.cpp and GGUF bytes and complet
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 0.5B | English | 13/20 | 5/8 | 1/3 | 68.056 s | 622,116 KiB | [English report](model-eval/0.5b-en.json) |
 | 0.5B | Spanish | 10/20 | 2/8 | 3/3 | 80.754 s | 612,628 KiB | [Spanish report](model-eval/0.5b-es.json) |
+| 1.5B | English | 17/20 | 7/8 | 1/3 | 174.449 s | 1,814,668 KiB | [English report](model-eval/1.5b-en.json) |
+| 1.5B | Spanish | 14/20 | 5/8 | 3/3 | 238.129 s | 1,828,080 KiB | [Spanish report](model-eval/1.5b-es.json) |
+
+The matrix audit verified current input pins and grades for all four reports. Held-out observations stayed identical across the three passes of each run. Header review applied to 46 of the 144 trials, including repeats. Within that subset it withheld all 18 wrong proposals and retained all 22 correct ones. Both profiles remain evaluation candidates.
+
+On the same host, the guided 0.5B fixture offered the supported amount header and produced an exact MXN 10.00 total and unsent draft after confirmation. A second run declined confirmation and produced no preview. The CPU isolation check passed namespace, evaluator-termination and workspace recovery scenarios.
 
 ## Initial blueprint baseline
 
