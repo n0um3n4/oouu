@@ -168,11 +168,13 @@ async function checkRecoveredImports(t, python, directory, state, competingState
   t.diagnostic("A competing launcher admitted the import after recovery released the abandoned worker's reservation");
 
   const recovered = await pair(browser, preview, foreign);
+  await recovered.getByRole("link", { name: "Settings", exact: true }).click();
   await recovered.getByRole("heading", { name: "Model recommendation" }).waitFor();
   await recovered.getByRole("button", { name: "Download for qwen2.5-0.5b-instruct-q4-k-m" }).waitFor();
-  await recovered.getByLabel("Sales spreadsheet").waitFor();
   assert.equal(await recovered.locator("#setup-next").isVisible(), false);
   assert.deepEqual(readdirSync(modelDirectory), []);
+  await recovered.getByRole("link", { name: "Tasks", exact: true }).click();
+  await recovered.getByLabel("Sales spreadsheet").waitFor();
   const status = recovered.locator("#import-status");
   await status.filter({ hasText: /\S/ }).waitFor();
   assert.equal(await status.textContent(), "Import interrupted. Select the spreadsheet again to start a new import.");
@@ -219,7 +221,8 @@ async function checkRecoveredImports(t, python, directory, state, competingState
   assert.equal(await page.locator("#runs > li").count(), 0);
   assert.deepEqual([...foreign], []);
   await restarted.stop();
-  assert.deepEqual(readdirSync(state).sort(), ["import-worker", "runs.sqlite3", "runs.sqlite3.lock"]);
+  assert.deepEqual(readdirSync(state).sort(), ["import-worker", "runs.sqlite3", "runs.sqlite3.lock", "task-inputs"]);
+  assert.deepEqual(readdirSync(join(state, "task-inputs")), []);
   const [scope] = readdirSync(join(state, "import-worker"));
   assert.deepEqual(readdirSync(join(state, "import-worker", scope)), []);
 }
