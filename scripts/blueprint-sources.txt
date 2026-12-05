@@ -186,6 +186,7 @@ scripts/check_preview_compose.py
 scripts/check_preview_storage.py
 scripts/cpu_workspace.py
 scripts/demo.py
+scripts/download_model.py
 scripts/evaluate_sales_mapping.py
 scripts/import_worker_lease.py
 scripts/launch_preview.py
@@ -204,6 +205,7 @@ tests/test_audit_sales_mapping.py
 tests/test_benchmark_sales_mapping.py
 tests/test_coverage_gate.py
 tests/test_cpu_workspace.py
+tests/test_download_model.py
 tests/test_evaluate_sales_mapping.py
 tests/test_fixture_container.py
 tests/test_model_fixture_contracts.py

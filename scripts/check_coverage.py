@@ -85,6 +85,7 @@ def main() -> None:
                 (("scripts/assist_sales_mapping.py", "tools/sales_mapping.py"), "guided sales mapping"),
                 (("scripts/audit_sales_mapping.py",), "column-mapping evidence audit"),
                 (("scripts/model_transfer.py",), "pinned model transfer"),
+                (("scripts/download_model.py",), "verified model storage"),
                 (("scripts/build_preview_core.py", "scripts/check_fixture_container.py",
                   "scripts/check_preview_compose.py", "scripts/launch_preview.py", "scripts/preview_memory.py",
                   "scripts/preview_reservations.py"),
