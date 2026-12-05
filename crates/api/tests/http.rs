@@ -1104,3 +1104,56 @@ fn paired_editors_round_trip_scripts_and_graphs() {
     );
     preview.stop();
 }
+
+#[test]
+fn saved_tasks_require_pairing_and_can_be_copied_as_templates() {
+    let directory = tempfile::tempdir().unwrap();
+    let preview = Preview::start(Some(directory.path()), None, true);
+    assert!(
+        preview
+            .request("GET", "/api/tasks", "")
+            .starts_with("HTTP/1.1 401 ")
+    );
+    let auth = preview.pair();
+    let send = |data: Value| {
+        let payload = data.to_string();
+        preview.request_body(
+            "POST",
+            "/api/tasks",
+            &format!(
+                "{auth}Origin: {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n",
+                preview.origin,
+                payload.len()
+            ),
+            payload.as_bytes(),
+        )
+    };
+    let definition = serde_json::json!({
+        "title": "Weekly sales report", "description": "Summarize the week", "tags": ["Weekly", "Sales"],
+        "source": include_str!("../../../examples/oouu/sales-to-email.oouu"),
+    });
+    let task =
+        send(serde_json::json!({"action":"create", "definition": definition, "template": false}));
+    assert!(task.starts_with("HTTP/1.1 200 "));
+    let task: Value = serde_json::from_str(body(&task)).unwrap();
+    let template = send(serde_json::json!({"action":"copy", "id": task["id"], "template": true}));
+    let template: Value = serde_json::from_str(body(&template)).unwrap();
+    assert_eq!(template["copied_from"], task["id"]);
+    assert_eq!(template["tags"], task["tags"]);
+    let conflict = send(
+        serde_json::json!({"action":"update", "id": task["id"], "expected": 9999, "definition":definition}),
+    );
+    assert!(conflict.starts_with("HTTP/1.1 409 "));
+    let response = preview.request("GET", "/api/tasks?after=0", &auth);
+    let listing: Value = serde_json::from_str(body(&response)).unwrap();
+    assert_eq!(listing["tasks"][0], task);
+    assert_eq!(listing["templates"][0], template);
+    let archive = send(serde_json::json!({"action": "archive", "id": task["id"]}));
+    assert!(archive.starts_with("HTTP/1.1 200 "));
+    let existing = preview.request("GET", &format!("/api/tasks/{}", task["id"]), &auth);
+    assert_eq!(
+        serde_json::from_str::<Value>(body(&existing)).unwrap()["archived"],
+        true
+    );
+    preview.stop();
+}

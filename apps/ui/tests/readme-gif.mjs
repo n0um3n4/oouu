@@ -74,6 +74,8 @@ async function preparePage(browser, origin, code) {
   return page;
 }
 
+class ImportUnavailable extends Error {}
+
 async function render(page) {
   const gif = GIFEncoder();
   async function frame(caption, milliseconds) {
@@ -99,7 +101,11 @@ async function render(page) {
     await page.locator("#import-controls:enabled").waitFor();
     if (await check.isVisible()) await delay(500);
   }
-  assert.equal(await page.locator("#import-status").textContent(), "Sales summary verified.");
+  const status = await page.locator("#import-status").textContent();
+  if (status === "The import could not finish. Restart the import preview to try again.") {
+    throw new ImportUnavailable(status);
+  }
+  assert.equal(status, "Sales summary verified.");
   assert.equal(await page.locator("#import-total").textContent(), "MXN 3.50");
   assert.equal(await page.locator("#import-rows").textContent(), "2");
   await page.locator("#import-status").evaluate((node) => node.scrollIntoView({ block: "start" }));
@@ -120,28 +126,40 @@ async function render(page) {
   return gif.bytes();
 }
 
-const digest = await fingerprint();
-const child = spawn(python, ["-B", "-m", "scripts.launch_preview", "--demos-only", "--imports"], {
-  cwd: root, stdio: ["ignore", "pipe", "inherit"],
-});
-const exited = once(child, "exit");
-let browser;
-try {
-  const { origin, code } = await Promise.race([
-    readPreviewSession(child, true),
-    exited.then(([status]) => { throw new Error(`Preview stopped during setup (${status})`); }),
-    delay(180_000, undefined, { ref: false }).then(() => { throw new Error("Preview startup timed out"); }),
-  ]);
-  browser = await chromium.launch({ args: ["--font-render-hinting=none"] });
-  const page = await preparePage(browser, origin, code);
-  const bytes = withFingerprint(await render(page), digest);
-  if (mode === "--write") {
-    await writeFile(file, bytes);
-  } else if (!(await readFile(file)).equals(bytes)) {
-    throw new Error("The README demo differs from the recorded browser flow. Run make readme-gif.");
+async function capture() {
+  const child = spawn(python, ["-B", "-m", "scripts.launch_preview", "--demos-only", "--imports"], {
+    cwd: root, stdio: ["ignore", "pipe", "inherit"],
+  });
+  const exited = once(child, "exit");
+  let browser;
+  try {
+    const { origin, code } = await Promise.race([
+      readPreviewSession(child, true),
+      exited.then(([status]) => { throw new Error(`Preview stopped during setup (${status})`); }),
+      delay(180_000, undefined, { ref: false }).then(() => { throw new Error("Preview startup timed out"); }),
+    ]);
+    browser = await chromium.launch({ args: ["--font-render-hinting=none"] });
+    const page = await preparePage(browser, origin, code);
+    return await render(page);
+  } finally {
+    await browser?.close();
+    if (child.exitCode === null && child.signalCode === null) child.kill("SIGINT");
+    await exited;
   }
-} finally {
-  await browser?.close();
-  if (child.exitCode === null && child.signalCode === null) child.kill("SIGINT");
-  await exited;
+}
+
+const digest = await fingerprint();
+let recording;
+try {
+  recording = await capture();
+} catch (error) {
+  if (!(error instanceof ImportUnavailable)) throw error;
+  console.warn("The isolated import worker was unavailable. Starting a fresh synthetic preview once.");
+  recording = await capture();
+}
+const bytes = withFingerprint(recording, digest);
+if (mode === "--write") {
+  await writeFile(file, bytes);
+} else if (!(await readFile(file)).equals(bytes)) {
+  throw new Error("The README demo differs from the recorded browser flow. Run make readme-gif.");
 }

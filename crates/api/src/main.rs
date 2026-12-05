@@ -3,6 +3,7 @@
 mod assets;
 mod demo_worker;
 mod history;
+mod library;
 mod model_downloads;
 mod sales_import;
 mod session;
@@ -32,7 +33,7 @@ use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper::{HeaderMap, Method, Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
-use oouu_core::journal::{JournalError, RunJournal};
+use oouu_core::journal::{JournalError, RunJournal, library::Library};
 use sales_import::{ImportRequest, SalesImports};
 use session::Session;
 use tokio::net::TcpListener;
@@ -49,6 +50,7 @@ struct LocalService {
     origin: String,
     session: Session,
     history: Option<Arc<History>>,
+    library: Option<Library>,
     assets: Option<Assets>,
     imports: Option<Arc<SalesImports>>,
     setup: Option<setup::PreparedSetup>,
@@ -146,6 +148,9 @@ async fn run_preview() -> Result<(), Box<dyn Error>> {
         origin,
         session,
         history,
+        library: root
+            .filter(|_| worker.is_some())
+            .map(|root| Library::new(&root.join("runs.sqlite3"))),
         assets,
         imports: imports.map(Arc::new),
         setup,
@@ -317,6 +322,17 @@ impl LocalService {
             }
             return action.reply(request).await;
         }
+        if let Some(action) =
+            path.and_then(|path| library::LibraryRequest::parse(request.method(), path))
+        {
+            if !bearer(headers).is_some_and(|token| self.session.authorizes(token, now)) {
+                return unauthorized();
+            }
+            return match &self.library {
+                Some(library) => action.reply(library.clone(), request).await,
+                None => library::unavailable(),
+            };
+        }
         if request.method() == Method::POST
             && (headers.contains_key(TRANSFER_ENCODING)
                 || (headers.contains_key(CONTENT_LENGTH)
@@ -469,6 +485,7 @@ mod tests {
             origin: format!("http://{authority}"),
             session: Session::new(Instant::now()).unwrap().0,
             history: None,
+            library: None,
             assets: None,
             imports: None,
             setup: None,
