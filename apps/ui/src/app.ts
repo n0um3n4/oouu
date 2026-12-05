@@ -31,6 +31,8 @@ const setupGuide = element("setup-guide", HTMLElement);
 const setupStorage = element("setup-storage", HTMLElement);
 const setupDocker = element("setup-docker", HTMLElement);
 const setupNext = element("setup-next", HTMLElement);
+const setupModelAdvice = element("setup-model-advice", HTMLElement);
+const setupEvaluationAdvice = element("setup-evaluation-advice", HTMLElement);
 const setupEvaluation = element("setup-evaluation", HTMLDetailsElement);
 const setupHardware = element("setup-hardware", HTMLDListElement);
 const setupPlatform = element("setup-platform", HTMLElement);
@@ -413,6 +415,13 @@ function mebibytes(bytes: number): string {
 function showSetupEvaluation(report?: SetupReport) {
   const hardware = report?.hardware;
   const candidates = report?.evaluationCandidates ?? [];
+  const advice = report?.evaluationRecommendation;
+  setupModelAdvice.hidden = advice === undefined;
+  if (advice?.status === "recommended") {
+    setupEvaluationAdvice.textContent = `For CPU evaluation, try ${advice.candidateId}. Estimated memory needed is ${mebibytes(advice.estimatedMemoryBytes)} MiB.`;
+  } else {
+    setupEvaluationAdvice.textContent = advice?.explanation ?? "";
+  }
   setupHardware.hidden = hardware === undefined;
   setupModels.hidden = candidates.length === 0;
   setupEvaluation.hidden = setupHardware.hidden && setupModels.hidden;

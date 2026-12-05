@@ -120,7 +120,9 @@ async function exerciseSetup(t, context, directory, python, coverageReport) {
       visible_cgroup: { status: "limited", headroom_bytes: 67108864 },
     },
   };
-  await page.route(`${preview.origin}/api/setup`, (route) => route.fulfill({ json: { report, hardware } }));
+  const advice = { status: "unavailable", reason: "insufficient_memory" };
+  const setupResponse = { report, hardware, evaluation_recommendation: advice };
+  await page.route(`${preview.origin}/api/setup`, (route) => route.fulfill({ json: setupResponse }));
   await page.coverage.startJSCoverage();
   await page.reload();
   await next.waitFor();
@@ -131,10 +133,19 @@ async function exerciseSetup(t, context, directory, python, coverageReport) {
   assert.equal(await page.locator("#setup-linux-memory").textContent(), `${observedMiB} MiB`);
   assert.equal(await page.locator("#setup-cgroup-memory").textContent(), "64 MiB");
   assert.equal(await page.locator("#setup-models").isVisible(), false);
+  assert.equal(await page.locator("#setup-evaluation-advice").textContent(),
+    "Free memory to evaluate one of the pinned models.");
   await collectApplicationCoverage(page, preview.origin, coverageReport);
 
   report.storage = { status: "blocked", action: "Free space for OOUU." };
   hardware.memory = { proc_available_bytes: null, visible_cgroup: { status: "no_visible_limit" } };
+  const candidateId = "qwen2.5-1.5b-instruct-q4-k-m";
+  setupResponse.evaluation_candidates = [{
+    id: candidateId, qualification: "candidate", license_id: "Apache-2.0", size_bytes: 1117320736,
+  }];
+  setupResponse.evaluation_recommendation = {
+    status: "recommended", candidate_id: candidateId, estimated_memory_bytes: 512 * 1024 * 1024,
+  };
   await page.coverage.startJSCoverage();
   await page.reload();
   await page.getByText("Action needed. Free space for OOUU.", { exact: true }).waitFor();
@@ -142,6 +153,8 @@ async function exerciseSetup(t, context, directory, python, coverageReport) {
   await evaluation.press("Enter");
   assert.equal(await page.locator("#setup-linux-memory").textContent(), "Unknown");
   assert.equal(await page.locator("#setup-cgroup-memory").textContent(), "No limit visible");
+  assert.equal(await page.locator("#setup-evaluation-advice").textContent(),
+    `For CPU evaluation, try ${candidateId}. Estimated memory needed is 512 MiB.`);
   await collectApplicationCoverage(page, preview.origin, coverageReport);
   assert.deepEqual([...foreign], []);
   await preview.stop();

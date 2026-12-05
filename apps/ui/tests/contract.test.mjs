@@ -67,6 +67,15 @@ test("keeps CPU setup estimates and candidate file sizes distinct", () => {
   assert.deepEqual(parsed.evaluationCandidates, [
     { id: candidate.id, licenseId: "Apache-2.0", sizeBytes: candidate.size_bytes },
   ]);
+  const recommendation = {
+    status: "recommended", candidate_id: candidate.id, estimated_memory_bytes: 2400000000,
+  };
+  assert.deepEqual(parseSetupReport({ ...payload, evaluation_recommendation: recommendation }).evaluationRecommendation, {
+    status: "recommended", candidateId: candidate.id, estimatedMemoryBytes: 2400000000,
+  });
+  assert.equal(parseSetupReport({
+    ...payload, evaluation_recommendation: { status: "unavailable", reason: "unknown_memory" },
+  }).evaluationRecommendation.status, "unavailable");
 
   for (const status of ["unknown", "no_visible_limit"]) {
     const unavailable = { ...hardware, memory: { proc_available_bytes: null, visible_cgroup: { status } } };
@@ -80,6 +89,10 @@ test("keeps CPU setup estimates and candidate file sizes distinct", () => {
     { evaluation_candidates: candidate },
     { evaluation_candidates: [{ ...candidate, qualification: "qualified" }] },
     { evaluation_candidates: [{ ...candidate, size_bytes: 0 }] },
+    { evaluation_recommendation: { ...recommendation, candidate_id: "unknown-model" } },
+    { evaluation_recommendation: { ...recommendation, estimated_memory_bytes: 0 } },
+    { evaluation_recommendation: { status: "unavailable", reason: "toString" } },
+    { evaluation_recommendation: { status: "unsupported" } },
   ]) {
     assert.throws(() => parseSetupReport({ ...payload, ...change }), /invalid response/);
   }

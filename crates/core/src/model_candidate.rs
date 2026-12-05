@@ -75,6 +75,10 @@ pub fn evaluation_candidates() -> Result<[ModelCandidate; 2], serde_json::Error>
 }
 
 impl ModelCandidate {
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
     pub fn verify_bytes(&self, input: impl Read) -> io::Result<VerifiedCandidate<'_>> {
         let expected: ArtifactId = self.sha256.parse()?;
         let readable = self.size_bytes.checked_add(1).ok_or_else(|| {

@@ -63,6 +63,16 @@ interface EvaluationCandidate {
   readonly sizeBytes: number;
 }
 
+const evaluationIssues = {
+  unsupported_platform: "Local CPU evaluation uses Linux x86-64.",
+  unknown_memory: "oouu could not determine how much memory is available for evaluation.",
+  insufficient_memory: "Free memory to evaluate one of the pinned models.",
+} as const;
+
+export type EvaluationRecommendation =
+  | { readonly status: "recommended"; readonly candidateId: string; readonly estimatedMemoryBytes: number }
+  | { readonly status: "unavailable"; readonly explanation: string };
+
 export interface SetupReport {
   readonly storage: SetupCheck<{ readonly availableBytes: number }>;
   readonly docker: SetupCheck<{
@@ -72,6 +82,7 @@ export interface SetupReport {
   }>;
   readonly hardware?: SetupHardware;
   readonly evaluationCandidates?: readonly EvaluationCandidate[];
+  readonly evaluationRecommendation?: EvaluationRecommendation;
 }
 
 interface SalesSourceColumns {
@@ -220,8 +231,27 @@ function readEvaluationCandidates(value: unknown): EvaluationCandidate[] {
   });
 }
 
+function readEvaluationRecommendation(
+  value: unknown, candidates: readonly EvaluationCandidate[],
+): EvaluationRecommendation {
+  const advice = object(value);
+  if (advice.status === "recommended") {
+    const candidateId = text(advice.candidate_id);
+    const estimatedMemoryBytes = byteCount(advice.estimated_memory_bytes);
+    if (!candidates.some((candidate) => candidate.id === candidateId) || estimatedMemoryBytes === 0) {
+      throw new InvalidReply();
+    }
+    return { status: advice.status, candidateId, estimatedMemoryBytes };
+  }
+  if (advice.status === "unavailable" && typeof advice.reason === "string"
+      && Object.hasOwn(evaluationIssues, advice.reason)) {
+    return { status: advice.status, explanation: evaluationIssues[advice.reason as keyof typeof evaluationIssues] };
+  }
+  throw new InvalidReply();
+}
+
 export function parseSetupReport(value: unknown): SetupReport | undefined {
-  const { report, hardware, evaluation_candidates: candidates } = object(value);
+  const { report, hardware, evaluation_candidates: candidates, evaluation_recommendation: advice } = object(value);
   if (report === null) {
     return undefined;
   }
@@ -229,6 +259,7 @@ export function parseSetupReport(value: unknown): SetupReport | undefined {
   if (version !== 1) {
     throw new InvalidReply();
   }
+  const evaluationCandidates = candidates === undefined ? undefined : readEvaluationCandidates(candidates);
   return {
     storage: setupCheck(storage, (details) => ({ availableBytes: byteCount(object(details).available_bytes) })),
     docker: setupCheck(docker, (details) => {
@@ -242,7 +273,8 @@ export function parseSetupReport(value: unknown): SetupReport | undefined {
       return { engineVersion, engineMemoryBytes, workerMemoryBytes };
     }),
     ...(hardware === undefined ? {} : { hardware: readSetupHardware(hardware) }),
-    ...(candidates === undefined ? {} : { evaluationCandidates: readEvaluationCandidates(candidates) }),
+    ...(evaluationCandidates === undefined ? {} : { evaluationCandidates }),
+    ...(advice === undefined ? {} : { evaluationRecommendation: readEvaluationRecommendation(advice, evaluationCandidates ?? []) }),
   };
 }
 

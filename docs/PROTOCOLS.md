@@ -116,4 +116,6 @@ Paired `GET /api/setup` returns `report` with the launcher's startup checks, or 
 
 In setup mode the response also includes the service's `hardware` snapshot and pinned `evaluation_candidates`. Hardware contains the OS, architecture, and the same process-visible memory observations as `hardware_probe`. The catalog entries carry their pinned artifact identities and candidate status. The service attaches both fields alongside the version 1 launcher report.
 
+The optional `evaluation_recommendation` field describes the pinned Linux CPU evaluation. A `recommended` status includes its `candidate_id` and `estimated_memory_bytes`. An `unavailable` status includes an `unsupported_platform`, `unknown_memory`, or `insufficient_memory` reason. The browser displays a separate recommendation to use the built-in workflows for the example tasks and sales summaries.
+
 A localhost session is authenticated. Approval requests require CSRF protection and exact operation binding. Render model/document content without arbitrary HTML or script execution. Never turn a model-generated URL into an automatic external navigation or connector call.
