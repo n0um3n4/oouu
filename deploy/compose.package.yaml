@@ -1,5 +1,17 @@
 name: oouu
 
+x-proxy-environment: &proxy-environment
+  HTTP_PROXY: ""
+  HTTPS_PROXY: ""
+  FTP_PROXY: ""
+  ALL_PROXY: ""
+  NO_PROXY: ""
+  http_proxy: ""
+  https_proxy: ""
+  ftp_proxy: ""
+  all_proxy: ""
+  no_proxy: ""
+
 services:
   app:
     image: ${OOUU_APP_IMAGE:?Load the oouu release images and use the supplied environment file}
@@ -9,6 +21,7 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     network_mode: none
+    environment: *proxy-environment
     mem_limit: 256m
     pids_limit: 64
     volumes:
@@ -27,6 +40,7 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     network_mode: none
+    environment: *proxy-environment
     mem_limit: 128m
     memswap_limit: 128m
     cpus: 1
@@ -48,6 +62,7 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     ports: ["127.0.0.1:8787:8787"]
+    environment: *proxy-environment
     mem_limit: 64m
     pids_limit: 16
     volumes:

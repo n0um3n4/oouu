@@ -97,10 +97,10 @@ Open **Repeat** on your task. Under **Watched folder**, select **Connect folder*
 To turn on model downloads in the Docker bundle, stop oouu and start it with this command from the bundle folder.
 
 ```sh
-COMPOSE_FILE=compose.yaml:compose.models.yaml ./start-oouu
+./start-oouu --models
 ```
 
-With a watched folder, use `COMPOSE_FILE=compose.yaml:compose.override.yaml:compose.models.yaml` to turn on both. From the source folder, use `make browser-setup`. Open the address from the terminal and pair your browser.
+Add `--choose-folder` if you also want to watch a folder. From the source folder, use `make browser-setup`. Open the address from the terminal and pair your browser.
 
 1. Open **Settings** to see the evaluation models. The source setup also shows a recommendation based on available memory and storage.
 2. Select **Download** beside the candidate you want. The screen shows its size, license, and save location. oouu downloads it from Hugging Face and verifies the file before saving it.
