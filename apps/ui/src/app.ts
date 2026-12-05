@@ -6,6 +6,7 @@ import type { ImportEmailDraft, Run, SetupReport } from "./contract.js";
 import { attachModelDownload } from "./model_downloads.js";
 import type { DownloadRequest } from "./model_downloads.js";
 import { icon, iconAction } from "./icons.js";
+import { TaskActivity } from "./task_activity.js";
 import { TaskLibrary } from "./task_library.js";
 import { WorkflowEditor } from "./workflow_editor.js";
 import type { WorkspaceRequest } from "./workflow_editor.js";
@@ -164,7 +165,8 @@ const workspaceRequest: WorkspaceRequest = (path, data, headers) => {
     file ? data : data ? JSON.stringify(data) : null, false);
 };
 const workflowEditor = new WorkflowEditor(workspaceRequest);
-new TaskLibrary(workspaceRequest, workflowEditor);
+const taskActivity = new TaskActivity(workspaceRequest);
+new TaskLibrary(workspaceRequest, workflowEditor, (task) => taskActivity.start(task));
 
 async function perform(action: () => Promise<void>, failure: string) {
   if (runControls.disabled) {

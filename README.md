@@ -36,6 +36,12 @@ Under **Run history**, choose a **Bundled example** and select **Run example**. 
 | Plan meals from the pantry | A week of meals and a shopping list |
 | Organize a volunteer event | Missing shifts, double bookings, and a reminder draft |
 
+## Save and reuse a task
+
+Open **Task library**, choose **Templates**, then select **Use template**. Your copy appears under **My tasks**. Choose **Run now** and attach the file the task asks for. In **Activity**, open the run to see what oouu did and download its results.
+
+Use **Edit** to rename a task or give it tags such as *Weekly* and *Sales*. You can **Make a copy** to try a variation or **Save as template** to reuse its steps. Open **Workflows** to connect steps or import and export an `.oouu` script. [Sample sales workflow](examples/oouu/sales-to-email.oouu)
+
 ## Download a model for evaluation
 
 Use `make browser-setup` as your start command after installing the packages above. Open the address from the terminal and pair your browser.

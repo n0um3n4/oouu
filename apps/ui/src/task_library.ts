@@ -43,7 +43,8 @@ export class TaskLibrary {
   private showing: "tasks" | "templates" = "tasks";
   private editing: Task | undefined;
 
-  constructor(private readonly request: WorkspaceRequest, private readonly editor: WorkflowEditor) {
+  constructor(private readonly request: WorkspaceRequest, private readonly editor: WorkflowEditor,
+      private readonly start: (task: Task) => Promise<void>) {
     this.panel.addEventListener("toggle", () => {
       if (this.panel.open) void this.perform(() => this.open());
     });
@@ -165,6 +166,7 @@ export class TaskLibrary {
         await this.refresh();
       })),
     );
+    if (!task.template) tools.prepend(action("Run now", "play", () => void this.perform(() => this.start(task))));
     card.append(title, details, tools);
     if (task.copied_from !== null) {
       const source = document.createElement("small");

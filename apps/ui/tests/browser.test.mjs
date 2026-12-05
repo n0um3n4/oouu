@@ -44,7 +44,7 @@ async function stallRun(t, directory) {
 
 async function collectApplicationCoverage(page, origin, report) {
   const entries = await page.coverage.stopJSCoverage();
-  for (const script of ["app.js", "model_downloads.js", "icons.js", "workflow_editor.js", "task_library.js"]) {
+  for (const script of ["app.js", "model_downloads.js", "icons.js", "workflow_editor.js", "task_library.js", "task_activity.js"]) {
     const entry = entries.find(({ url }) => url === `${origin}/${script}`);
     assert.ok(entry?.source, `Chromium did not report ${script}`);
     const converter = v8ToIstanbul(join(dist, script), 0, { source: entry.source });
@@ -634,6 +634,19 @@ test("Chromium pairs, reviews, cancels and safely recovers from errors", { timeo
   await demoPage.getByText("Task saved.", { exact: true }).waitFor();
   await demoPage.getByLabel("Find by name or tag").fill("Weekly");
   assert.equal(await starters.getByRole("listitem").count(), 1);
+  await copy.getByRole("button", { name: "Run now", exact: true }).click();
+  const activity = demoPage.locator("#task-activity");
+  await activity.getByLabel("File for orders").setInputFiles(join(root, "examples/sales-previous.fixture.csv"));
+  await activity.getByText("Reuse this file in future runs").click();
+  await activity.getByRole("button", { name: "Use this file" }).click();
+  await activity.getByText("The results are ready to open or download.", { exact: false }).waitFor();
+  await activity.getByText("Review email draft", { exact: true }).click();
+  await activity.getByText("Total: MXN 3.50", { exact: false }).filter({ visible: true }).waitFor();
+  const [log] = await Promise.all([demoPage.waitForEvent("download"),
+    activity.getByRole("button", { name: "Download activity" }).click()]);
+  assert.equal(log.suggestedFilename(), "task-activity.txt");
+  await demoPage.getByLabel("Find a run").fill("Weekly");
+  assert.equal(await activity.locator("#task-activity-list > li").count(), 1);
   await collectApplicationCoverage(demoPage, demo.origin, report);
   await demo.stop();
   const restored = execFileSync(fixture, ["copy-state", stateDirectory, directory], {

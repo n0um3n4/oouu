@@ -124,6 +124,12 @@ async function render(page) {
   await page.locator("#workflow-status").getByText("The workflow is ready.").waitFor();
   await page.locator("#workflow-editor").evaluate((node) => node.scrollIntoView({ block: "start" }));
   await frame("Connect steps in a workflow of your own", 3000);
+  await page.getByText("Task library", { exact: true }).click();
+  await page.getByRole("button", { name: "Templates", exact: true }).click();
+  await page.getByRole("button", { name: "Use template" }).first().waitFor();
+  await page.locator("#task-library").evaluate((node) => node.scrollIntoView({ block: "start" }));
+  await page.mouse.move(895, 2);
+  await frame("Start from a template and save it as your own task", 3000);
   gif.finish();
   return gif.bytes();
 }
