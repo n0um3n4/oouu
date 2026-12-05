@@ -87,6 +87,7 @@ def main() -> None:
                 (("scripts/model_transfer.py",), "pinned model transfer"),
                 (("scripts/download_model.py",), "verified model storage"),
                 (("scripts/model_storage.py",), "model storage setup"),
+                (("scripts/serve_packaged_models.py",), "packaged model downloader"),
                 (("scripts/build_preview_core.py", "scripts/check_fixture_container.py",
                   "scripts/check_preview_compose.py", "scripts/launch_preview.py", "scripts/preview_memory.py",
                   "scripts/preview_reservations.py"),
