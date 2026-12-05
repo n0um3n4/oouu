@@ -76,7 +76,12 @@ Use `sales_fixture cancel /path/to/artifacts 1` to request cancellation of a rec
 
 Run `cargo run --quiet --locked -p oouu-core --bin hardware_probe` for local Linux memory observations. The output labels unknown cgroup data and reports only the process-visible hierarchy.
 
-Run `cargo run --quiet --locked -p oouu-core --bin model_candidate` to print the pinned evaluation candidate. Pass `--verify` to check its public GGUF bytes from standard input. The command performs no download.
+Run `cargo run --quiet --locked -p oouu-core --bin model_candidate` to print the default 0.5B evaluation candidate. Select the 1.5B candidate with `--candidate qwen2.5-1.5b-q4-k-m` after Cargo's `--`. Pass `--verify` to check the selected candidate's GGUF bytes from standard input.
+
+```sh
+cargo run --quiet --locked -p oouu-core --bin model_candidate -- --candidate qwen2.5-1.5b-q4-k-m
+cargo run --quiet --locked -p oouu-core --bin model_candidate -- --candidate qwen2.5-1.5b-q4-k-m --verify < /path/to/reference.gguf
+```
 
 A recorded [Linux CPU smoke result](quality/linux-cpu-smoke.json) covers one synthetic completion. Reproduce it with `python3 scripts/smoke_local_model.py BACKEND_ARCHIVE MODEL_GGUF` using the pinned [llama.cpp release](https://github.com/ggml-org/llama.cpp/releases/tag/b12972) and [catalog artifact](models/catalog/qwen2.5-0.5b-q4-k-m.json). This is feasibility evidence. Model qualification requires the task corpus, measured resource limits, and isolation checks.
 

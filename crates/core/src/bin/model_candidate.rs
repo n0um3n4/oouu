@@ -1,18 +1,31 @@
-use std::{env, io};
+use std::env;
+use std::io::{self, Write};
 
-use oouu_core::model_candidate::evaluation_candidate;
+use oouu_core::model_candidate::CpuCandidate;
+
+const USAGE: &str = "usage: model_candidate [--candidate PROFILE] [--verify]";
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let candidate = evaluation_candidate()?;
     let mut args = env::args().skip(1);
-    match (args.next().as_deref(), args.next()) {
-        (None, None) => serde_json::to_writer_pretty(io::stdout().lock(), &candidate)?,
-        (Some("--verify"), None) => {
-            let verified = candidate.verify_bytes(io::stdin().lock())?;
-            serde_json::to_writer_pretty(io::stdout().lock(), &verified)?;
+    let mut selected: Option<CpuCandidate> = None;
+    let mut verify = false;
+    while let Some(argument) = args.next() {
+        match argument.as_str() {
+            "--candidate" if selected.is_none() => {
+                selected = Some(args.next().ok_or(USAGE)?.parse()?)
+            }
+            "--verify" if !verify => verify = true,
+            _ => return Err(USAGE.into()),
         }
-        _ => return Err("usage: model_candidate [--verify]".into()),
     }
-    println!();
+    let candidate = selected.unwrap_or(CpuCandidate::Small).manifest()?;
+    let mut output = io::stdout().lock();
+    if verify {
+        let verified = candidate.verify_bytes(io::stdin().lock())?;
+        serde_json::to_writer_pretty(&mut output, &verified)?;
+    } else {
+        serde_json::to_writer_pretty(&mut output, &candidate)?;
+    }
+    writeln!(output)?;
     Ok(())
 }

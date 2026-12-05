@@ -1,14 +1,43 @@
 //! Verify the bytes of a reviewed local evaluation candidate.
 
 use std::io::{self, Read};
+use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::artifact::ArtifactId;
 
-const CANDIDATE: &str = include_str!("../../../models/catalog/qwen2.5-0.5b-q4-k-m.json");
-const REFERENCE: &str = include_str!("../../../models/catalog/qwen2.5-1.5b-q4-k-m.json");
+const SMALL_MANIFEST: &str = include_str!("../../../models/catalog/qwen2.5-0.5b-q4-k-m.json");
+const REFERENCE_MANIFEST: &str = include_str!("../../../models/catalog/qwen2.5-1.5b-q4-k-m.json");
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CpuCandidate {
+    Small,
+    Reference,
+}
+
+impl FromStr for CpuCandidate {
+    type Err = &'static str;
+
+    fn from_str(name: &str) -> Result<Self, Self::Err> {
+        match name {
+            "qwen2.5-0.5b-q4-k-m" => Ok(Self::Small),
+            "qwen2.5-1.5b-q4-k-m" => Ok(Self::Reference),
+            _ => Err("unknown CPU evaluation candidate"),
+        }
+    }
+}
+
+impl CpuCandidate {
+    pub fn manifest(self) -> Result<ModelCandidate, serde_json::Error> {
+        let manifest = match self {
+            Self::Small => SMALL_MANIFEST,
+            Self::Reference => REFERENCE_MANIFEST,
+        };
+        serde_json::from_str(manifest)
+    }
+}
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -38,11 +67,11 @@ pub struct VerifiedCandidate<'catalog> {
 }
 
 pub fn evaluation_candidate() -> Result<ModelCandidate, serde_json::Error> {
-    serde_json::from_str(CANDIDATE)
+    CpuCandidate::Small.manifest()
 }
 
 pub fn evaluation_candidates() -> Result<[ModelCandidate; 2], serde_json::Error> {
-    Ok([evaluation_candidate()?, serde_json::from_str(REFERENCE)?])
+    Ok([evaluation_candidate()?, CpuCandidate::Reference.manifest()?])
 }
 
 impl ModelCandidate {
@@ -69,7 +98,10 @@ impl ModelCandidate {
         if length != self.size_bytes {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
-                "model byte length differs from the catalog",
+                format!(
+                    "the {} model byte length must be {} bytes",
+                    self.id, self.size_bytes
+                ),
             ));
         }
         let actual = ArtifactId::from_sha256(hash.finalize().into());
