@@ -212,13 +212,23 @@
             <button type="button" id="workflow-new">New workflow</button>
           </div>
           <label>Workflow name <input id="workflow-name" maxlength="64"></label>
-          <ol id="workflow-graph" class="workflow-graph"></ol>
           <div class="workflow-tools">
             <button type="button" id="workflow-add-file"><svg class="icon" aria-hidden="true"><use href="#icon-plus"></use></svg>Add file input</button>
             <label for="operation-choice">Step</label><select id="operation-choice"></select>
             <button type="button" id="workflow-add-step"><svg class="icon" aria-hidden="true"><use href="#icon-plus"></use></svg>Add step</button>
             <button type="button" id="workflow-add-output"><svg class="icon" aria-hidden="true"><use href="#icon-plus"></use></svg>Add result</button>
             <button type="button" id="workflow-validate">Check workflow</button>
+          </div>
+          <div id="workflow-graph" class="workflow-graph">
+            <section aria-labelledby="workflow-files-title"><h3 id="workflow-files-title">Files</h3>
+              <ol id="workflow-files" class="workflow-nodes"></ol>
+            </section>
+            <section aria-labelledby="workflow-steps-title"><h3 id="workflow-steps-title">Steps</h3>
+              <ol id="workflow-steps" class="workflow-nodes"></ol>
+            </section>
+            <section aria-labelledby="workflow-results-title"><h3 id="workflow-results-title">Results</h3>
+              <ol id="workflow-results" class="workflow-nodes"></ol>
+            </section>
           </div>
           <details>
             <summary>Edit script</summary>

@@ -636,6 +636,15 @@ test("Chromium pairs, reviews, cancels and safely recovers from errors", { timeo
   assert.equal(exported.suggestedFilename(), "positive-sales.oouu");
   const source = await script.inputValue();
   assert.match(source, /step totals = sales\.group-currency\(rows: all-sales\.rows\)/);
+  const instructions = source.split("\n").filter((line) => line.startsWith("step "));
+  const reversed = source.replace(/^step .+$/gm, () => instructions.pop());
+  await script.fill(reversed);
+  await demoPage.getByRole("button", { name: "Read script" }).click();
+  await demoPage.locator("#workflow-status").getByText("The workflow is ready.").waitFor();
+  const steps = demoPage.locator("#workflow-steps > li > small");
+  await steps.nth(1).filter({ hasText: /^totals ·/ }).waitFor();
+  assert.deepEqual((await steps.allTextContents()).map((label) => label.split(" · ")[0]),
+    ["all-sales", "totals", "positive"]);
   await script.fill("oouu 2");
   await demoPage.getByRole("button", { name: "Read script" }).click();
   await demoPage.getByText("Start the script with oouu 1.", { exact: true }).waitFor();

@@ -449,24 +449,62 @@ button:disabled {
 
 .workflow-graph {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
-  gap: .65rem;
-  padding-inline-start: 0;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: .75rem;
+}
+
+.workflow-graph > section {
+  min-width: 0;
+  padding: .6rem;
+  border: 1px solid var(--line);
+  border-radius: .4rem;
+  background: var(--field);
+}
+
+.workflow-graph h3 {
+  margin: .15rem .15rem .6rem;
+  color: var(--muted);
+  font-size: .95rem;
+}
+
+.workflow-nodes {
+  display: grid;
+  gap: .55rem;
+  margin: 0;
+  padding: 0;
   list-style: none;
 }
 
-.workflow-graph li {
+.workflow-nodes li {
   display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: start;
-  gap: .35rem;
-  padding: .55rem .75rem;
+  gap: .4rem;
+  min-width: 0;
+  padding: .6rem;
   border: 1px solid var(--line);
   border-inline-start: 3px solid var(--accent);
-  border-radius: .55rem;
+  border-radius: .375rem;
+  background: var(--surface);
+  overflow-wrap: anywhere;
 }
 
-.workflow-graph li button {
-  justify-self: start;
+#workflow-files li { border-inline-start-color: var(--orange); }
+#workflow-results li { border-inline-start-color: var(--teal); }
+
+.workflow-nodes li > :is(label, small) {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
+.workflow-nodes li > small {
+  color: var(--muted);
+}
+
+@media (max-width: 52rem) {
+  .workflow-graph {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .weekday-options, .weekday-options label {

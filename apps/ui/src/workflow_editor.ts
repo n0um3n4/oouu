@@ -1,4 +1,5 @@
 import { icon, iconAction } from "./icons.js";
+import type { Icon } from "./icons.js";
 
 export type WorkspaceRequest = (path: string, data?: object | File, headers?: Record<string, string>) => Promise<Response>;
 type Port = "csv" | "xlsx" | "rows" | "summary" | "text";
@@ -37,7 +38,9 @@ export class WorkflowEditor {
   private readonly name = control("workflow-name", HTMLInputElement);
   private readonly source = control("workflow-source", HTMLTextAreaElement);
   private readonly status = control("workflow-status", HTMLParagraphElement);
-  private readonly graphView = control("workflow-graph", HTMLOListElement);
+  private readonly files = control("workflow-files", HTMLOListElement);
+  private readonly steps = control("workflow-steps", HTMLOListElement);
+  private readonly results = control("workflow-results", HTMLOListElement);
   private readonly taskChoice = control("operation-choice", HTMLSelectElement);
   private readonly templates = control("workflow-example", HTMLSelectElement);
   private catalog?: Catalog;
@@ -159,32 +162,39 @@ export class WorkflowEditor {
     const graph = this.graph;
     if (!graph) return;
     const choices = this.sources(graph);
-    this.graphView.replaceChildren();
+    this.files.replaceChildren();
+    this.steps.replaceChildren();
+    this.results.replaceChildren();
     for (const input of graph.inputs) {
       const type = picker("File type for " + input.name, [
         { value: "csv", label: "CSV", kind: "csv" },
         { value: "xlsx", label: "XLSX", kind: "xlsx" },
       ], input.kind, (value) => { input.kind = value === "xlsx" ? "xlsx" : "csv"; this.render(); });
-      this.card(input.name, "File input", type, () => {
+      this.files.append(this.card(input.name, "File input", "table-cells", type, () => {
         graph.inputs = graph.inputs.filter((file) => file !== input);
+        disconnect(graph, input.name);
         this.render();
-      });
+      }));
     }
-    for (const step of graph.steps) {
+    for (const step of orderedSteps(graph)) {
       const spec = this.catalog?.operations.find(({ op }) => op === step.op);
       if (!spec) continue;
       const inputs = choices.filter(({ kind, value }) => spec.accepts.includes(kind) && value !== step.name + "." + spec.output);
       const connection = picker(spec.input + " for " + step.name, inputs, step.args[spec.input] ?? "",
         (value) => { step.args[spec.input] = value; });
-      this.card(spec.label, step.name + " · " + spec.output + " (" + spec.produces + ")", connection, () => {
+      this.steps.append(this.card(spec.label, step.name + " · " + spec.output + " (" + spec.produces + ")", "link", connection, () => {
         graph.steps = graph.steps.filter((node) => node !== step);
+        disconnect(graph, step.name + "." + spec.output);
         this.render();
-      });
+      }));
     }
     for (const [name, value] of Object.entries(graph.outputs)) {
       const connection = picker("Source for " + name, choices.filter(({ kind }) => kind === "text"), value,
         (next) => { graph.outputs[name] = next; });
-      this.card(name, "Saved result", connection, () => { delete graph.outputs[name]; this.render(); });
+      this.results.append(this.card(name, "Saved result", "arrow-down-tray", connection, () => {
+        delete graph.outputs[name];
+        this.render();
+      }));
     }
   }
 
@@ -197,18 +207,47 @@ export class WorkflowEditor {
     return sources;
   }
 
-  private card(title: string, detail: string, connection: HTMLLabelElement, remove: () => void) {
+  private card(title: string, detail: string, glyph: Icon, connection: HTMLLabelElement, remove: () => void) {
     const node = document.createElement("li");
     const name = document.createElement("strong");
-    name.append(icon("link"), title);
+    name.append(icon(glyph), title);
     const note = document.createElement("small");
     note.textContent = detail;
     const button = document.createElement("button");
     button.type = "button";
     iconAction(button, "x-mark", "Remove " + title, "Remove");
     button.addEventListener("click", remove);
-    node.append(name, note, connection, button);
-    this.graphView.append(node);
+    node.append(name, button, note, connection);
+    return node;
+  }
+}
+
+function orderedSteps(graph: Graph): Step[] {
+  const remaining = [...graph.steps];
+  const names = new Set(remaining.map((step) => step.name));
+  const placed = new Set<string>();
+  const order: Step[] = [];
+  while (remaining.length) {
+    const step = remaining.find((candidate) => Object.values(candidate.args).every((source) => {
+      const upstream = source.split(".", 1)[0] ?? "";
+      return !names.has(upstream) || placed.has(upstream);
+    }));
+    if (!step) return [...order, ...remaining];
+    order.push(step);
+    placed.add(step.name);
+    remaining.splice(remaining.indexOf(step), 1);
+  }
+  return order;
+}
+
+function disconnect(graph: Graph, source: string) {
+  for (const step of graph.steps) {
+    for (const [port, value] of Object.entries(step.args)) {
+      if (value === source) delete step.args[port];
+    }
+  }
+  for (const [name, value] of Object.entries(graph.outputs)) {
+    if (value === source) graph.outputs[name] = "";
   }
 }
 
