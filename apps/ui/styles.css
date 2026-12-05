@@ -123,12 +123,14 @@ button:disabled {
   font-weight: 700;
 }
 
-.draft {
+.draft,
+.report-text {
   white-space: pre-wrap;
 }
 
 .digest,
 .draft,
+.report-text,
 #demo-result {
   overflow-wrap: anywhere;
 }

@@ -195,6 +195,8 @@ On a non-root Linux account with a local Docker engine, run `make browser-import
 
 Choose `examples/sales-mapped.fixture.csv` to see MXN 0.09 and the headings matched to order ID, currency, and sale amount. The summary shows these headings when the import uses an alias or a different column order.
 
+After checking the result, open **Review report** and select **Download report (.txt)**. The file includes the exact total, source digest, original headings, source lines or worksheet rows, and calculation contract. Your browser controls where it saves the file.
+
 Generate an XLSX demo and a cached-formula example in a private temporary folder.
 
 ```sh

@@ -140,8 +140,9 @@ test("binds uploads to their receipts and validates the summary before rendering
   });
   assert.throws(() => parseImportReceipt({ status: "unavailable", retry_allowed: "true" }), /invalid response/);
   const summary = { rows: 2, total: "-0.09", currency: "MXN", source_sha256: "b".repeat(64) };
-  assert.deepEqual(parseImportReceipt({ status: "complete", summary }), {
-    status: "complete", rows: 2, total: "-0.09", digest: summary.source_sha256,
+  const report = "Sales summary\n\nTotal: MXN -0.09\n";
+  assert.deepEqual(parseImportReceipt({ status: "complete", summary, report }), {
+    status: "complete", rows: 2, total: "-0.09", digest: summary.source_sha256, report,
   });
   assert.throws(() => parseImportReceipt({ status: "unknown" }), /invalid response/);
   assert.throws(() => parseImportReceipt({ status: "complete" }), /invalid response/);
@@ -150,8 +151,11 @@ test("binds uploads to their receipts and validates the summary before rendering
     { total: 1 }, { total: "1e9" }, { total: "-0.00" }, { total: "0.09\n" },
     { source_sha256: null }, { source_sha256: "?" },
   ]) {
-    assert.throws(() => parseImportReceipt({ status: "complete", summary: { ...summary, ...change } }),
+    assert.throws(() => parseImportReceipt({ status: "complete", report, summary: { ...summary, ...change } }),
       /invalid response/);
+  }
+  for (const invalid of [undefined, {}, "", "  \n", "x".repeat(1025)]) {
+    assert.throws(() => parseImportReceipt({ status: "complete", summary, report: invalid }), /invalid response/);
   }
 });
 
@@ -161,8 +165,9 @@ test("mapped CSV receipts require three distinct normalized source headings", ()
     currency: "MXN", rows: 2, total: "0.09", source_sha256: "c".repeat(64),
     csv_contract: "synthetic-sales-csv-v2", source_columns: columns,
   };
-  assert.deepEqual(parseImportReceipt({ status: "complete", summary }), {
-    status: "complete", total: "0.09", rows: 2, digest: summary.source_sha256,
+  const report = "Sales summary\n\nTotal: MXN 0.09\n";
+  assert.deepEqual(parseImportReceipt({ status: "complete", summary, report }), {
+    status: "complete", total: "0.09", rows: 2, digest: summary.source_sha256, report,
     sourceColumns: { orderId: "folio_pedido", currency: "codigo_moneda", amount: "importe_venta" },
   });
   for (const change of [
@@ -175,7 +180,7 @@ test("mapped CSV receipts require three distinct normalized source headings", ()
     { source_columns: { ...columns, amount: "amount\n" } },
     { source_columns: { ...columns, amount: columns.order_id } },
   ]) {
-    assert.throws(() => parseImportReceipt({ status: "complete", summary: { ...summary, ...change } }),
+    assert.throws(() => parseImportReceipt({ status: "complete", report, summary: { ...summary, ...change } }),
       /invalid response/);
   }
 });

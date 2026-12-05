@@ -1,10 +1,21 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
+import { readFile } from "node:fs/promises";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 
 export const root = fileURLToPath(new URL("../../../", import.meta.url));
+
+export async function downloadSalesReport(page) {
+  const link = page.getByRole("link", { name: "Download report (.txt)" });
+  if (!(await link.isVisible())) {
+    await page.getByText("Review report", { exact: true }).press("Enter");
+  }
+  const [download] = await Promise.all([page.waitForEvent("download"), link.click()]);
+  assert.equal(download.suggestedFilename(), "sales-summary.txt");
+  return readFile(await download.path(), "utf8");
+}
 
 export function start(t, file, args, signal = "SIGTERM") {
   const child = spawn(file, args, { cwd: root, stdio: ["ignore", "pipe", "inherit"] });

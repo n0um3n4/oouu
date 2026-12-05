@@ -57,6 +57,7 @@ export type ImportReceipt =
     readonly total: string;
     readonly rows: number;
     readonly digest: string;
+    readonly report: string;
     readonly sourceColumns?: SalesSourceColumns;
   };
 
@@ -169,7 +170,9 @@ function parseSourceColumns(value: unknown): SalesSourceColumns {
 }
 
 export function parseImportReceipt(value: unknown): ImportReceipt {
-  const { status, summary, retry_allowed: retryAllowed, storage_exhausted: storageExhausted = false } = object(value);
+  const {
+    status, summary, report, retry_allowed: retryAllowed, storage_exhausted: storageExhausted = false,
+  } = object(value);
   if (status === "running") {
     if (typeof storageExhausted !== "boolean") {
       throw new InvalidReply();
@@ -192,16 +195,17 @@ export function parseImportReceipt(value: unknown): ImportReceipt {
     object(summary);
   if (currency !== "MXN" || typeof rows !== "number" || !Number.isInteger(rows) || rows < 1 || rows > 1000
       || typeof total !== "string" || !/^-?(0|[1-9][0-9]{0,16})\.[0-9]{2}$/.test(total) || total === "-0.00"
-      || typeof digest !== "string" || !/^[a-f0-9]{64}$/.test(digest)) {
+      || typeof digest !== "string" || !/^[a-f0-9]{64}$/.test(digest)
+      || typeof report !== "string" || report.length > 1024 || report.trim().length === 0) {
     throw new InvalidReply();
   }
   if (csvContract === "synthetic-sales-csv-v2") {
-    return { status, total, rows, digest, sourceColumns: parseSourceColumns(columns) };
+    return { status, total, rows, digest, report, sourceColumns: parseSourceColumns(columns) };
   }
   if (columns !== undefined) {
     throw new InvalidReply();
   }
-  return { status, total, rows, digest };
+  return { status, total, rows, digest, report };
 }
 
 export function parseDemoCatalogue(value: unknown): DemoTemplate[] {

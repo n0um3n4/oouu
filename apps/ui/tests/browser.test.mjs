@@ -12,7 +12,7 @@ import AxeBuilder from "@axe-core/playwright";
 import coverage from "istanbul-lib-coverage";
 import { chromium } from "playwright";
 import v8ToIstanbul from "v8-to-istanbul";
-import { demoLauncher, readPreviewSession, root, start } from "./browser-preview.mjs";
+import { demoLauncher, downloadSalesReport, readPreviewSession, root, start } from "./browser-preview.mjs";
 
 const dist = join(root, "apps", "ui", "dist");
 const fixture = join(root, "target", "debug", "sales_fixture");
@@ -82,6 +82,8 @@ async function exerciseImports(t, context, directory, report) {
   const file = page.getByLabel("Sales spreadsheet");
   const submit = page.getByRole("button", { name: "Summarize file" });
   const check = page.getByRole("button", { name: "Check import" });
+  const reportText = page.locator("#import-report-text");
+  const download = page.locator("#download-import-report");
   const message = (text) => page.getByText(text, { exact: true });
   assert.equal(await file.isVisible(), false);
   const pairingCode = page.getByLabel("Pairing code");
@@ -122,6 +124,7 @@ async function exerciseImports(t, context, directory, report) {
   assert.ok(await check.isVisible());
   assert.ok(await submit.isDisabled());
   assert.equal(await page.locator("#import-summary").isVisible(), false);
+  assert.equal(await download.getAttribute("href"), null);
   await page.unroute(receiptRoute);
   peer.end(`ok\n${JSON.stringify({
     currency: "MXN", total: "0.09", rows: 2, source_sha256: digest,
@@ -146,12 +149,21 @@ async function exerciseImports(t, context, directory, report) {
   const headings = ["folio_pedido", "codigo_moneda", "importe_venta"];
   assert.ok(await columns.isVisible());
   assert.deepEqual(await columns.locator("dd").allTextContents(), headings);
+  const expectedReport = [
+    "Sales summary", "", "Total: MXN 0.09", "Rows: 2", `Source SHA-256: ${digest}`,
+    "CSV lines: 2-3", "Contract: synthetic-sales-csv-v2", "Order ID column: folio_pedido",
+    "Currency column: codigo_moneda", "Sale amount column: importe_venta", "",
+  ].join("\n");
+  assert.equal(await downloadSalesReport(page), expectedReport);
+  assert.equal(await reportText.textContent(), expectedReport);
   await collectApplicationCoverage(page, origin, report);
   await page.coverage.startJSCoverage();
   await page.reload();
   await message("Sales summary verified.").waitFor();
   assert.equal(await page.locator("#import-digest").textContent(), digest);
   assert.deepEqual(await columns.locator("dd").allTextContents(), headings);
+  await page.getByText("Review report", { exact: true }).press("Enter");
+  assert.equal(await reportText.textContent(), expectedReport);
   await page.setViewportSize({ width: 375, height: 720 });
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   const { violations } = await new AxeBuilder({ page }).analyze();
@@ -164,6 +176,7 @@ async function exerciseImports(t, context, directory, report) {
   assert.ok(await submit.isEnabled());
   assert.equal(await check.isVisible(), false);
   assert.equal(await page.locator("#import-total").textContent(), "MXN 0.09");
+  assert.ok(await download.isVisible());
   await page.unroute(routePath);
 
   await page.route(routePath, (route) => route.abort());
@@ -190,6 +203,8 @@ async function exerciseImports(t, context, directory, report) {
   assert.ok(await submit.isDisabled());
   assert.equal(await page.locator("#import-summary").isVisible(), false);
   assert.deepEqual(await columns.locator("dd").allTextContents(), ["", "", ""]);
+  assert.equal(await download.getAttribute("href"), null);
+  assert.equal(await reportText.textContent(), "");
   await collectApplicationCoverage(page, origin, report);
 }
 

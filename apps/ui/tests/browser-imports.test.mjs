@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright";
-import { demoLauncher, previewLauncher, readPreviewSession, root, start } from "./browser-preview.mjs";
+import { demoLauncher, downloadSalesReport, previewLauncher, readPreviewSession, root, start } from "./browser-preview.mjs";
 
 const crashFixture = ["-B", "-m", "apps.ui.tests.import_crash_fixture"];
 const csv = join(root, "examples", "sales-previous.fixture.csv");
@@ -166,6 +166,12 @@ async function checkRecoveredImports(t, python, directory, state, competingState
   const digest = createHash("sha256").update(contents).digest("hex");
   assert.equal(await summarize(recovered, selected), "Sales summary verified.");
   await assertSummary(recovered, "0.09", digest, mappedHeadings);
+  const report = await downloadSalesReport(recovered);
+  assert.equal(report, [
+    "Sales summary", "", "Total: MXN 0.09", "Rows: 2", `Source SHA-256: ${digest}`,
+    "CSV lines: 2-3", "Contract: synthetic-sales-csv-v2", "Order ID column: folio_pedido",
+    "Currency column: codigo_moneda", "Sale amount column: importe_venta", "",
+  ].join("\n"));
   await preview.stop();
   unlinkSync(selected);
 
@@ -173,15 +179,19 @@ async function checkRecoveredImports(t, python, directory, state, competingState
   const page = await pair(browser, restarted, foreign);
   await assertSummary(page, "0.09", digest, mappedHeadings);
   assert.equal(await page.getByLabel("Sales spreadsheet").inputValue(), "");
-  t.diagnostic("Reopened the verified CSV total, source digest, and column headings after restart");
+  assert.equal(await downloadSalesReport(page), report);
+  t.diagnostic("Downloaded the same verified CSV report before and after restart");
   assert.equal(await summarize(page, xlsx), "Sales summary verified.");
   await assertSummary(page, "0.09", createHash("sha256").update(readFileSync(xlsx)).digest("hex"));
+  const workbookReport = await downloadSalesReport(page);
+  assert.match(workbookReport, /\nWorksheet: Sales\nWorksheet rows: 2-3\nContract: synthetic-sales-xlsx-v1\n/);
   const ambiguous = {
     name: "ambiguous.csv", mimeType: "text/csv", buffer: Buffer.from("folio_pedido,order_id,moneda\na,b,MXN\n"),
   };
   for (const unsupported of [cached, ambiguous]) {
     assert.equal(await summarize(page, unsupported), "Could not verify a summary. Check the spreadsheet format and values.");
     assert.equal(await page.locator("#import-summary").isVisible(), false);
+    assert.equal(await page.locator("#download-import-report").getAttribute("href"), null);
   }
   assert.equal(await page.locator("#runs > li").count(), 0);
   assert.deepEqual([...foreign], []);

@@ -53,6 +53,9 @@ const importColumnFields = {
   currency: element("import-currency-column", HTMLElement),
   amount: element("import-amount-column", HTMLElement),
 };
+const importReport = element("import-report", HTMLDetailsElement);
+const importReportText = element("import-report-text", HTMLPreElement);
+const downloadImportReport = element("download-import-report", HTMLAnchorElement);
 const importMessages = {
   running: "Import is running. Check again in a moment.",
   complete: "Sales summary verified.",
@@ -160,12 +163,29 @@ async function perform(action: () => Promise<void>, failure: string) {
   }
 }
 
+function updateImportReport(report?: string) {
+  const previous = downloadImportReport.getAttribute("href");
+  if (previous !== null) {
+    URL.revokeObjectURL(previous);
+  }
+  importReportText.textContent = report ?? "";
+  if (report === undefined) {
+    importReport.open = false;
+    downloadImportReport.removeAttribute("href");
+    downloadImportReport.removeAttribute("download");
+    return;
+  }
+  downloadImportReport.href = URL.createObjectURL(new Blob([report], { type: "text/plain;charset=utf-8" }));
+  downloadImportReport.download = "sales-summary.txt";
+}
+
 function clearImportSummary() {
   importSummary.hidden = true;
   importColumns.hidden = true;
   for (const field of [...Object.values(importFields), ...Object.values(importColumnFields)]) {
     field.textContent = "";
   }
+  updateImportReport();
 }
 
 function setImportKey(key?: string) {
@@ -200,6 +220,7 @@ async function checkImport(token: string, key: string) {
         importColumnFields.currency.textContent = columns.currency;
         importColumnFields.amount.textContent = columns.amount;
       }
+      updateImportReport(receipt.report);
       importSummary.hidden = false;
     }
     importSubmit.disabled = receipt.status === "unavailable" && !receipt.retryAllowed;
