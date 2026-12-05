@@ -10,6 +10,7 @@ mod session;
 mod setup;
 mod task_activity;
 mod task_runner;
+mod task_schedules;
 mod workflows;
 
 use std::convert::Infallible;
@@ -357,6 +358,17 @@ impl LocalService {
             }
             return match &self.tasks {
                 Some(tasks) => action.reply(tasks.clone(), request).await,
+                None => library::unavailable(),
+            };
+        }
+        if let Some(action) =
+            path.and_then(|path| task_schedules::ScheduleRequest::parse(request.method(), path))
+        {
+            if !bearer(headers).is_some_and(|token| self.session.authorizes(token, now)) {
+                return unauthorized();
+            }
+            return match &self.library {
+                Some(library) => action.reply(library.clone(), request).await,
                 None => library::unavailable(),
             };
         }

@@ -285,3 +285,5 @@ crates/api/src/task_activity.rs
 apps/ui/src/task_library.ts
 apps/ui/src/task_activity.ts
 crates/core/src/schedule.rs
+crates/api/src/task_schedules.rs
+crates/core/src/journal/task_schedules.rs

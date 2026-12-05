@@ -2,7 +2,7 @@ use std::error::Error;
 use std::io;
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use oouu_core::artifact::ArtifactStore;
 use oouu_core::journal::imports::ImportCompletion;
@@ -43,11 +43,28 @@ impl TaskRunner {
         state.library.recover_task_runs(now())?;
         let (stop, mut stopping) = watch::channel(false);
         let job = tokio::spawn(async move {
+            let mut next_schedule = Instant::now();
             loop {
+                let check_schedule = Instant::now() >= next_schedule;
+                if check_schedule {
+                    next_schedule = Instant::now() + Duration::from_secs(15);
+                }
                 let local = state.clone();
                 let imports = imports.clone();
                 let runtime = tokio::runtime::Handle::current();
                 let processed = tokio::task::spawn_blocking(move || {
+                    if check_schedule {
+                        for _ in 0..16 {
+                            match local.library.admit_scheduled(now()) {
+                                Ok(true) => {}
+                                Ok(false) => break,
+                                Err(error) => {
+                                    eprintln!("Could not schedule work. {error}");
+                                    break;
+                                }
+                            }
+                        }
+                    }
                     let Some(work) = local.library.claim_run(&local.snapshots, now())? else {
                         return Ok::<_, LibraryError>(false);
                     };
