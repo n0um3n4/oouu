@@ -44,7 +44,7 @@ async function stallRun(t, directory) {
 
 async function collectApplicationCoverage(page, origin, report) {
   const entries = await page.coverage.stopJSCoverage();
-  for (const script of ["app.js", "model_downloads.js", "icons.js", "workflow_editor.js", "task_library.js", "task_activity.js"]) {
+  for (const script of ["app.js", "model_downloads.js", "icons.js", "workflow_editor.js", "task_library.js", "task_activity.js", "task_schedule.js"]) {
     const entry = entries.find(({ url }) => url === `${origin}/${script}`);
     assert.ok(entry?.source, `Chromium did not report ${script}`);
     const converter = v8ToIstanbul(join(dist, script), 0, { source: entry.source });
@@ -647,6 +647,19 @@ test("Chromium pairs, reviews, cancels and safely recovers from errors", { timeo
   assert.equal(log.suggestedFilename(), "task-activity.txt");
   await demoPage.getByLabel("Find a run").fill("Weekly");
   assert.equal(await activity.locator("#task-activity-list > li").count(), 1);
+  await copy.getByRole("button", { name: "Repeat", exact: true }).click();
+  const schedule = demoPage.locator("#task-schedule");
+  await schedule.getByLabel("Repeat every").selectOption("monthly");
+  await schedule.getByLabel("Day of the month").fill("31");
+  await schedule.getByLabel("Time zone").fill("UTC");
+  await schedule.getByRole("button", { name: "Preview dates" }).click();
+  await schedule.locator("#schedule-next > li").nth(2).waitFor();
+  await schedule.getByRole("button", { name: "Save repeat" }).click();
+  await schedule.getByText("Repeat saved.", { exact: true }).waitFor();
+  await schedule.getByRole("button", { name: "Pause repeat" }).click();
+  await schedule.getByText("Repeats are paused.", { exact: true }).waitFor();
+  await schedule.getByRole("button", { name: "Resume repeat" }).click();
+  await schedule.getByText("Next run", { exact: true }).waitFor();
   await collectApplicationCoverage(demoPage, demo.origin, report);
   await demo.stop();
   const restored = execFileSync(fixture, ["copy-state", stateDirectory, directory], {

@@ -7,6 +7,7 @@ import { attachModelDownload } from "./model_downloads.js";
 import type { DownloadRequest } from "./model_downloads.js";
 import { icon, iconAction } from "./icons.js";
 import { TaskActivity } from "./task_activity.js";
+import { TaskSchedule } from "./task_schedule.js";
 import { TaskLibrary } from "./task_library.js";
 import { WorkflowEditor } from "./workflow_editor.js";
 import type { WorkspaceRequest } from "./workflow_editor.js";
@@ -166,7 +167,8 @@ const workspaceRequest: WorkspaceRequest = (path, data, headers) => {
 };
 const workflowEditor = new WorkflowEditor(workspaceRequest);
 const taskActivity = new TaskActivity(workspaceRequest);
-new TaskLibrary(workspaceRequest, workflowEditor, (task) => taskActivity.start(task));
+const taskSchedule = new TaskSchedule(workspaceRequest);
+new TaskLibrary(workspaceRequest, workflowEditor, (task) => taskActivity.start(task), (task) => taskSchedule.open(task));
 
 async function perform(action: () => Promise<void>, failure: string) {
   if (runControls.disabled) {

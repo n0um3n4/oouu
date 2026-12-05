@@ -42,6 +42,14 @@ Open **Task library**, choose **Templates**, then select **Use template**. Your 
 
 Use **Edit** to rename a task or give it tags such as *Weekly* and *Sales*. You can **Make a copy** to try a variation or **Save as template** to reuse its steps. Open **Workflows** to connect steps or import and export an `.oouu` script. [Sample sales workflow](examples/oouu/sales-to-email.oouu)
 
+## Repeat a task
+
+In **My tasks**, select **Repeat**. Choose a daily, weekly, or monthly time and preview the next dates before saving. A monthly repeat on the 31st runs on the last day in shorter months.
+
+oouu runs your repeats even when the browser is closed. Keep oouu running and use the same saved history folder between starts. After sleep or shutdown, oouu catches up on the latest missed repeat. Earlier missed times appear in **Activity**.
+
+When you attach a file, select **Reuse this file in future runs** to keep using it. Otherwise, open **Activity** when the repeat is due to attach a fresh file.
+
 ## Download a model for evaluation
 
 Use `make browser-setup` as your start command after installing the packages above. Open the address from the terminal and pair your browser.

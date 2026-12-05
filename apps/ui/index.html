@@ -116,6 +116,38 @@
             </div>
           </form>
         </details>
+        <section id="task-schedule" class="workspace-panel" aria-labelledby="schedule-title" hidden>
+          <h2 id="schedule-title"></h2>
+          <p>Repeats run while oouu is running, even with the browser closed. After a break, oouu catches up on the latest missed run.</p>
+          <form id="schedule-form">
+            <div class="workflow-tools">
+              <label for="schedule-frequency">Repeat every</label>
+              <select id="schedule-frequency">
+                <option value="daily">Day</option><option value="weekly">Week</option><option value="monthly">Month</option>
+              </select>
+              <label>Time <input type="time" id="schedule-time" required></label>
+              <label>Time zone <input id="schedule-zone" required maxlength="80"></label>
+            </div>
+            <fieldset id="schedule-weekdays">
+              <legend>Repeat on</legend>
+              <div class="weekday-options">
+                <label><input type="checkbox" value="1">Mon</label><label><input type="checkbox" value="2">Tue</label>
+                <label><input type="checkbox" value="3">Wed</label><label><input type="checkbox" value="4">Thu</label>
+                <label><input type="checkbox" value="5">Fri</label><label><input type="checkbox" value="6">Sat</label>
+                <label><input type="checkbox" value="7">Sun</label>
+              </div>
+            </fieldset>
+            <label id="schedule-month" hidden>Day of the month <input type="number" id="schedule-month-day" min="1" max="31" value="1"></label>
+            <div class="workflow-tools">
+              <button type="submit" id="schedule-preview"><svg class="icon" aria-hidden="true"><use href="#icon-eye"></use></svg>Preview dates</button>
+              <button type="submit">Save repeat</button>
+              <button type="button" id="schedule-pause"><svg class="icon" aria-hidden="true"><use href="#icon-pause"></use></svg>Pause repeat</button>
+              <button type="button" id="schedule-resume"><svg class="icon" aria-hidden="true"><use href="#icon-play"></use></svg>Resume repeat</button>
+            </div>
+          </form>
+          <p id="schedule-status" role="status"></p>
+          <ol id="schedule-next"></ol>
+        </section>
         <details id="task-activity" class="workspace-panel">
           <summary>Activity</summary>
           <label>Find a run <input type="search" id="task-activity-filter"></label>
