@@ -134,6 +134,8 @@ class SalesMappingEvaluationTests(unittest.TestCase):
         })
         review = report["header_review"]
         self.assertEqual(review["policy"], "sales-header-evidence-v1")
+        policy = mapping.ROOT / "tools" / "sales-header-evidence-v1.json"
+        self.assertEqual(review["policy_sha256"], sha256(policy.read_bytes()).hexdigest())
         self.assertEqual(review["initial_pass"]["by_split"], {
             "development": {"supported_cases": 2, "unsupported_cases": 0, "raw_proposals": 2,
                             "wrong_raw_proposals": 1, "checked_proposals": 1, "wrong_checked_proposals": 0},

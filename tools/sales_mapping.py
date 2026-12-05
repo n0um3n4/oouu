@@ -3,6 +3,7 @@
 from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import StrEnum
+from hashlib import sha256
 import json
 from pathlib import Path
 
@@ -17,7 +18,9 @@ class SalesField(StrEnum):
     AMOUNT = "amount"
 
 
-_HEADER_ALIASES = json.loads(Path(__file__).with_name(f"{HEADER_POLICY}.json").read_text(encoding="utf-8"))
+_POLICY_BYTES = Path(__file__).with_name(f"{HEADER_POLICY}.json").read_bytes()
+HEADER_POLICY_SHA256 = sha256(_POLICY_BYTES).hexdigest()
+_HEADER_ALIASES = json.loads(_POLICY_BYTES)
 
 
 @dataclass(frozen=True)

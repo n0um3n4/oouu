@@ -20,6 +20,23 @@ from scripts.smoke_local_model import (
 )
 
 
+def benchmark_conditions(held_out_passes: int) -> dict[str, object]:
+    return {
+        "network_interfaces": ["lo"],
+        "completion_network_namespace": "private",
+        "process_per_case": True,
+        "held_out_passes": held_out_passes,
+        "context_tokens": CONTEXT_TOKENS,
+        "generation_limit": GENERATION_LIMIT,
+        "threads": THREADS,
+        "completion_timeout_seconds": COMPLETION_TIMEOUT_SECONDS,
+        "stdout_limit_bytes": MAX_COMPLETION_BYTES,
+        "stderr_limit_bytes": MAX_DIAGNOSTIC_BYTES,
+        "gpu_layers": 0,
+        "temperature": 0,
+    }
+
+
 def benchmark(
     archive: Path, model: Path, *, candidate: CpuCandidate = CpuCandidate.SMALL,
     held_out_passes: int = 1, language: MappingLanguage = MappingLanguage.ENGLISH,
@@ -54,20 +71,7 @@ def benchmark(
             "kernel_release": system.release,
             "logical_cpus_available": len(os.sched_getaffinity(0)),
         },
-        "conditions": {
-            "network_interfaces": interfaces,
-            "completion_network_namespace": "private",
-            "process_per_case": True,
-            "held_out_passes": held_out_passes,
-            "context_tokens": CONTEXT_TOKENS,
-            "generation_limit": GENERATION_LIMIT,
-            "threads": THREADS,
-            "completion_timeout_seconds": COMPLETION_TIMEOUT_SECONDS,
-            "stdout_limit_bytes": MAX_COMPLETION_BYTES,
-            "stderr_limit_bytes": MAX_DIAGNOSTIC_BYTES,
-            "gpu_layers": 0,
-            "temperature": 0,
-        },
+        "conditions": benchmark_conditions(held_out_passes),
         "measurements": {
             "elapsed_ms": elapsed // 1_000_000,
             "max_waited_child_rss_kib": peak_child_kib,

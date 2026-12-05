@@ -61,6 +61,10 @@ class CpuCandidate(StrEnum):
     REFERENCE = "qwen2.5-1.5b-q4-k-m"
 
 
+def read_candidate_manifest(candidate: CpuCandidate) -> dict[str, object]:
+    return json.loads((CATALOG / f"{candidate.value}.json").read_text(encoding="utf-8"))
+
+
 @dataclass(frozen=True)
 class CpuLaunchTools:
     unshare: str
@@ -197,7 +201,7 @@ def local_cpu_backend(
     if (platform.system(), platform.machine()) != ("Linux", "x86_64"):
         raise ValueError("the pinned backend smoke requires Linux x86_64")
     launch_tools = CpuLaunchTools.from_host()
-    manifest = json.loads((CATALOG / f"{candidate.value}.json").read_text(encoding="utf-8"))
+    manifest = read_candidate_manifest(candidate)
 
     with ExitStack() as stage:
         try:

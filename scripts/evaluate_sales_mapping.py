@@ -12,7 +12,9 @@ import re
 from typing import TypedDict
 
 from scripts.smoke_local_model import BACKEND, BACKEND_SHA256, ROOT, CpuCandidate, LocalCpuBackend, local_cpu_backend
-from tools.sales_mapping import HEADER_POLICY, UNKNOWN, SalesField, UniqueHeader, check_proposal, inspect_header
+from tools.sales_mapping import (
+    HEADER_POLICY, HEADER_POLICY_SHA256, UNKNOWN, SalesField, UniqueHeader, check_proposal, inspect_header,
+)
 
 
 MAX_HELD_OUT_PASSES = 3
@@ -83,6 +85,18 @@ class PreparedTrial:
     case: MappingCase
     prompt: str
     grammar: str
+
+
+@dataclass(frozen=True)
+class PreparedCorpus:
+    language: MappingLanguage
+    inputs: tuple[PreparedTrial, ...]
+    corpus_sha256: str
+    prompt_grammar_sha256: str
+
+    @property
+    def held_out(self) -> tuple[PreparedTrial, ...]:
+        return tuple(trial for trial in self.inputs if trial.case.split is Split.HELD_OUT)
 
 
 class TrialResult(TypedDict):
@@ -158,6 +172,19 @@ def grammar_for(columns: Sequence[str]) -> str:
     return "root ::= " + " | ".join(alternatives)
 
 
+def prepare_corpus(language: MappingLanguage) -> PreparedCorpus:
+    data = CORPORA[language].read_bytes()
+    inputs = tuple(
+        PreparedTrial(case, prompt_for(case.columns, case.field, language=language), grammar_for(case.columns))
+        for case in load_cases(data)
+    )
+    prompt_grammar = json.dumps(
+        [(trial.case.id, trial.prompt, trial.grammar) for trial in inputs],
+        ensure_ascii=False, separators=(",", ":"),
+    ).encode("utf-8")
+    return PreparedCorpus(language, inputs, sha256(data).hexdigest(), sha256(prompt_grammar).hexdigest())
+
+
 def read_column_answer(stdout: str, prompt: str, columns: Sequence[str]) -> str | None:
     _, marker, candidate = stdout.partition(prompt)
     try:
@@ -174,13 +201,17 @@ def read_column_answer(stdout: str, prompt: str, columns: Sequence[str]) -> str 
     return observed
 
 
+def grade_observation(observed: str | None, expected: str) -> Outcome:
+    if observed is None:
+        return Outcome.INVALID_OUTPUT
+    if observed == expected:
+        return Outcome.CORRECT_ABSTENTION if observed == UNKNOWN else Outcome.CORRECT_MAPPING
+    return Outcome.UNNECESSARY_ABSTENTION if observed == UNKNOWN else Outcome.WRONG_MAPPING
+
+
 def grade(stdout: str, prompt: str, columns: Sequence[str], expected: str) -> tuple[Outcome, str | None]:
     observed = read_column_answer(stdout, prompt, columns)
-    if observed is None:
-        return Outcome.INVALID_OUTPUT, None
-    if observed == expected:
-        return (Outcome.CORRECT_ABSTENTION if observed == UNKNOWN else Outcome.CORRECT_MAPPING), observed
-    return (Outcome.UNNECESSARY_ABSTENTION if observed == UNKNOWN else Outcome.WRONG_MAPPING), observed
+    return grade_observation(observed, expected), observed
 
 
 def run_trials(backend: LocalCpuBackend, inputs: Sequence[PreparedTrial]) -> list[TrialResult]:
@@ -232,51 +263,27 @@ def review_headers(
     return {"by_split": by_split, "trials": decisions}
 
 
-def evaluate(
-    archive: Path, model: Path, *, candidate: CpuCandidate = CpuCandidate.SMALL,
-    held_out_passes: int = 1, language: MappingLanguage = MappingLanguage.ENGLISH,
+def grading_evidence(
+    corpus: PreparedCorpus, trials: list[TrialResult], repeats: list[list[TrialResult]],
 ) -> dict[str, object]:
-    if type(held_out_passes) is not int or not 1 <= held_out_passes <= MAX_HELD_OUT_PASSES:
-        raise ValueError(f"held-out passes must be an integer from 1 to {MAX_HELD_OUT_PASSES}")
-    language = MappingLanguage(language)
-    data = CORPORA[language].read_bytes()
-    inputs = [
-        PreparedTrial(case, prompt_for(case.columns, case.field, language=language), grammar_for(case.columns))
-        for case in load_cases(data)
-    ]
-    held_out = [trial for trial in inputs if trial.case.split is Split.HELD_OUT]
-    prompt_grammar = json.dumps(
-        [(trial.case.id, trial.prompt, trial.grammar) for trial in inputs],
-        ensure_ascii=False, separators=(",", ":"),
-    ).encode("utf-8")
-    with local_cpu_backend(archive, model, candidate=candidate) as backend:
-        trials = run_trials(backend, inputs)
-        repeats = [run_trials(backend, held_out) for _ in range(held_out_passes - 1)]
-        manifest = backend.manifest
-    report: dict[str, object] = {
-        "scope": "synthetic constrained column mapping; candidate evaluation only",
-        "language": language,
-        "corpus_sha256": sha256(data).hexdigest(),
-        "prompt_grammar_sha256": sha256(prompt_grammar).hexdigest(),
-        "backend": BACKEND,
-        "backend_archive_sha256": BACKEND_SHA256,
-        "model_revision": manifest["revision"],
-        "model_sha256": manifest["sha256"],
+    held_out = corpus.held_out
+    evidence: dict[str, object] = {
         "counts": {split: outcome_counts(trial for trial in trials if trial["split"] is split) for split in Split},
         "trials": trials,
         "header_review": {
             "policy": HEADER_POLICY,
-            "initial_pass": review_headers(inputs, trials, language),
+            "policy_sha256": HEADER_POLICY_SHA256,
+            "initial_pass": review_headers(corpus.inputs, trials, corpus.language),
             "additional_held_out_passes": [
-                {"pass_number": number, **review_headers(held_out, group, language)}
+                {"pass_number": number, **review_headers(held_out, group, corpus.language)}
                 for number, group in enumerate(repeats, start=2)
             ],
         },
     }
     if repeats:
         baseline = {trial["id"]: trial for trial in trials if trial["split"] is Split.HELD_OUT}
-        report["held_out_repeatability"] = {
-            "passes": held_out_passes,
+        evidence["held_out_repeatability"] = {
+            "passes": len(repeats) + 1,
             "cases_per_pass": len(held_out),
             "changed_case_ids": sorted({trial["id"] for group in repeats for trial in group
                                         if trial != baseline[trial["id"]]}),
@@ -285,7 +292,31 @@ def evaluate(
                 for number, group in enumerate(repeats, start=2)
             ],
         }
-    return report
+    return evidence
+
+
+def evaluate(
+    archive: Path, model: Path, *, candidate: CpuCandidate = CpuCandidate.SMALL,
+    held_out_passes: int = 1, language: MappingLanguage = MappingLanguage.ENGLISH,
+) -> dict[str, object]:
+    if type(held_out_passes) is not int or not 1 <= held_out_passes <= MAX_HELD_OUT_PASSES:
+        raise ValueError(f"held-out passes must be an integer from 1 to {MAX_HELD_OUT_PASSES}")
+    corpus = prepare_corpus(MappingLanguage(language))
+    with local_cpu_backend(archive, model, candidate=candidate) as backend:
+        trials = run_trials(backend, corpus.inputs)
+        repeats = [run_trials(backend, corpus.held_out) for _ in range(held_out_passes - 1)]
+        manifest = backend.manifest
+    return {
+        "scope": "synthetic constrained column mapping; candidate evaluation only",
+        "language": corpus.language,
+        "corpus_sha256": corpus.corpus_sha256,
+        "prompt_grammar_sha256": corpus.prompt_grammar_sha256,
+        "backend": BACKEND,
+        "backend_archive_sha256": BACKEND_SHA256,
+        "model_revision": manifest["revision"],
+        "model_sha256": manifest["sha256"],
+        **grading_evidence(corpus, trials, repeats),
+    }
 
 
 def main() -> None:
