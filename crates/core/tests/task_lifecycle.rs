@@ -280,3 +280,176 @@ fn records_ambiguous_watched_files_and_respects_pause_and_disconnect() {
         1
     );
 }
+
+#[test]
+fn deletes_finished_runs_and_keeps_the_external_occurrence_identity() {
+    let state = TestState::new();
+    let library = &state.library;
+    let task = state.task();
+    let first = library
+        .set_task_schedule(task.id, task.revision, &schedule(), 0)
+        .unwrap()[0];
+    assert!(library.admit_scheduled(first).unwrap());
+    let run = library.recent_runs(i64::MAX).unwrap().remove(0).id;
+    state
+        .attach(run, "orders", "week.csv", SALES, false)
+        .unwrap();
+    let work = library.claim_run(&state.snapshots, first).unwrap().unwrap();
+    let output = work
+        .admitted
+        .execute(|_| unreachable!(), |_, _| true)
+        .unwrap();
+    let artifact = state
+        .results
+        .publish(&serde_json::to_vec(&output).unwrap())
+        .unwrap();
+    library.finish_run(run, Ok(artifact.id), first).unwrap();
+    library.delete_finished_run(run).unwrap();
+    library
+        .collect_removed_task_blobs(&state.snapshots, &state.results)
+        .unwrap();
+    assert!(state.results.read(artifact.id).is_err());
+    assert!(library.details(run, &state.results).is_err());
+    library
+        .set_task_schedule(task.id, task.revision, &schedule(), 0)
+        .unwrap();
+    assert!(library.admit_scheduled(first).unwrap());
+    assert!(library.recent_runs(i64::MAX).unwrap().is_empty());
+}
+
+#[test]
+fn protects_reused_inputs_and_refuses_replays_of_deleted_manual_runs() {
+    let state = TestState::new();
+    let library = &state.library;
+    let task = state.task();
+    let run = library.start_run(task.id, &key(1), 0).unwrap();
+    state
+        .attach(run, "orders", "week.csv", SALES, true)
+        .unwrap();
+    assert!(library.claim_run(&state.snapshots, 1).unwrap().is_some());
+    library.cancel_run(run, 1).unwrap();
+    library
+        .finish_run(run, Err("The worker stopped."), 2)
+        .unwrap();
+    assert_eq!(
+        library.details(run, &state.results).unwrap().run.state,
+        "cancelled"
+    );
+    library.delete_finished_run(run).unwrap();
+    assert!(matches!(
+        library.start_run(task.id, &key(1), 2),
+        Err(LibraryError::Missing)
+    ));
+    library
+        .collect_removed_task_blobs(&state.snapshots, &state.results)
+        .unwrap();
+    assert_eq!(
+        state
+            .snapshots
+            .read(oouu_core::artifact::ArtifactId::of(SALES))
+            .unwrap(),
+        SALES
+    );
+    let again = library.start_run(task.id, &key(2), 3).unwrap();
+    assert!(
+        library
+            .details(again, &state.results)
+            .unwrap()
+            .needs
+            .is_empty()
+    );
+    library.archive(task.id).unwrap();
+    assert!(
+        library
+            .update(task.id, task.revision, definition())
+            .is_err()
+    );
+    assert!(
+        library
+            .set_task_schedule(task.id, task.revision, &schedule(), 0)
+            .is_err()
+    );
+    assert!(
+        library
+            .configure_watch(task.id, task.revision, "orders", "week")
+            .is_err()
+    );
+}
+
+#[test]
+fn keeps_due_work_pending_when_all_task_slots_are_in_use() {
+    let state = TestState::new();
+    for index in 0..16 {
+        let task = state.task();
+        state.library.start_run(task.id, &key(index), 0).unwrap();
+    }
+    let next = state.task();
+    let due = state
+        .library
+        .set_task_schedule(next.id, next.revision, &schedule(), 0)
+        .unwrap()[0];
+    assert!(!state.library.admit_scheduled(due).unwrap());
+    assert_eq!(
+        state
+            .library
+            .task_schedule(next.id)
+            .unwrap()
+            .unwrap()
+            .next_at,
+        Some(due)
+    );
+}
+
+#[test]
+fn waits_for_all_typed_inputs_and_keeps_a_paused_watch_grant_inactive() {
+    let state = TestState::new();
+    let library = &state.library;
+    let mut source = definition();
+    source.source = source
+        .source
+        .replace("input orders: csv", "input orders: csv\ninput totals: xlsx");
+    let task = library.create(source, false).unwrap();
+    let template = library.create(definition(), true).unwrap();
+    library.connect_folder("10:21").unwrap();
+    assert!(
+        library
+            .configure_watch(template.id, template.revision, "orders", "sales-")
+            .is_err()
+    );
+    library
+        .configure_watch(task.id, task.revision, "totals", "totals-")
+        .unwrap();
+    let due = library
+        .set_task_schedule(task.id, task.revision, &schedule(), 0)
+        .unwrap()[0];
+    assert!(library.admit_scheduled(due).unwrap());
+    let waiting = library.waiting_watches().unwrap().pop().unwrap();
+    assert_eq!(waiting.suffix, ".xlsx");
+    state
+        .attach(waiting.run, "orders", "orders.csv", SALES, false)
+        .unwrap();
+    assert!(library.claim_run(&state.snapshots, due).unwrap().is_none());
+    library.pause_task_schedule(task.id).unwrap();
+    library
+        .log_folder_wait(&waiting, "This message should never be recorded.", due)
+        .unwrap();
+    assert!(library.waiting_watches().unwrap().is_empty());
+    assert!(
+        library
+            .details(waiting.run, &state.results)
+            .unwrap()
+            .events
+            .iter()
+            .all(|event| !event.message.contains("never"))
+    );
+    state
+        .attach(
+            waiting.run,
+            "totals",
+            "totals.xlsx",
+            b"synthetic-workbook",
+            false,
+        )
+        .unwrap();
+    assert!(library.claim_run(&state.snapshots, due).unwrap().is_some());
+}
