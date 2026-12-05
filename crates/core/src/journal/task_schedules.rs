@@ -115,6 +115,15 @@ impl Library {
 
     pub fn admit_scheduled(&self, now: i64) -> Result<bool, LibraryError> {
         let mut connection = open_control(&self.path)?;
+        let ready = connection.query_row(
+            "SELECT EXISTS(SELECT 1 FROM task_schedules JOIN task_library ON task_id = task_library.id
+             WHERE next_at <= ?1 AND archived = 0)",
+            [now],
+            |row| row.get::<_, bool>(0),
+        )?;
+        if !ready {
+            return Ok(false);
+        }
         let write = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let row = write.query_row(
             "SELECT task_id, revision, next_at, rule FROM task_schedules JOIN task_library ON task_id = task_library.id
@@ -185,8 +194,29 @@ fn decode(value: &str) -> Result<ScheduleRule, LibraryError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::artifact::ArtifactStore;
     use crate::journal::{RunJournal, library::Definition, queue::RequestKey};
     use crate::schedule::Repeat;
+
+    #[test]
+    fn idle_dispatchers_return_while_another_connection_is_writing() {
+        let root = tempfile::tempdir().unwrap();
+        let database = root.path().join("runs.sqlite3");
+        let mut journal = RunJournal::open(&database).unwrap();
+        let library = Library::new(&database);
+        let artifacts = ArtifactStore::open(root.path()).unwrap();
+        let snapshots = ArtifactStore::open_snapshots(root.path()).unwrap();
+        let mut writer = open_control(&database).unwrap();
+        let writing = writer
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .unwrap();
+
+        assert!(journal.dispatch_next_demo(&artifacts).unwrap().is_none());
+        assert!(library.claim_run(&snapshots, 0).unwrap().is_none());
+        assert!(!library.admit_scheduled(0).unwrap());
+
+        writing.rollback().unwrap();
+    }
 
     #[test]
     fn catches_up_once_with_pinned_revision_and_skips_overlap() {

@@ -211,6 +211,15 @@ impl RunJournal {
     }
 
     fn claim_demo(&mut self) -> Result<Option<ClaimedDemo<'_>>, JournalError> {
+        let ready = self.connection.query_row(
+            "SELECT EXISTS(SELECT 1 FROM demo_jobs JOIN runs ON runs.id = demo_jobs.run_id
+             WHERE demo_jobs.claimed = 0 AND runs.state = 'running')",
+            [],
+            |row| row.get::<_, bool>(0),
+        )?;
+        if !ready {
+            return Ok(None);
+        }
         let transaction = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;

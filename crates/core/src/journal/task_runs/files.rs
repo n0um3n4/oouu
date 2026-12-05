@@ -130,6 +130,14 @@ impl Library {
 
     pub fn claim_run(&self, store: &ArtifactStore, now: i64) -> Result<Option<Work>, LibraryError> {
         let mut connection = open_control(&self.path)?;
+        let ready = connection.query_row(
+            "SELECT EXISTS(SELECT 1 FROM task_runs WHERE state = 'queued')",
+            [],
+            |row| row.get::<_, bool>(0),
+        )?;
+        if !ready {
+            return Ok(None);
+        }
         let write = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let Some(id) = write
             .query_row(
