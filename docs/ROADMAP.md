@@ -114,6 +114,8 @@ The Linux preview launcher can check host prerequisites before building assets. 
 
 The paired Linux setup view shows the storage check and Docker prerequisites for spreadsheet imports. It displays the launcher's remediation when a check is blocked and keeps the bundled demos available. [Setup demo](../README.md#local-browser-preview)
 
+The setup view also shows the preview process's Linux memory estimate and visible cgroup headroom alongside the pinned evaluation candidates' exact file sizes and license IDs. Candidate qualification remains an independent release gate. [Model strategy](MODEL_STRATEGY.md)
+
 Before an invited Linux x86-64 CPU pilot, qualify a model on a reviewed task corpus and verify production model and data worker scheduling, cancellation, recovery and resource admission. The pilot also needs guided setup, accessibility and backup recovery on a clean supported host. Signed distribution, upgrade and rollback evidence, additional platform qualification and observed pilot use remain release work.
 
 The [Linux Compose fixture check](../quality/linux-compose-preview-smoke.json) ran that workflow in two offline containers and verified replay from a fresh Rust container. The paired developer browser shows saved totals, evidence, and draft emails. It requests durable cancellation for active runs. On Linux, the [preview command](../README.md#local-browser-preview) serves the verified Compose result from a temporary journal. Guided setup, task launch, and the inference supervisor remain consumer release gates.

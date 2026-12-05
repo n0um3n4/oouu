@@ -44,6 +44,47 @@ test("validates setup evidence and keeps blocked checks independent", () => {
   }
 });
 
+test("keeps CPU setup estimates and candidate file sizes distinct", () => {
+  const report = {
+    schema_version: 1,
+    storage: { status: "passed", details: { available_bytes: 536870912 } },
+    docker: { status: "blocked", action: "Start the local engine." },
+  };
+  const hardware = {
+    os: "linux", architecture: "x86_64",
+    memory: { proc_available_bytes: 1073741824, visible_cgroup: { status: "limited", headroom_bytes: 0 } },
+  };
+  const candidate = {
+    qualification: "candidate", id: "qwen2.5-1.5b-instruct-q4-k-m", license_id: "Apache-2.0",
+    size_bytes: 1117320736,
+  };
+  const payload = { report, hardware, evaluation_candidates: [candidate] };
+  const parsed = parseSetupReport(payload);
+  assert.deepEqual(parsed.hardware, {
+    os: "linux", architecture: "x86_64", availableBytes: 1073741824,
+    visibleCgroup: { status: "limited", headroomBytes: 0 },
+  });
+  assert.deepEqual(parsed.evaluationCandidates, [
+    { id: candidate.id, licenseId: "Apache-2.0", sizeBytes: candidate.size_bytes },
+  ]);
+
+  for (const status of ["unknown", "no_visible_limit"]) {
+    const unavailable = { ...hardware, memory: { proc_available_bytes: null, visible_cgroup: { status } } };
+    const { hardware: observations } = parseSetupReport({ ...payload, hardware: unavailable });
+    assert.equal(observations.availableBytes, null);
+    assert.deepEqual(observations.visibleCgroup, { status });
+  }
+  for (const change of [
+    { hardware: { ...hardware, memory: { ...hardware.memory, visible_cgroup: { status: "unbounded" } } } },
+    { hardware: { ...hardware, memory: { ...hardware.memory, visible_cgroup: { status: "limited" } } } },
+    { evaluation_candidates: candidate },
+    { evaluation_candidates: [{ ...candidate, qualification: "qualified" }] },
+    { evaluation_candidates: [{ ...candidate, size_bytes: 0 }] },
+  ]) {
+    assert.throws(() => parseSetupReport({ ...payload, ...change }), /invalid response/);
+  }
+});
+
 test("keeps storage availability separate from committed run status", () => {
   assert.deepEqual(parseRunHistory({ runs: [] }), { runs: [], storageExhausted: false });
   assert.deepEqual(parseRunHistory({ runs: [], storage_exhausted: true }), { runs: [], storageExhausted: true });

@@ -67,6 +67,13 @@ async function exerciseSetup(t, context, directory, python, coverageReport) {
   const page = await context.newPage();
   page.setDefaultTimeout(5000);
   await page.setViewportSize({ width: 375, height: 720 });
+  const foreign = new Set();
+  await page.route("**/*", (route) => {
+    const origin = new URL(route.request().url()).origin;
+    if (origin === preview.origin) return route.continue();
+    foreign.add(origin);
+    return route.abort();
+  });
   await page.coverage.startJSCoverage();
   await page.goto(preview.origin);
   const setup = page.getByRole("region", { name: "Linux preview setup" });
@@ -82,6 +89,18 @@ async function exerciseSetup(t, context, directory, python, coverageReport) {
   assert.equal(await next.isVisible(), false);
   await page.getByRole("button", { name: "Run example" }).waitFor();
   assert.equal(await page.getByLabel("Sales spreadsheet").isVisible(), false);
+  const evaluation = page.getByText("Local CPU evaluation", { exact: true });
+  await evaluation.press("Enter");
+  await page.getByRole("heading", { name: "Pinned GGUF candidates" }).waitFor();
+  const models = page.locator("#setup-model-list li");
+  assert.equal(await models.count(), 2);
+  for (const [index, id, size] of [
+    [0, "qwen2.5-0.5b-instruct-q4-k-m", 491400032],
+    [1, "qwen2.5-1.5b-instruct-q4-k-m", 1117320736],
+  ]) {
+    const bytes = await page.evaluate((value) => value.toLocaleString(), size);
+    assert.equal(await models.nth(index).textContent(), `${id} · ${bytes} bytes · Apache-2.0 · Evaluation candidate`);
+  }
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   assert.deepEqual((await new AxeBuilder({ page }).include("#setup-guide").analyze()).violations, []);
   await collectApplicationCoverage(page, preview.origin, coverageReport);
@@ -93,20 +112,37 @@ async function exerciseSetup(t, context, directory, python, coverageReport) {
       engine_version: "28.5.2", engine_memory_bytes: 536870912, required_container_memory_bytes: 134217728,
     } },
   };
-  await page.route(`${preview.origin}/api/setup`, (route) => route.fulfill({ json: { report } }));
+  const hardware = {
+    os: "linux", architecture: "x86_64",
+    memory: {
+      proc_available_bytes: 1073741824,
+      visible_cgroup: { status: "limited", headroom_bytes: 67108864 },
+    },
+  };
+  await page.route(`${preview.origin}/api/setup`, (route) => route.fulfill({ json: { report, hardware } }));
   await page.coverage.startJSCoverage();
   await page.reload();
   await next.waitFor();
   assert.equal(await page.locator("#setup-docker").textContent(),
     "Docker 28.5.2 reports 512 MiB total. The import worker needs 128 MiB.");
+  await evaluation.press("Enter");
+  const observedMiB = await page.evaluate(() => (1024).toLocaleString());
+  assert.equal(await page.locator("#setup-linux-memory").textContent(), `${observedMiB} MiB`);
+  assert.equal(await page.locator("#setup-cgroup-memory").textContent(), "64 MiB");
+  assert.equal(await page.locator("#setup-models").isVisible(), false);
   await collectApplicationCoverage(page, preview.origin, coverageReport);
 
   report.storage = { status: "blocked", action: "Free space for OOUU." };
+  hardware.memory = { proc_available_bytes: null, visible_cgroup: { status: "no_visible_limit" } };
   await page.coverage.startJSCoverage();
   await page.reload();
   await page.getByText("Action needed. Free space for OOUU.", { exact: true }).waitFor();
   assert.equal(await next.isVisible(), false);
+  await evaluation.press("Enter");
+  assert.equal(await page.locator("#setup-linux-memory").textContent(), "Unknown");
+  assert.equal(await page.locator("#setup-cgroup-memory").textContent(), "No limit visible");
   await collectApplicationCoverage(page, preview.origin, coverageReport);
+  assert.deepEqual([...foreign], []);
   await preview.stop();
 }
 

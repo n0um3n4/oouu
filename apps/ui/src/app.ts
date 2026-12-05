@@ -31,6 +31,13 @@ const setupGuide = element("setup-guide", HTMLElement);
 const setupStorage = element("setup-storage", HTMLElement);
 const setupDocker = element("setup-docker", HTMLElement);
 const setupNext = element("setup-next", HTMLElement);
+const setupEvaluation = element("setup-evaluation", HTMLDetailsElement);
+const setupHardware = element("setup-hardware", HTMLDListElement);
+const setupPlatform = element("setup-platform", HTMLElement);
+const setupLinuxMemory = element("setup-linux-memory", HTMLElement);
+const setupCgroupMemory = element("setup-cgroup-memory", HTMLElement);
+const setupModels = element("setup-models", HTMLElement);
+const setupModelList = element("setup-model-list", HTMLUListElement);
 const notice = element("notice", HTMLElement);
 const list = element("runs", HTMLUListElement);
 const preview = element("preview", HTMLElement);
@@ -380,11 +387,39 @@ function mebibytes(bytes: number): string {
   return Math.floor(bytes / 1024 ** 2).toLocaleString();
 }
 
+function showSetupEvaluation(report?: SetupReport) {
+  const hardware = report?.hardware;
+  const candidates = report?.evaluationCandidates ?? [];
+  setupHardware.hidden = hardware === undefined;
+  setupModels.hidden = candidates.length === 0;
+  setupEvaluation.hidden = setupHardware.hidden && setupModels.hidden;
+  if (setupEvaluation.hidden) {
+    setupEvaluation.open = false;
+  }
+  setupPlatform.textContent = hardware ? `${hardware.os} ${hardware.architecture}` : "";
+  const available = hardware?.availableBytes;
+  setupLinuxMemory.textContent = typeof available === "number" ? `${mebibytes(available)} MiB` : "Unknown";
+  const cgroup = hardware?.visibleCgroup;
+  if (cgroup?.status === "limited") {
+    setupCgroupMemory.textContent = `${mebibytes(cgroup.headroomBytes)} MiB`;
+  } else {
+    setupCgroupMemory.textContent = cgroup?.status === "no_visible_limit" ? "No limit visible" : "Unknown";
+  }
+  setupModelList.replaceChildren(...candidates.map(({ id, licenseId, sizeBytes }) => {
+    const model = document.createElement("li");
+    const name = document.createElement("strong");
+    name.textContent = id;
+    model.append(name, ` · ${sizeBytes.toLocaleString()} bytes · ${licenseId} · Evaluation candidate`);
+    return model;
+  }));
+}
+
 function showSetup(report?: SetupReport) {
   setupGuide.hidden = report === undefined;
   setupStorage.textContent = "";
   setupDocker.textContent = "";
   setupNext.hidden = true;
+  showSetupEvaluation(report);
   if (!report) {
     return;
   }

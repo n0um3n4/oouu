@@ -154,6 +154,8 @@ With Node 22.22.2, run `npm --prefix apps/ui ci --ignore-scripts` to install the
 
 On Linux, run `make browser-setup` to review the local prerequisites for spreadsheet imports. After pairing, the setup view shows the storage check, Docker's reported capacity, and actions for any check that is blocked. The bundled examples are available during setup. After changing a prerequisite, restart the setup preview to rerun the checks.
 
+Open **Local CPU evaluation** to see the preview process's platform, Linux's available-memory estimate, and any cgroup v2 headroom visible to the process. The two pinned GGUF candidates show their exact file sizes, license IDs, and evaluation status.
+
 To keep completed demo reports across browser sessions, choose a private state directory on the local filesystem. Pair again after each restart and reopen the saved runs from history.
 
 ```sh

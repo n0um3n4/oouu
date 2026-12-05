@@ -33,6 +33,18 @@
             <dt>Docker for spreadsheet imports</dt><dd id="setup-docker"></dd>
           </dl>
           <p id="setup-next" hidden>Run <code>make browser-imports</code> to enable spreadsheet imports. Each import checks available Docker memory before starting.</p>
+          <details id="setup-evaluation" hidden>
+            <summary>Local CPU evaluation</summary>
+            <dl id="setup-hardware" hidden>
+              <dt>Preview service platform</dt><dd id="setup-platform"></dd>
+              <dt>Linux available memory estimate</dt><dd id="setup-linux-memory"></dd>
+              <dt>Visible cgroup v2 headroom</dt><dd id="setup-cgroup-memory"></dd>
+            </dl>
+            <div id="setup-models" hidden>
+              <h3>Pinned GGUF candidates</h3>
+              <ul id="setup-model-list"></ul>
+            </div>
+          </details>
           <p>Start the setup preview again to refresh these checks.</p>
         </section>
         <form id="sales-import" aria-labelledby="import-title" hidden>

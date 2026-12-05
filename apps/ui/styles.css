@@ -60,6 +60,10 @@ fieldset {
   grid-column: 1 / -1;
 }
 
+#setup-evaluation {
+  overflow-wrap: anywhere;
+}
+
 .pair-fields,
 .import-fields {
   display: flex;

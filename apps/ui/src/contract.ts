@@ -46,6 +46,23 @@ type SetupCheck<T> =
   | { readonly status: "passed"; readonly details: T }
   | { readonly status: "blocked"; readonly action: string };
 
+type VisibleCgroup =
+  | { readonly status: "unknown" | "no_visible_limit" }
+  | { readonly status: "limited"; readonly headroomBytes: number };
+
+interface SetupHardware {
+  readonly os: string;
+  readonly architecture: string;
+  readonly availableBytes: number | null;
+  readonly visibleCgroup: VisibleCgroup;
+}
+
+interface EvaluationCandidate {
+  readonly id: string;
+  readonly licenseId: string;
+  readonly sizeBytes: number;
+}
+
 export interface SetupReport {
   readonly storage: SetupCheck<{ readonly availableBytes: number }>;
   readonly docker: SetupCheck<{
@@ -53,6 +70,8 @@ export interface SetupReport {
     readonly engineMemoryBytes: number;
     readonly workerMemoryBytes: number;
   }>;
+  readonly hardware?: SetupHardware;
+  readonly evaluationCandidates?: readonly EvaluationCandidate[];
 }
 
 interface SalesSourceColumns {
@@ -159,8 +178,44 @@ function setupCheck<T>(value: unknown, readDetails: (value: unknown) => T): Setu
   throw new InvalidReply();
 }
 
+function readVisibleCgroup(value: unknown): VisibleCgroup {
+  const { status, headroom_bytes: headroom } = object(value);
+  if (status === "limited") {
+    return { status, headroomBytes: byteCount(headroom) };
+  }
+  if (status === "unknown" || status === "no_visible_limit") {
+    return { status };
+  }
+  throw new InvalidReply();
+}
+
+function readSetupHardware(value: unknown): SetupHardware {
+  const { os, architecture, memory } = object(value);
+  const { proc_available_bytes: available, visible_cgroup: cgroup } = object(memory);
+  return {
+    os: text(os),
+    architecture: text(architecture),
+    availableBytes: available === null ? null : byteCount(available),
+    visibleCgroup: readVisibleCgroup(cgroup),
+  };
+}
+
+function readEvaluationCandidates(value: unknown): EvaluationCandidate[] {
+  if (!Array.isArray(value)) {
+    throw new InvalidReply();
+  }
+  return value.map((entry: unknown) => {
+    const { id, license_id: license, qualification, size_bytes: size } = object(entry);
+    const sizeBytes = byteCount(size);
+    if (qualification !== "candidate" || sizeBytes === 0) {
+      throw new InvalidReply();
+    }
+    return { id: text(id), licenseId: text(license), sizeBytes };
+  });
+}
+
 export function parseSetupReport(value: unknown): SetupReport | undefined {
-  const { report } = object(value);
+  const { report, hardware, evaluation_candidates: candidates } = object(value);
   if (report === null) {
     return undefined;
   }
@@ -180,6 +235,8 @@ export function parseSetupReport(value: unknown): SetupReport | undefined {
       }
       return { engineVersion, engineMemoryBytes, workerMemoryBytes };
     }),
+    ...(hardware === undefined ? {} : { hardware: readSetupHardware(hardware) }),
+    ...(candidates === undefined ? {} : { evaluationCandidates: readEvaluationCandidates(candidates) }),
   };
 }
 

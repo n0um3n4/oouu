@@ -104,7 +104,7 @@ As an ordinary user, I want automatic local resource detection so I receive an a
 
 **Verification:** Host-adapter contract tests; Windows/macOS/Linux fixture matrix; permission-denied and VM-cap mismatch tests.
 
-**Planning:** P0; first completion target M0; size M. **Status:** Not started.
+**Planning:** P0; first completion target M0; size M. **Status:** Partially implemented in the Linux developer preview. [Setup demo](../README.md#local-browser-preview)
 
 ### US-02-02 — Admit workloads against an explicit resource budget
 
