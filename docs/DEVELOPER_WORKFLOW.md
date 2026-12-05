@@ -46,7 +46,11 @@ Install the Rust measurement tool with `cargo install cargo-llvm-cov --version 0
 
 Use **make readme-gif** after changing application logic or the interface. Run **make readme-gif-check** to reconstruct the same walkthrough from synthetic files. The image records the exact source fingerprint and the check compares the visible frames.
 
-Run **make package-preview-check** to build and load the pinned Linux images, start a disposable Compose project, verify a spreadsheet import, reopen a completed task after restart, and run a repeat from a read-only watched folder. Run **make package-preview** to keep a local bundle.
+Run **make package-preview-check** to sign the pinned Linux bundle with a
+disposable key and verify its installation. The check starts a disposable
+Compose project, verifies a spreadsheet import and a repeat from a read-only
+folder, and reopens the completed work after restart and backup recovery.
+Run **make package-preview** to keep a local bundle.
 
 ## Review model benchmark evidence
 

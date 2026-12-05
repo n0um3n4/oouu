@@ -134,6 +134,23 @@ The release review checks:
 
 A pilot duration or user count alone is not a readiness proof. The release decision is based on the task risk, observed defects, test evidence and the promises being made.
 
+### Observe the first pilot
+
+Ask each participant to try the published instructions on a clean supported
+computer. Record the operating system, Docker and browser versions, and which
+steps required help. Have them pair the browser, run the spending example, open
+the source, and explain the result in their own words.
+
+Have each participant choose a task they actually repeat. They can use their own
+files locally with their permission. Ask them to set up the repeat, review
+the next result in Today, and explain which files oouu can read. Observe a
+missing-file recovery and have them reopen their work after an update or restore.
+
+Record completion, elapsed time, help needed, misunderstandings, and defects
+by scenario. Use synthetic data to reproduce defects for maintainers. The
+release owner reviews the observations with the applicable acceptance gates and
+records the release decision. [Acceptance matrix](../ACCEPTANCE_MATRIX.md)
+
 ## Sources
 
 Accessed 2026-12-03. Release policy is a project proposal.

@@ -44,10 +44,11 @@ def preview_pair(compose: list[str], environment: dict[str, str]) -> str:
     raise RuntimeError("The packaged browser did not start.")
 
 
-def check(bundle: Path, watched: Path | None = None, *, models: bool = False) -> None:
+def check(bundle: Path, watched: Path | None = None, *, models: bool = False, recover: bool = False) -> None:
     environment = require_local_docker().environment()
+    project = f"oouu-check-{uuid4().hex[:12]}"
     compose = ["docker", "compose", "--project-directory", str(bundle),
-               "--project-name", f"oouu-check-{uuid4().hex[:12]}"]
+               "--project-name", project]
     if watched is not None or models:
         compose.extend(["-f", str(bundle / "compose.yaml")])
     if watched is not None:
@@ -105,9 +106,34 @@ def check(bundle: Path, watched: Path | None = None, *, models: bool = False) ->
             watched_task = request("/api/tasks", key=restored_key,
                 payload=json.dumps(create).encode(), headers=headers)
             check_watched(watched_task, restored_key)
+        if recover:
+            subprocess.run([*compose, "stop"], timeout=60, check=True, env=environment)
+            check_restore(bundle, environment, project, path, record)
         print("The local Compose preview ran the synthetic task and restored its results.")
     finally:
         subprocess.run([*compose, "down", "--volumes"], timeout=120, check=True, env=environment)
+
+
+def check_restore(bundle: Path, environment: dict[str, str], project: str, path: str, record: dict) -> None:
+    helper = ROOT / "deploy/oouu-state"
+    with TemporaryDirectory(prefix="oouu-check-backup-") as directory:
+        backup = Path(directory) / "backup"
+        subprocess.run([helper, "backup", bundle, backup, project],
+                       timeout=120, check=True, env=environment)
+        result = subprocess.check_output([helper, "restore", bundle, backup],
+                                         timeout=160, text=True, env=environment)
+        match = re.search(r"^COMPOSE_PROJECT_NAME=(oouu-recovered-[a-z0-9]+) ", result, re.MULTILINE)
+        if match is None:
+            raise RuntimeError("The recovery tool did not report a fresh workspace.")
+        restored = ["docker", "compose", "--project-directory", str(bundle), "--project-name", match[1]]
+        try:
+            subprocess.run([*restored, "up", "--detach", "--wait", "--wait-timeout", "60"],
+                           timeout=120, check=True, env=environment)
+            key = preview_pair(restored, environment)
+            assert request(path, key=key) == record
+            print("The signed bundle reopened its verified report from a backup in a fresh workspace.")
+        finally:
+            subprocess.run([*restored, "down", "--volumes"], timeout=120, check=True, env=environment)
 
 
 def check_models(compose: list[str], environment: dict[str, str], key: str) -> None:
@@ -161,12 +187,13 @@ if __name__ == "__main__":
     parser.add_argument("bundle", type=Path)
     parser.add_argument("--watch", action="store_true")
     parser.add_argument("--models", action="store_true")
+    parser.add_argument("--recover", action="store_true")
     options = parser.parse_args()
     if options.watch:
         with TemporaryDirectory(prefix="oouu-watch-smoke-") as directory:
             watched = Path(directory)
             watched.chmod(0o755)
             (watched / "sales-week.csv").write_bytes((ROOT / "examples/sales-previous.fixture.csv").read_bytes())
-            check(options.bundle, watched, models=options.models)
+            check(options.bundle, watched, models=options.models, recover=options.recover)
     else:
-        check(options.bundle, models=options.models)
+        check(options.bundle, models=options.models, recover=options.recover)

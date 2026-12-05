@@ -183,11 +183,18 @@ package-preview: ## Build an immutable local Docker Compose bundle.
 	"$(PYTHON)" -B -m scripts.package_preview "$(OOUU_PACKAGE_DIR)" --export-images
 	@printf 'Start oouu with %s/start-oouu\n' "$(OOUU_PACKAGE_DIR)"
 
-package-preview-check: ## Exercise the packaged browser and the isolated spreadsheet worker.
-	@oouu_test_package="$$(mktemp -d)"; \
+package-preview-check: ## Verify a signed Docker bundle, browser and stopped-state recovery.
+	@set -e; \
+	oouu_test_package="$$(mktemp -d)"; \
 	trap 'rm -rf -- "$$oouu_test_package"' 0; \
-	"$(PYTHON)" -B -m scripts.package_preview "$$oouu_test_package/compose" && \
-	"$(PYTHON)" -B -m scripts.check_packaged_preview "$$oouu_test_package/compose" --watch --models
+	"$(PYTHON)" -B -m scripts.package_preview "$$oouu_test_package/compose" --export-images; \
+	ssh-keygen -q -t ed25519 -N '' -f "$$oouu_test_package/test-key"; \
+	printf 'oouu-release %s\n' "$$(cat "$$oouu_test_package/test-key.pub")" > "$$oouu_test_package/test-signers"; \
+	"$(PYTHON)" -B -m scripts.package_release "$$oouu_test_package/compose" "$$oouu_test_package/signed" \
+	    --signing-key "$$oouu_test_package/test-key"; \
+	deploy/install-oouu "$$oouu_test_package/test-signers" "$$oouu_test_package"/signed/*.tar.gz \
+	    "$$oouu_test_package"/signed/*.tar.gz.sig "$$oouu_test_package/installed"; \
+	"$(PYTHON)" -B -m scripts.check_packaged_preview "$$oouu_test_package/installed" --watch --models --recover
 
 docker-check: package-preview-check ## Verify the local Docker preview.
 
