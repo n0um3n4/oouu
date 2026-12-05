@@ -130,7 +130,8 @@ impl Library {
             .and_then(|rule| rule.due(first, now))
             .ok_or(JournalError::InvalidRecord)?;
         let exists = write.query_row(
-            "SELECT EXISTS(SELECT 1 FROM task_runs WHERE task_id = ?1 AND scheduled = ?2)",
+            "SELECT EXISTS(SELECT 1 FROM task_runs WHERE task_id = ?1 AND scheduled = ?2
+                UNION SELECT 1 FROM task_tombstones WHERE task_id = ?1 AND scheduled = ?2)",
             params![id, due.latest],
             |row| row.get::<_, bool>(0),
         )?;

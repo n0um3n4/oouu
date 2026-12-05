@@ -179,6 +179,14 @@ impl ArtifactStore {
         Ok(bytes)
     }
 
+    pub(crate) fn remove(&self, id: ArtifactId) -> io::Result<()> {
+        match fs::remove_file(self.path(id)) {
+            Ok(()) => File::open(&self.root)?.sync_all(),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(error),
+        }
+    }
+
     fn path(&self, id: ArtifactId) -> PathBuf {
         self.root.join(format!("{id}.blob"))
     }

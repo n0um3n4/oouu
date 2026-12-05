@@ -17,6 +17,7 @@ pub(crate) enum ActivityRequest {
     Run(i64),
     Cancel(i64),
     Copy(i64),
+    Delete(i64),
     File(i64, String),
 }
 
@@ -48,6 +49,9 @@ impl ActivityRequest {
         }
         let (id, action) = path.strip_prefix("/api/activity/")?.split_once('/')?;
         let id = positive(id)?;
+        if action == "delete" {
+            return Some(Self::Delete(id));
+        }
         if action == "copy" {
             return Some(Self::Copy(id));
         }
@@ -70,6 +74,13 @@ impl ActivityRequest {
             }
             Self::Details(id) => {
                 local(move || Ok(object!(state.library.details(id, &state.results)?))).await
+            }
+            Self::Delete(id) => {
+                local(move || {
+                    state.library.delete_finished_run(id)?;
+                    Ok(object!({"removed":true}))
+                })
+                .await
             }
             Self::Copy(id) => {
                 let request: CopyRequest = match crate::workflows::read_json(request).await {

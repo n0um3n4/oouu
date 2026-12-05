@@ -20,11 +20,12 @@ pub mod imports;
 mod leases;
 pub mod library;
 pub mod queue;
+pub mod task_retention;
 pub mod task_runs;
 pub mod task_schedules;
 pub mod task_watch;
 
-const SCHEMA_VERSION: i64 = task_watch::VERSION;
+const SCHEMA_VERSION: i64 = task_retention::VERSION;
 const BUSY_TIMEOUT: Duration = Duration::from_millis(250);
 
 #[derive(Debug)]
@@ -261,6 +262,10 @@ impl RunJournal {
         if version < task_watch::VERSION {
             transaction.execute_batch(task_watch::MIGRATION)?;
             transaction.pragma_update(None, "user_version", task_watch::VERSION)?;
+        }
+        if version < task_retention::VERSION {
+            transaction.execute_batch(task_retention::MIGRATION)?;
+            transaction.pragma_update(None, "user_version", task_retention::VERSION)?;
         }
         transaction.commit()?;
         Ok(Self {

@@ -136,6 +136,13 @@ impl Library {
                 Err(LibraryError::Conflict)
             };
         }
+        if write.query_row(
+            "SELECT EXISTS(SELECT 1 FROM task_tombstones WHERE request_key = ?1)",
+            [key.as_str()],
+            |row| row.get::<_, bool>(0),
+        )? {
+            return Err(LibraryError::Missing);
+        }
         let item = read_item(&write, id)?;
         if item.template || item.archived {
             return Err(LibraryError::Conflict);

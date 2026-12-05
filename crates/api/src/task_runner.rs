@@ -43,6 +43,9 @@ impl TaskRunner {
         imports: Option<Arc<SalesImports>>,
     ) -> Result<Self, LibraryError> {
         state.library.recover_task_runs(now())?;
+        state
+            .library
+            .collect_removed_task_blobs(&state.snapshots, &state.results)?;
         let (stop, mut stopping) = watch::channel(false);
         let job = tokio::spawn(async move {
             let mut next_schedule = Instant::now();

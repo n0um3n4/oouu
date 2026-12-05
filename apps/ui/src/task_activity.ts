@@ -135,6 +135,15 @@ export class TaskActivity {
         await this.open(run.id);
       })));
     }
+    if (["finished", "failed", "cancelled", "interrupted", "skipped"].includes(run.state)) {
+      tools.append(action("Delete run", "x-mark", () => void this.perform(async () => {
+        if (!window.confirm("Delete this run and its saved results?")) return;
+        await taskResponse(this.request("/api/activity/" + run.id + "/delete", {}));
+        this.detail.replaceChildren();
+        this.status.textContent = "Run deleted.";
+        await this.refresh();
+      })));
+    }
     this.detail.replaceChildren(title, timeline, tools, ...needs.map((input) => this.fileControl(run.id, input)));
     for (const result of results) {
       const output = document.createElement("details");
