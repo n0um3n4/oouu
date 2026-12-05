@@ -12,7 +12,18 @@ import { chromium } from "playwright";
 import pngjs from "pngjs";
 import { downloadSalesDraft, readPreviewSession, root } from "./browser-preview.mjs";
 
-const { GIFEncoder, applyPalette, quantize } = gifenc;
+const { GIFEncoder, applyPalette } = gifenc;
+const palette = [
+  [255, 255, 255], [248, 247, 252], [228, 222, 237], [24, 18, 29],
+  [251, 86, 43], [251, 1, 112], [93, 1, 251], [2, 226, 197],
+];
+const levels = [0, 51, 102, 153, 204, 255];
+for (const red of levels) {
+  for (const green of levels) {
+    for (const blue of levels) palette.push([red, green, blue]);
+  }
+}
+for (let level = 10; level <= 250; level += 10) palette.push([level, level, level]);
 const { PNG } = pngjs;
 const { parseGIF, decompressFrames } = gifuct;
 const [mode, python] = process.argv.slice(2);
@@ -83,7 +94,6 @@ async function render(page) {
   async function frame(caption, milliseconds) {
     await page.locator("#recording-caption").evaluate((node, text) => { node.textContent = text; }, caption);
     const { width, height, data } = PNG.sync.read(await page.screenshot({ animations: "disabled", caret: "hide" }));
-    const palette = quantize(data, 256);
     gif.writeFrame(applyPalette(data, palette), width, height, { palette, delay: milliseconds, repeat: 0 });
   }
   const input = page.getByLabel("Sales spreadsheet");
@@ -130,6 +140,13 @@ async function render(page) {
   await page.locator("#task-library").evaluate((node) => node.scrollIntoView({ block: "start" }));
   await page.mouse.move(895, 2);
   await frame("Start from a template and save it as your own task", 3000);
+  await page.getByRole("button", { name: "Use template" }).first().click();
+  await page.getByText("Task added.", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "Repeat", exact: true }).click();
+  await page.locator("#task-schedule").waitFor();
+  await page.locator("#task-schedule").evaluate((node) => node.scrollIntoView({ block: "start" }));
+  await page.mouse.move(895, 2);
+  await frame("Choose when your task should repeat", 3000);
   gif.finish();
   return gif.bytes();
 }

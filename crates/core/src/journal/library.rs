@@ -27,10 +27,17 @@ pub(super) const MIGRATION: &str = "
     ) STRICT;
     CREATE INDEX IF NOT EXISTS revisions_by_task ON task_revisions(task_id, id DESC);";
 
+pub(super) const LINEAGE_VERSION: i64 = 13;
+pub(super) const LINEAGE_MIGRATION: &str = "CREATE TABLE IF NOT EXISTS task_copies (
+    task_id INTEGER PRIMARY KEY REFERENCES task_library(id),
+    run_id INTEGER REFERENCES task_runs(id) ON DELETE SET NULL
+) STRICT;";
+
 const SELECT_ITEM: &str = "SELECT task_library.id, task_library.template, task_library.archived,
     task_library.copied_from, task_revisions.id, task_revisions.title, task_revisions.description,
-    task_revisions.tags, task_revisions.source
-    FROM task_library JOIN task_revisions ON task_revisions.task_id = task_library.id";
+    task_revisions.tags, task_revisions.source, task_copies.run_id
+    FROM task_library JOIN task_revisions ON task_revisions.task_id = task_library.id
+    LEFT JOIN task_copies ON task_copies.task_id = task_library.id";
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -79,6 +86,7 @@ pub struct Item {
     pub template: bool,
     pub archived: bool,
     pub copied_from: Option<i64>,
+    pub copied_run: Option<i64>,
     pub revision: i64,
     #[serde(flatten)]
     pub definition: Definition,
@@ -150,7 +158,7 @@ impl Library {
     }
 
     pub fn create(&self, definition: Definition, template: bool) -> Result<Item, LibraryError> {
-        self.insert(definition.checked()?, template, None)
+        self.insert(definition.checked()?, template, None, None)
     }
 
     pub fn copy(&self, id: i64, template: bool) -> Result<Item, LibraryError> {
@@ -161,14 +169,15 @@ impl Library {
                 definition.title.chars().take(36).collect::<String>()
             );
         }
-        self.insert(definition, template, Some(id))
+        self.insert(definition, template, Some(id), None)
     }
 
-    fn insert(
+    pub(super) fn insert(
         &self,
         definition: Definition,
         template: bool,
         parent: Option<i64>,
+        copied_run: Option<i64>,
     ) -> Result<Item, LibraryError> {
         let mut connection = open_control(&self.path)?;
         let write = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -183,12 +192,19 @@ impl Library {
         )?;
         let id = write.last_insert_rowid();
         let revision = insert_revision(&write, id, &definition)?;
+        if let Some(run) = copied_run {
+            write.execute(
+                "INSERT INTO task_copies(task_id, run_id) VALUES (?1, ?2)",
+                params![id, run],
+            )?;
+        }
         write.commit()?;
         Ok(Item {
             id,
             template,
             archived: false,
             copied_from: parent,
+            copied_run,
             revision,
             definition,
         })
@@ -257,6 +273,7 @@ fn item(row: &Row<'_>) -> rusqlite::Result<Item> {
         template: row.get(1)?,
         archived: row.get(2)?,
         copied_from: row.get(3)?,
+        copied_run: row.get(9)?,
         revision: row.get(4)?,
         definition: Definition {
             title: row.get(5)?,

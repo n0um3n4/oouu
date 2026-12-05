@@ -29,7 +29,8 @@ export class TaskActivity {
   private selected?: number;
   private timer?: number;
 
-  constructor(private readonly request: WorkspaceRequest) {
+  constructor(private readonly request: WorkspaceRequest,
+      private readonly copied: () => Promise<void>) {
     this.panel.addEventListener("toggle", () => {
       if (this.panel.open) void this.perform(() => this.refresh());
       else window.clearTimeout(this.timer);
@@ -87,6 +88,11 @@ export class TaskActivity {
     }
   }
 
+  async revisit(id: number) {
+    this.panel.open = true;
+    await this.open(id);
+  }
+
   private async open(id: number) {
     this.selected = id;
     window.clearTimeout(this.timer);
@@ -115,6 +121,14 @@ export class TaskActivity {
     tools.className = "workflow-tools";
     tools.append(action("Download activity", "arrow-down-tray", () => saveText("task-activity.txt",
       run.title + "\n\n" + Array.from(timeline.children, (item) => item.textContent).join("\n") + "\n")));
+    for (const template of [false, true]) {
+      tools.append(action(template ? "Save as template" : "Make a copy", "document-duplicate",
+        () => void this.perform(async () => {
+          await taskResponse(this.request("/api/activity/" + run.id + "/copy", { template }));
+          await this.copied();
+          this.status.textContent = template ? "Template saved." : "Task copied from this run.";
+        })));
+    }
     if (["waiting", "queued", "running"].includes(run.state)) {
       tools.append(action("Cancel run", "x-mark", () => void this.perform(async () => {
         await taskResponse(this.request("/api/activity/" + run.id + "/cancel", {}));

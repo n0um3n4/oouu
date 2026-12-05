@@ -166,9 +166,10 @@ const workspaceRequest: WorkspaceRequest = (path, data, headers) => {
     file ? data : data ? JSON.stringify(data) : null, false);
 };
 const workflowEditor = new WorkflowEditor(workspaceRequest);
-const taskActivity = new TaskActivity(workspaceRequest);
+const taskActivity: TaskActivity = new TaskActivity(workspaceRequest, () => taskLibrary.refresh());
 const taskSchedule = new TaskSchedule(workspaceRequest);
-new TaskLibrary(workspaceRequest, workflowEditor, (task) => taskActivity.start(task), (task) => taskSchedule.open(task));
+const taskLibrary: TaskLibrary = new TaskLibrary(workspaceRequest, workflowEditor, (task) => taskActivity.start(task),
+  (task) => taskSchedule.open(task), (run) => taskActivity.revisit(run));
 
 async function perform(action: () => Promise<void>, failure: string) {
   if (runControls.disabled) {

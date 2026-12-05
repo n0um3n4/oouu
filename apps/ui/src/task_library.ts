@@ -3,7 +3,7 @@ import type { Icon } from "./icons.js";
 import type { WorkflowEditor, WorkspaceRequest } from "./workflow_editor.js";
 
 type Definition = { title: string; description: string; tags: string[]; source: string };
-export type Task = Definition & { id: number; revision: number; template: boolean; archived: boolean; copied_from: number | null };
+export type Task = Definition & { id: number; revision: number; template: boolean; archived: boolean; copied_from: number | null; copied_run: number | null };
 type Catalog = { tasks: Task[]; templates: Task[] };
 type Starter = { title: string; source: string };
 
@@ -45,7 +45,8 @@ export class TaskLibrary {
 
   constructor(private readonly request: WorkspaceRequest, private readonly editor: WorkflowEditor,
       private readonly start: (task: Task) => Promise<void>,
-      private readonly repeat: (task: Task) => Promise<void>) {
+      private readonly repeat: (task: Task) => Promise<void>,
+      private readonly revisit: (run: number) => Promise<void>) {
     this.panel.addEventListener("toggle", () => {
       if (this.panel.open) void this.perform(() => this.open());
     });
@@ -172,7 +173,10 @@ export class TaskLibrary {
         action("Repeat", "calendar-days", () => void this.perform(() => this.repeat(task))));
     }
     card.append(title, details, tools);
-    if (task.copied_from !== null) {
+    const previous = task.copied_run;
+    if (previous !== null) {
+      card.append(action("Open original run", "eye", () => void this.perform(() => this.revisit(previous))));
+    } else if (task.copied_from !== null) {
       const source = document.createElement("small");
       source.textContent = "Copied from a saved task or template.";
       card.append(source);

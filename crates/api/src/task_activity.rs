@@ -16,7 +16,14 @@ pub(crate) enum ActivityRequest {
     Details(i64),
     Run(i64),
     Cancel(i64),
+    Copy(i64),
     File(i64, String),
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CopyRequest {
+    template: bool,
 }
 
 impl ActivityRequest {
@@ -41,6 +48,9 @@ impl ActivityRequest {
         }
         let (id, action) = path.strip_prefix("/api/activity/")?.split_once('/')?;
         let id = positive(id)?;
+        if action == "copy" {
+            return Some(Self::Copy(id));
+        }
         if action == "cancel" {
             return Some(Self::Cancel(id));
         }
@@ -60,6 +70,13 @@ impl ActivityRequest {
             }
             Self::Details(id) => {
                 local(move || Ok(object!(state.library.details(id, &state.results)?))).await
+            }
+            Self::Copy(id) => {
+                let request: CopyRequest = match crate::workflows::read_json(request).await {
+                    Ok(value) => value,
+                    Err(reply) => return *reply,
+                };
+                local(move || Ok(object!(state.library.copy_task_run(id, request.template)?))).await
             }
             Self::Cancel(id) => {
                 local(move || {

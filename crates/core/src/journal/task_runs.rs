@@ -93,6 +93,32 @@ pub struct Work {
 }
 
 impl Library {
+    pub fn copy_task_run(
+        &self,
+        id: i64,
+        template: bool,
+    ) -> Result<super::library::Item, LibraryError> {
+        let connection = open_control(&self.path)?;
+        let run = get_run(&connection, id)?;
+        let description = connection.query_row(
+            "SELECT description FROM task_revisions WHERE id = ?1",
+            [run.revision],
+            |row| row.get(0),
+        )?;
+        let title = if template {
+            run.title
+        } else {
+            format!("Copy of {}", run.title.chars().take(36).collect::<String>())
+        };
+        let definition = super::library::Definition {
+            title,
+            description,
+            tags: run.tags,
+            source: run.source,
+        };
+        self.insert(definition, template, Some(run.task_id), Some(run.id))
+    }
+
     pub fn start_run(&self, id: i64, key: &RequestKey, now: i64) -> Result<i64, LibraryError> {
         let mut connection = open_control(&self.path)?;
         let write = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -370,7 +396,14 @@ fn run_admission_is_idempotent_and_activity_keeps_the_saved_revision() {
     let key = RequestKey::parse("0123456789abcdef0123456789abcdef").unwrap();
     let run = library.start_run(task.id, &key, 5).unwrap();
     assert_eq!(library.start_run(task.id, &key, 6).unwrap(), run);
-    let updated = library.update(task.id, task.revision, definition).unwrap();
+    let alternative = Definition {
+        source: include_str!("../../../../examples/oouu/positive-sales.oouu").into(),
+        ..definition
+    };
+    let updated = library.update(task.id, task.revision, alternative).unwrap();
+    let copy = library.copy_task_run(run, false).unwrap();
+    assert_eq!(copy.copied_run, Some(run));
+    assert!(copy.definition.source.contains("workflow sales-to-email"));
     assert_ne!(updated.revision, task.revision);
     let saved = library
         .details(run, &ArtifactStore::open(root.path()).unwrap())

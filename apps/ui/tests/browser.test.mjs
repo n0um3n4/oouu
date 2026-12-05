@@ -660,6 +660,10 @@ test("Chromium pairs, reviews, cancels and safely recovers from errors", { timeo
   await schedule.getByText("Repeats are paused.", { exact: true }).waitFor();
   await schedule.getByRole("button", { name: "Resume repeat" }).click();
   await schedule.getByText("Next run", { exact: true }).waitFor();
+  await activity.getByRole("button", { name: "Make a copy", exact: true }).click();
+  await activity.getByText("Task copied from this run.", { exact: true }).waitFor();
+  await starters.getByRole("button", { name: "Open original run", exact: true }).click();
+  await activity.getByText("Ready to review", { exact: true }).waitFor();
   await collectApplicationCoverage(demoPage, demo.origin, report);
   await demo.stop();
   const restored = execFileSync(fixture, ["copy-state", stateDirectory, directory], {
