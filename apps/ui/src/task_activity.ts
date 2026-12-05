@@ -28,6 +28,7 @@ export class TaskActivity {
   private active = false;
   private hasOlder = false;
   private selected: number | undefined;
+  private detailRevision = 0;
   private timer?: number;
 
   constructor(private readonly request: WorkspaceRequest,
@@ -41,9 +42,13 @@ export class TaskActivity {
     window.clearTimeout(this.timer);
     if (active) {
       const selected = this.selected;
+      const revision = this.detailRevision;
+      const previous = this.records.find((run) => run.id === selected)?.state;
       void this.perform(async () => {
         await this.refresh();
-        if (this.active && selected !== undefined && selected === this.selected) {
+        const latest = this.records.find((run) => run.id === selected)?.state;
+        if (this.active && selected !== undefined && revision === this.detailRevision &&
+            (latest !== previous || latest === "running" || latest === "queued")) {
           await this.open(selected);
         }
       });
@@ -120,9 +125,10 @@ export class TaskActivity {
 
   private async open(id: number) {
     this.selected = id;
+    const revision = ++this.detailRevision;
     window.clearTimeout(this.timer);
     const run = await taskResponse<Details>(this.request("/api/activity/" + id));
-    if (this.selected !== id) return;
+    if (revision !== this.detailRevision) return;
     this.renderDetails(run);
     const index = this.records.findIndex((record) => record.id === id);
     if (index >= 0) this.records[index] = run.run;
@@ -169,6 +175,7 @@ export class TaskActivity {
         if (!window.confirm("Delete this run and its saved results?")) return;
         await taskResponse(this.request("/api/activity/" + run.id + "/delete", {}));
         this.selected = undefined;
+        this.detailRevision += 1;
         const empty = document.createElement("p");
         empty.textContent = "Choose a run to see what happened.";
         this.detail.replaceChildren(empty);

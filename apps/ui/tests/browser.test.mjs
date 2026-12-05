@@ -673,7 +673,14 @@ test("Chromium pairs, reviews, cancels and safely recovers from errors", { timeo
   await demoPage.getByRole("heading", { name: "Activity", exact: true }).waitFor();
   await tab("Tasks").click();
   await copy.getByRole("button", { name: "Choose a file" }).click();
-  await activity.getByLabel("File for orders").setInputFiles(join(root, "examples/sales-previous.fixture.csv"));
+  const sourceFile = activity.getByLabel("File for orders");
+  await sourceFile.setInputFiles(join(root, "examples/sales-previous.fixture.csv"));
+  await tab("Tasks").click();
+  await Promise.all([
+    demoPage.waitForResponse((response) => response.url() === demo.origin + "/api/activity"),
+    tab("Activity").click(),
+  ]);
+  assert.equal(await sourceFile.evaluate((input) => input.files[0]?.name), "sales-previous.fixture.csv");
   await activity.getByText("Reuse this file in future runs").click();
   await activity.getByRole("button", { name: "Use this file" }).click();
   await activity.getByText("The results are ready to open or download.", { exact: false }).waitFor();
