@@ -222,6 +222,8 @@ Choose `examples/sales-mapped.fixture.csv` to see MXN 0.09 and the headings matc
 
 After checking the result, open **Review report** and select **Download report (.txt)**. The file includes the exact total, source digest, original headings, source lines or worksheet rows, and calculation contract. Your browser controls where it saves the file.
 
+Open **Review email draft** to see the subject and verified report body. Use **Download email draft (.txt)** to save both together. Copy them into your email app and choose a recipient there. Reopening a retained receipt makes the same draft available.
+
 Generate an XLSX demo and a cached-formula example in a private temporary folder.
 
 ```sh

@@ -12,7 +12,8 @@ import AxeBuilder from "@axe-core/playwright";
 import coverage from "istanbul-lib-coverage";
 import { chromium } from "playwright";
 import v8ToIstanbul from "v8-to-istanbul";
-import { demoLauncher, downloadSalesReport, previewLauncher, readPreviewSession, root, start } from "./browser-preview.mjs";
+import { demoLauncher, downloadSalesDraft, downloadSalesReport, previewLauncher, readPreviewSession,
+  root, start } from "./browser-preview.mjs";
 
 const dist = join(root, "apps", "ui", "dist");
 const fixture = join(root, "target", "debug", "sales_fixture");
@@ -170,6 +171,8 @@ async function exerciseImports(t, context, directory, report) {
   const check = page.getByRole("button", { name: "Check import" });
   const reportText = page.locator("#import-report-text");
   const download = page.locator("#download-import-report");
+  const draftBody = page.locator("#import-draft-body");
+  const draftDownload = page.locator("#download-import-draft");
   const message = (text) => page.getByText(text, { exact: true });
   assert.equal(await file.isVisible(), false);
   const pairingCode = page.getByLabel("Pairing code");
@@ -190,9 +193,13 @@ async function exerciseImports(t, context, directory, report) {
   const digest = createHash("sha256").update(snapshot).digest("hex");
   const routePath = `${origin}/api/sales-import/csv`;
   await choose("Selected fixture.CSV", snapshot);
+  let receiptUrl;
   await page.route(routePath, async (route) => {
     const accepted = await route.fetch();
     assert.equal(accepted.status(), 202);
+    const { id } = await accepted.json();
+    assert.match(id, /^[0-9a-f]{32}$/);
+    receiptUrl = `${origin}/api/sales-import/${id}`;
     await route.abort();
   });
   const uploaded = importFrame(broker);
@@ -211,6 +218,7 @@ async function exerciseImports(t, context, directory, report) {
   assert.ok(await submit.isDisabled());
   assert.equal(await page.locator("#import-summary").isVisible(), false);
   assert.equal(await download.getAttribute("href"), null);
+  assert.equal(await draftDownload.getAttribute("href"), null);
   await page.unroute(receiptRoute);
   const workerSummary = {
     currency: "MXN", total: "0.09", rows: 2, source_sha256: digest,
@@ -243,6 +251,13 @@ async function exerciseImports(t, context, directory, report) {
   ].join("\n");
   assert.equal(await downloadSalesReport(page), expectedReport);
   assert.equal(await reportText.textContent(), expectedReport);
+  const expectedDraft = `Subject: Sales summary\n\n${expectedReport}`;
+  assert.equal(await downloadSalesDraft(page), expectedDraft);
+  assert.ok(await page.getByText("Add a recipient in your email app", { exact: true }).isVisible());
+  assert.equal(await page.locator("#import-draft-subject").textContent(), "Sales summary");
+  assert.equal(await draftBody.textContent(), expectedReport);
+  assert.ok(receiptUrl);
+  assert.equal((await page.request.get(receiptUrl)).status(), 401);
   await collectApplicationCoverage(page, origin, report);
   await page.coverage.startJSCoverage();
   await page.reload();
@@ -251,6 +266,7 @@ async function exerciseImports(t, context, directory, report) {
   assert.deepEqual(await columns.locator("dd").allTextContents(), headings);
   await page.getByText("Review report", { exact: true }).press("Enter");
   assert.equal(await reportText.textContent(), expectedReport);
+  assert.equal(await downloadSalesDraft(page), expectedDraft);
   await page.setViewportSize({ width: 375, height: 720 });
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   const { violations } = await new AxeBuilder({ page }).analyze();
@@ -264,6 +280,7 @@ async function exerciseImports(t, context, directory, report) {
   assert.equal(await check.isVisible(), false);
   assert.equal(await page.locator("#import-total").textContent(), "MXN 0.09");
   assert.ok(await download.isVisible());
+  assert.ok(await draftDownload.isVisible());
   await page.unroute(routePath);
 
   await page.route(routePath, (route) => route.abort());
@@ -293,6 +310,8 @@ async function exerciseImports(t, context, directory, report) {
   assert.deepEqual(await columns.locator("dd").allTextContents(), ["", "", ""]);
   assert.equal(await download.getAttribute("href"), null);
   assert.equal(await reportText.textContent(), "");
+  assert.equal(await draftDownload.getAttribute("href"), null);
+  assert.equal(await draftBody.textContent(), "");
   await collectApplicationCoverage(page, origin, report);
 }
 

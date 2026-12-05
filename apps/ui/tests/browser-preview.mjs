@@ -7,14 +7,22 @@ import { fileURLToPath } from "node:url";
 
 export const root = fileURLToPath(new URL("../../../", import.meta.url));
 
-export async function downloadSalesReport(page) {
-  const link = page.getByRole("link", { name: "Download report (.txt)" });
+async function downloadPreviewText(page, review, label, filename) {
+  const link = page.getByRole("link", { name: label });
   if (!(await link.isVisible())) {
-    await page.getByText("Review report", { exact: true }).press("Enter");
+    await page.getByText(review, { exact: true }).press("Enter");
   }
   const [download] = await Promise.all([page.waitForEvent("download"), link.click()]);
-  assert.equal(download.suggestedFilename(), "sales-summary.txt");
+  assert.equal(download.suggestedFilename(), filename);
   return readFile(await download.path(), "utf8");
+}
+
+export function downloadSalesReport(page) {
+  return downloadPreviewText(page, "Review report", "Download report (.txt)", "sales-summary.txt");
+}
+
+export function downloadSalesDraft(page) {
+  return downloadPreviewText(page, "Review email draft", "Download email draft (.txt)", "sales-email-draft.txt");
 }
 
 export function start(t, file, args, signal = "SIGTERM", env) {

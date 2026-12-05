@@ -220,6 +220,21 @@ test("binds uploads to their receipts and validates the summary before rendering
   assert.deepEqual(parseImportReceipt({ status: "complete", summary, report }), {
     status: "complete", rows: 2, total: "-0.09", digest: summary.source_sha256, report,
   });
+  const draft = { state: "DRAFT", subject: "Sales summary", body: report };
+  assert.deepEqual(parseImportReceipt({ status: "complete", summary, report, draft }), {
+    status: "complete", rows: 2, total: "-0.09", digest: summary.source_sha256, report,
+    draft: { subject: draft.subject, body: report },
+  });
+  for (const invalid of [
+    null,
+    { ...draft, recipient: "fixture@example.invalid" },
+    { ...draft, state: "APPROVED" },
+    { ...draft, subject: "Sales summary\nTo: fixture@example.invalid" },
+    { ...draft, body: report.replace("-0.09", "0.09") },
+  ]) {
+    assert.throws(() => parseImportReceipt({ status: "complete", summary, report, draft: invalid }),
+      /invalid response/);
+  }
   assert.throws(() => parseImportReceipt({ status: "unknown" }), /invalid response/);
   assert.throws(() => parseImportReceipt({ status: "complete" }), /invalid response/);
   for (const change of [

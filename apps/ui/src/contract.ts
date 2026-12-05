@@ -80,6 +80,11 @@ interface SalesSourceColumns {
   readonly amount: string;
 }
 
+export interface ImportEmailDraft {
+  readonly subject: string;
+  readonly body: string;
+}
+
 export type ImportReceipt =
   | { readonly status: "running"; readonly storageExhausted: boolean }
   | { readonly status: "rejected" | "interrupted" | "low_memory" }
@@ -90,6 +95,7 @@ export type ImportReceipt =
     readonly rows: number;
     readonly digest: string;
     readonly report: string;
+    readonly draft?: ImportEmailDraft;
     readonly sourceColumns?: SalesSourceColumns;
   };
 
@@ -281,9 +287,18 @@ function parseSourceColumns(value: unknown): SalesSourceColumns {
   return { orderId, currency, amount };
 }
 
+function parseImportEmailDraft(value: unknown, report: string): ImportEmailDraft {
+  const draft = object(value);
+  if (Object.keys(draft).length !== 3 || draft.state !== "DRAFT"
+      || draft.subject !== "Sales summary" || draft.body !== report) {
+    throw new InvalidReply();
+  }
+  return { subject: draft.subject, body: report };
+}
+
 export function parseImportReceipt(value: unknown): ImportReceipt {
   const {
-    status, summary, report, retry_allowed: retryAllowed, storage_exhausted: storageExhausted = false,
+    status, summary, report, draft, retry_allowed: retryAllowed, storage_exhausted: storageExhausted = false,
   } = object(value);
   if (status === "running") {
     if (typeof storageExhausted !== "boolean") {
@@ -311,13 +326,17 @@ export function parseImportReceipt(value: unknown): ImportReceipt {
       || typeof report !== "string" || report.length > 1024 || report.trim().length === 0) {
     throw new InvalidReply();
   }
+  const completed: ImportReceipt = {
+    status, total, rows, digest, report,
+    ...(draft === undefined ? {} : { draft: parseImportEmailDraft(draft, report) }),
+  };
   if (csvContract === "synthetic-sales-csv-v2") {
-    return { status, total, rows, digest, report, sourceColumns: parseSourceColumns(columns) };
+    return { ...completed, sourceColumns: parseSourceColumns(columns) };
   }
   if (columns !== undefined) {
     throw new InvalidReply();
   }
-  return { status, total, rows, digest, report };
+  return completed;
 }
 
 export function parseDemoCatalogue(value: unknown): DemoTemplate[] {

@@ -2,7 +2,7 @@ import {
   checkImportId, parseDemoCatalogue, parseDemoReport, parseImportAvailability, parseImportReceipt,
   parsePreview, parseRunHistory, parseSession, parseSetupReport, parseStart, statusLabels,
 } from "./contract.js";
-import type { Run, SetupReport } from "./contract.js";
+import type { ImportEmailDraft, Run, SetupReport } from "./contract.js";
 
 const SESSION_KEY = "oouu.preview.session";
 
@@ -67,6 +67,10 @@ const importColumnFields = {
 const importReport = element("import-report", HTMLDetailsElement);
 const importReportText = element("import-report-text", HTMLPreElement);
 const downloadImportReport = element("download-import-report", HTMLAnchorElement);
+const importDraft = element("import-draft", HTMLDetailsElement);
+const importDraftSubject = element("import-draft-subject", HTMLElement);
+const importDraftBody = element("import-draft-body", HTMLPreElement);
+const downloadImportDraft = element("download-import-draft", HTMLAnchorElement);
 const importMessages = {
   running: "Import is running. Check again in a moment.",
   complete: "Sales summary verified.",
@@ -176,20 +180,37 @@ async function perform(action: () => Promise<void>, failure: string) {
   }
 }
 
-function updateImportReport(report?: string) {
-  const previous = downloadImportReport.getAttribute("href");
+function updateTextDownload(link: HTMLAnchorElement, filename: string, content?: string) {
+  const previous = link.getAttribute("href");
   if (previous !== null) {
     URL.revokeObjectURL(previous);
   }
+  if (content === undefined) {
+    link.removeAttribute("href");
+    link.removeAttribute("download");
+    return;
+  }
+  link.href = URL.createObjectURL(new Blob([content], { type: "text/plain;charset=utf-8" }));
+  link.download = filename;
+}
+
+function updateImportReport(report?: string) {
   importReportText.textContent = report ?? "";
   if (report === undefined) {
     importReport.open = false;
-    downloadImportReport.removeAttribute("href");
-    downloadImportReport.removeAttribute("download");
-    return;
   }
-  downloadImportReport.href = URL.createObjectURL(new Blob([report], { type: "text/plain;charset=utf-8" }));
-  downloadImportReport.download = "sales-summary.txt";
+  updateTextDownload(downloadImportReport, "sales-summary.txt", report);
+}
+
+function updateImportDraft(draft?: ImportEmailDraft) {
+  importDraft.hidden = draft === undefined;
+  if (draft === undefined) {
+    importDraft.open = false;
+  }
+  importDraftSubject.textContent = draft?.subject ?? "";
+  importDraftBody.textContent = draft?.body ?? "";
+  const content = draft === undefined ? undefined : `Subject: ${draft.subject}\n\n${draft.body}`;
+  updateTextDownload(downloadImportDraft, "sales-email-draft.txt", content);
 }
 
 function clearImportSummary() {
@@ -199,6 +220,7 @@ function clearImportSummary() {
     field.textContent = "";
   }
   updateImportReport();
+  updateImportDraft();
 }
 
 function setImportKey(key?: string) {
@@ -234,6 +256,7 @@ async function checkImport(token: string, key: string) {
         importColumnFields.amount.textContent = columns.amount;
       }
       updateImportReport(receipt.report);
+      updateImportDraft(receipt.draft);
       importSummary.hidden = false;
     }
     importSubmit.disabled = receipt.status === "unavailable" && !receipt.retryAllowed;
