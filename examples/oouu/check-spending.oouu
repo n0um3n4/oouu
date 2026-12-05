@@ -1,0 +1,6 @@
+oouu 1
+workflow check-spending
+input statement: csv
+step review = spending.review(file: statement)
+configure review = {"amount":"Amount","charge_sign":"negative","currency":"MXN","date":"Date","date_order":"iso","description":"Description"}
+output spending-report = review.text

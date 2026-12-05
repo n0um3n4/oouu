@@ -208,3 +208,42 @@ fn reads_xlsx_only_through_the_qualified_worker_interface() {
         .unwrap();
     assert!(output[0].text.contains("MXN 15.95"));
 }
+#[test]
+fn configured_spending_workflow_checks_a_selected_file_and_preserves_its_columns() {
+    let source = include_str!("../../../examples/oouu/check-spending.oouu");
+    let file = include_bytes!("../../../examples/spending.fixture.csv");
+    let workflow = Compiled::parse(source).unwrap();
+    let restored = Compiled::parse(&workflow.source()).unwrap();
+    assert_eq!(workflow.graph(), restored.graph());
+    let files = BTreeMap::from([(
+        "statement".into(),
+        InputFile::new(PortType::Csv, file.to_vec()).unwrap(),
+    )]);
+    let result = restored
+        .admit(files)
+        .unwrap()
+        .execute(|_| panic!("CSV workflow used XLSX reader"), |_, _| true)
+        .unwrap();
+    assert!(
+        result[0]
+            .text
+            .contains("Money out 195.75  Money in 20.00  Net out 175.75")
+    );
+    assert!(
+        result[0]
+            .text
+            .contains("Line 2  2026-11-07  150.50  Weekend market")
+    );
+    for invalid in [
+        source.replace("spending.review", "sales.summarize"),
+        source.replace("configure review =", "configure other ="),
+        source.replace("\"amount\":\"Amount\"", "\"amount\":\"Date\""),
+        source.replace("\"amount\":\"Amount\"", "\"amount\":false"),
+        source.replace(
+            "output spending-report",
+            &format!("{}\noutput spending-report", source.lines().nth(4).unwrap()),
+        ),
+    ] {
+        assert!(Compiled::parse(&invalid).is_err(), "{invalid}");
+    }
+}

@@ -12,6 +12,7 @@ pub(crate) const MAX_JSON_BYTES: usize = 64 * 1024;
 
 pub(crate) const SALES: &str = include_str!("../../../examples/oouu/sales-to-email.oouu");
 pub(crate) const POSITIVE: &str = include_str!("../../../examples/oouu/positive-sales.oouu");
+const SPENDING: &str = include_str!("../../../examples/oouu/check-spending.oouu");
 
 pub(crate) enum WorkflowRequest {
     Catalog,
@@ -47,6 +48,7 @@ impl WorkflowRequest {
                     "templates": [
                         {"title": "Sales report and email draft", "source": SALES},
                         {"title": "Group positive sales", "source": POSITIVE},
+                        {"title": "Check my spending", "source": SPENDING, "tags": ["Spending"]},
                     ],
                 })
                 .to_string(),

@@ -51,6 +51,14 @@ impl Compiled {
                 "step {} = {}({}: {})",
                 node.name, spec.name, spec.input, node.args[spec.input]
             );
+            if let Some(options) = &node.spending {
+                let _ = writeln!(
+                    source,
+                    "configure {} = {}",
+                    node.name,
+                    serde_json::json!(options)
+                );
+            }
         }
         for (name, value) in &self.graph.outputs {
             let _ = writeln!(source, "output {name} = {value}");
@@ -97,7 +105,19 @@ impl Graph {
                     name: name.to_owned(),
                     op: spec.op,
                     args: BTreeMap::from([(port.to_owned(), value.to_owned())]),
+                    spending: None,
                 });
+            }
+            "configure" => {
+                let (name, settings) = split(rest, '=')?;
+                let node = self
+                    .steps
+                    .last_mut()
+                    .filter(|node| node.name == name && node.spending.is_none())
+                    .ok_or("Put spending settings directly after their step, once.")?;
+                node.spending = Some(
+                    serde_json::from_str(settings).map_err(|_| "Check the spending settings.")?,
+                );
             }
             "output" => {
                 let (name, value) = split(rest, '=')?;
@@ -109,7 +129,7 @@ impl Graph {
                     return Err("Each result needs a different name.");
                 }
             }
-            _ => return Err("Use input, step, or output on this line."),
+            _ => return Err("Use input, step, configure, or output on this line."),
         }
         Ok(())
     }

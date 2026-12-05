@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::num::{NonZeroU8, NonZeroU32};
 
+use crate::spending::SpendingOptions;
 use serde::{Deserialize, Serialize};
 
 mod execution;
@@ -54,6 +55,8 @@ pub enum Operation {
     FilterPositive,
     #[serde(rename = "sales.group-currency")]
     GroupCurrency,
+    #[serde(rename = "spending.review")]
+    ReviewSpending,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -68,7 +71,7 @@ pub struct OperationSpec {
 }
 
 impl Operation {
-    pub fn specs() -> [OperationSpec; 6] {
+    pub fn specs() -> [OperationSpec; 7] {
         [
             Self::Summarize,
             Self::Report,
@@ -76,6 +79,7 @@ impl Operation {
             Self::Read,
             Self::FilterPositive,
             Self::GroupCurrency,
+            Self::ReviewSpending,
         ]
         .map(Self::spec)
     }
@@ -132,6 +136,14 @@ impl Operation {
                 "text",
                 Text,
             ),
+            Self::ReviewSpending => (
+                "spending.review",
+                "Check spending",
+                "file",
+                &[Csv][..],
+                "text",
+                Text,
+            ),
         };
         OperationSpec {
             op: self,
@@ -158,6 +170,8 @@ pub struct Node {
     pub name: String,
     pub op: Operation,
     pub args: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spending: Option<SpendingOptions>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -243,6 +257,16 @@ impl Graph {
         let mut steps = Vec::with_capacity(self.steps.len());
         for node in &self.steps {
             let spec = node.op.spec();
+            if let Some(options) = &node.spending {
+                if node.op != Operation::ReviewSpending {
+                    return Err(Diagnostic::graph(
+                        "Spending settings belong to a Check spending step.",
+                    ));
+                }
+                options
+                    .validate()
+                    .map_err(|error| Diagnostic::graph(error.to_string()))?;
+            }
             let Some(source) = node.args.get(spec.input).filter(|_| node.args.len() == 1) else {
                 return Err(Diagnostic::graph(format!(
                     "Connect {} on {}.",
@@ -337,7 +361,7 @@ mod tests {
             ["sales", "view"]
         );
         assert_eq!(plan.graph().inputs[0].kind.name(), "csv");
-        assert_eq!(Operation::specs().len(), 6);
+        assert_eq!(Operation::specs().len(), 7);
     }
 
     #[test]

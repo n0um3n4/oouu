@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{Compiled, Operation, PortType};
 use crate::sales_summary::{MAX_SNAPSHOT_BYTES, SalesRows, SalesSummary};
+use crate::spending::Statement;
 
 #[derive(Debug)]
 pub struct InputFile {
@@ -127,6 +128,11 @@ impl Admitted {
                 (Operation::FilterPositive, Value::Rows(rows)) => Ok(Value::Rows(rows.positive())),
                 (Operation::GroupCurrency, Value::Rows(rows)) => {
                     rows.group_currency().map(Value::Text)
+                }
+                (Operation::ReviewSpending, Value::File(file)) => {
+                    let options = node.spending.clone().unwrap_or_default();
+                    Statement::read(&file.bytes, &options)
+                        .map(|statement| Value::Text(statement.report()))
                 }
                 _ => return Err(RunError::Connection),
             }

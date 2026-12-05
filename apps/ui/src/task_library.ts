@@ -14,7 +14,7 @@ export type Task = Definition & {
   waiting_run: number | null;
 };
 type Catalog = { tasks: Task[]; templates: Task[] };
-type Starter = { title: string; source: string };
+type Starter = { title: string; source: string; tags?: string[] };
 
 function field<T extends HTMLElement>(id: string, type: { new(): T }): T {
   const node = document.getElementById(id);
@@ -156,7 +156,7 @@ export class TaskLibrary {
 
   private async useStarter(starter: Starter) {
     await taskResponse(this.request("/api/tasks", { action: "create", template: false,
-      definition: { ...starter, description: "", tags: ["Sales"] } }));
+      definition: { ...starter, description: "", tags: starter.tags ?? ["Sales"] } }));
     this.showing = "tasks";
     this.status.textContent = "Task added.";
     await this.refresh();

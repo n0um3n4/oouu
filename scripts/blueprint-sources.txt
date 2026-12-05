@@ -148,6 +148,7 @@ examples/model_residency.fixture.json
 examples/sales-mapped.fixture.csv
 examples/sales-previous.fixture.csv
 examples/sales.fixture.csv
+examples/spending.fixture.csv
 examples/spreadsheet_report_deterministic.json
 examples/spreadsheet_report_draft.json
 examples/spreadsheet_report_email.json
@@ -272,6 +273,8 @@ apps/ui/icons/x-mark.svg
 crates/api/src/workflows.rs
 crates/core/src/oouu/source.rs
 docs/adrs/ADR-015.md
+docs/adrs/ADR-016.md
+examples/oouu/check-spending.oouu
 examples/oouu/positive-sales.oouu
 examples/oouu/sales-to-email.oouu
 crates/core/src/oouu/execution.rs
