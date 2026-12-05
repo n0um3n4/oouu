@@ -81,6 +81,70 @@ fn schedule() -> ScheduleRule {
 }
 
 #[test]
+fn compares_only_readable_verified_results_from_the_same_revision() {
+    use oouu_core::artifact::ArtifactId;
+    use oouu_core::journal::task_runs::Comparison;
+
+    let state = TestState::new();
+    let library = &state.library;
+    let task = library
+        .create(
+            Definition {
+                source: include_str!("../../../examples/oouu/check-spending.oouu").into(),
+                ..definition()
+            },
+            false,
+        )
+        .unwrap();
+    let statement = include_bytes!("../../../examples/spending.fixture.csv");
+    let run = |number, saved| {
+        let run = library
+            .start_run(task.id, &key(number), i64::from(number))
+            .unwrap();
+        state
+            .attach(run, "statement", "example.csv", statement, false)
+            .unwrap();
+        let outputs = library
+            .claim_run(&state.snapshots, 8)
+            .unwrap()
+            .unwrap()
+            .admitted
+            .execute(|_| unreachable!(), |_, _| true)
+            .unwrap();
+        let artifact = if saved {
+            state
+                .results
+                .publish(&serde_json::to_vec(&outputs).unwrap())
+                .unwrap()
+                .id
+        } else {
+            ArtifactId::of(b"synthetic missing result")
+        };
+        library.finish_run(run, Ok(artifact), 9).unwrap();
+        run
+    };
+    let first = run(1, true);
+    assert!(
+        library
+            .details(first, &state.results)
+            .unwrap()
+            .comparison
+            .is_none()
+    );
+    let second = run(2, true);
+    assert!(
+        matches!(library.details(second, &state.results).unwrap().comparison,
+        Some(Comparison::Ready { previous_run, updates, remaining: 0 }) if previous_run == first && updates.is_empty())
+    );
+    let unavailable = run(3, false);
+    let latest = run(4, true);
+    assert!(
+        matches!(library.details(latest, &state.results).unwrap().comparison,
+        Some(Comparison::Unavailable { previous_run }) if previous_run == unavailable)
+    );
+}
+
+#[test]
 fn today_keeps_schedules_waiting_files_and_review_status_separate() {
     let state = TestState::new();
     let library = &state.library;

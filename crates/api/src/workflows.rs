@@ -131,3 +131,14 @@ where
         ))
     })
 }
+
+#[tokio::test]
+async fn statement_heading_probe_limits_the_body_before_parsing() {
+    use http_body_util::Full;
+    let request = Request::builder()
+        .header(CONTENT_TYPE, "application/octet-stream")
+        .body(Full::new(Bytes::from(vec![b'x'; MAX_SNAPSHOT_BYTES + 1])))
+        .unwrap();
+    let reply = WorkflowRequest::SpendingHeadings.reply(request).await;
+    assert_eq!(reply.status(), StatusCode::PAYLOAD_TOO_LARGE);
+}

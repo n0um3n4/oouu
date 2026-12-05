@@ -130,3 +130,14 @@ fn full_queue_prompts_a_bounded_retry_and_rejects_invalid_pages() {
     assert_eq!(reply.headers().get("retry-after").unwrap(), "1");
     assert!(LibraryRequest::parse(&Method::GET, "/api/tasks?after=-1").is_none());
 }
+
+#[test]
+fn distinguishes_full_storage_from_an_invalid_saved_record() {
+    use oouu_core::journal::JournalError;
+    let full =
+        rusqlite::Error::SqliteFailure(rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_FULL), None);
+    let reply = library_error(LibraryError::Journal(JournalError::from(full)));
+    assert_eq!(reply.status(), StatusCode::INSUFFICIENT_STORAGE);
+    let reply = library_error(LibraryError::Journal(JournalError::InvalidRecord));
+    assert_eq!(reply.status(), StatusCode::SERVICE_UNAVAILABLE);
+}

@@ -1111,6 +1111,34 @@ fn paired_editors_round_trip_scripts_and_graphs() {
 }
 
 #[test]
+fn spending_headings_require_pairing_and_a_bounded_binary_request() {
+    let preview = Preview::launch(None, None);
+    let auth = preview.pair();
+    let inspect = |data: &[u8], kind: &str, authorization: &str| {
+        preview.request_body(
+            "POST",
+            "/api/workflows/spending-headings",
+            &format!(
+                "Origin: {}\r\n{authorization}Content-Type: {kind}\r\nContent-Length: {}\r\n",
+                preview.origin,
+                data.len()
+            ),
+            data,
+        )
+    };
+    let request = b"Date,Description,Amount\n2026-11-20,Market,-3.25\n";
+    assert!(inspect(request, "application/octet-stream", "").starts_with("HTTP/1.1 401 "));
+    assert!(inspect(request, "text/plain", &auth).starts_with("HTTP/1.1 415 "));
+    let result = inspect(request, "application/octet-stream", &auth);
+    assert!(result.starts_with("HTTP/1.1 200 "));
+    assert_eq!(
+        serde_json::from_str::<Value>(body(&result)).unwrap()["headings"],
+        serde_json::json!(["Date", "Description", "Amount"])
+    );
+    assert!(inspect(b"a,b,b\n", "application/octet-stream", &auth).starts_with("HTTP/1.1 422 "));
+}
+
+#[test]
 fn saved_tasks_require_pairing_and_can_be_copied_as_templates() {
     let directory = tempfile::tempdir().unwrap();
     let preview = Preview::start(Some(directory.path()), None, true);
@@ -1120,6 +1148,22 @@ fn saved_tasks_require_pairing_and_can_be_copied_as_templates() {
             .starts_with("HTTP/1.1 401 ")
     );
     let auth = preview.pair();
+    assert!(
+        preview
+            .request("GET", "/api/today", "")
+            .starts_with("HTTP/1.1 401 ")
+    );
+    let today = preview.request("GET", "/api/today", &auth);
+    assert_eq!(
+        serde_json::from_str::<Value>(body(&today)).unwrap(),
+        serde_json::json!({"waiting":[],"upcoming":[],"review":[]})
+    );
+    let nonexistent_review = preview.request(
+        "POST",
+        "/api/activity/42/review",
+        &format!("{auth}Origin: {}\r\nContent-Length: 0\r\n", preview.origin),
+    );
+    assert!(nonexistent_review.starts_with("HTTP/1.1 404 "));
     let send = |data: Value| {
         let payload = data.to_string();
         preview.request_body(

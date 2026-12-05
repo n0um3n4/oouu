@@ -338,4 +338,21 @@ mod tests {
         assert!(Statement::read(too_many.as_bytes(), &options).is_err());
         assert!(csv_headings(&vec![b'x'; MAX_SNAPSHOT_BYTES + 1]).is_err());
     }
+
+    #[test]
+    fn rejects_unsafe_headings_and_oversized_transaction_fields() {
+        let options = SpendingOptions::default();
+        for heading in [" date".into(), "long".repeat(30), "date\u{0000}".into()] {
+            let settings = SpendingOptions {
+                date: heading,
+                ..options.clone()
+            };
+            assert!(settings.validate().is_err());
+        }
+        for description in ["long".repeat(70), "unsafe\u{0000}text".into()] {
+            let data = format!("date,description,amount\n2026-02-01,{description},1\n");
+            assert!(Statement::read(data.as_bytes(), &options).is_err());
+        }
+        assert!(csv_headings(b"one,two").is_err());
+    }
 }
