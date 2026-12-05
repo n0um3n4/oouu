@@ -197,11 +197,11 @@ fn refuses_unsupported_schema_and_storage_without_wal() {
     let database = directory.path().join("runs.sqlite3");
     Connection::open(&database)
         .unwrap()
-        .pragma_update(None, "user_version", 10)
+        .pragma_update(None, "user_version", 99)
         .unwrap();
     assert!(matches!(
         RunJournal::open(&database),
-        Err(JournalError::UnsupportedSchema(10))
+        Err(JournalError::UnsupportedSchema(99))
     ));
 }
 
@@ -543,10 +543,10 @@ fn history_does_not_create_or_migrate_a_journal() {
         request_cancellation(&database, 1),
         Err(JournalError::UnsupportedSchema(1))
     ));
-    conn.pragma_update(None, "user_version", 10).unwrap();
+    conn.pragma_update(None, "user_version", 99).unwrap();
     assert!(matches!(
         RunHistory::open(&database),
-        Err(JournalError::UnsupportedSchema(10))
+        Err(JournalError::UnsupportedSchema(99))
     ));
 }
 
