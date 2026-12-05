@@ -273,3 +273,5 @@ crates/core/src/oouu/source.rs
 docs/adrs/ADR-015.md
 examples/oouu/positive-sales.oouu
 examples/oouu/sales-to-email.oouu
+crates/core/src/oouu/execution.rs
+crates/core/tests/oouu.rs

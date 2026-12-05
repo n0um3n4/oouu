@@ -1,0 +1,154 @@
+use std::collections::BTreeMap;
+use std::{fmt, io};
+
+use serde::Serialize;
+
+use super::{Compiled, Operation, PortType};
+use crate::sales_summary::{MAX_SNAPSHOT_BYTES, SalesRows, SalesSummary};
+
+#[derive(Debug)]
+pub struct InputFile {
+    kind: PortType,
+    bytes: Vec<u8>,
+}
+
+impl InputFile {
+    pub fn new(kind: PortType, bytes: Vec<u8>) -> Result<Self, RunError> {
+        if !kind.is_file() || bytes.is_empty() || bytes.len() > MAX_SNAPSHOT_BYTES {
+            return Err(RunError::Input(
+                "Choose a CSV or XLSX file up to 1 MiB.".into(),
+            ));
+        }
+        Ok(Self { kind, bytes })
+    }
+}
+
+#[derive(Debug)]
+pub enum RunError {
+    Input(String),
+    Step { name: String, error: io::Error },
+    Cancelled,
+    Connection,
+}
+
+impl fmt::Display for RunError {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Input(message) => out.write_str(message),
+            Self::Step { name, error } => write!(out, "{name} could not finish. {error}"),
+            Self::Cancelled => out.write_str("The task was cancelled."),
+            Self::Connection => out.write_str("A connection could not be used."),
+        }
+    }
+}
+
+impl std::error::Error for RunError {}
+
+#[derive(Debug, Eq, PartialEq, Serialize)]
+pub struct RunOutput {
+    pub name: String,
+    pub text: String,
+}
+
+#[derive(Debug)]
+pub struct Admitted {
+    workflow: Compiled,
+    files: BTreeMap<String, InputFile>,
+}
+
+enum Value {
+    File(InputFile),
+    Rows(SalesRows),
+    Summary(SalesSummary),
+    Text(String),
+}
+
+impl Compiled {
+    pub fn admit(self, files: BTreeMap<String, InputFile>) -> Result<Admitted, RunError> {
+        if self.graph.inputs.len() != files.len() {
+            return Err(RunError::Input("Choose one file for each input.".into()));
+        }
+        for input in &self.graph.inputs {
+            if !files
+                .get(&input.name)
+                .is_some_and(|file| file.kind == input.kind)
+            {
+                return Err(RunError::Input(format!(
+                    "Choose a {} file for {}.",
+                    input.kind.name(),
+                    input.name
+                )));
+            }
+        }
+        Ok(Admitted {
+            workflow: self,
+            files,
+        })
+    }
+}
+
+impl Admitted {
+    pub fn execute(
+        self,
+        mut xlsx_summary: impl FnMut(&[u8]) -> io::Result<SalesSummary>,
+        mut progress: impl FnMut(&str, &str) -> bool,
+    ) -> Result<Vec<RunOutput>, RunError> {
+        let mut values = self
+            .files
+            .into_iter()
+            .map(|(key, file)| (key, Value::File(file)))
+            .collect::<BTreeMap<_, _>>();
+        for index in self.workflow.order {
+            let node = &self.workflow.graph.steps[index];
+            let spec = node.op.spec();
+            if !progress(&node.name, spec.label) {
+                return Err(RunError::Cancelled);
+            }
+            let source = values
+                .get(&node.args[spec.input])
+                .ok_or(RunError::Connection)?;
+            let result = match (node.op, source) {
+                (Operation::Summarize, Value::File(file)) if file.kind == PortType::Xlsx => {
+                    xlsx_summary(&file.bytes).map(Value::Summary)
+                }
+                (Operation::Summarize, Value::File(file)) => {
+                    SalesSummary::summarize_csv(&file.bytes).map(Value::Summary)
+                }
+                (Operation::Read, Value::File(file)) => {
+                    SalesRows::read(&file.bytes).map(Value::Rows)
+                }
+                (Operation::Report, Value::Summary(summary)) => {
+                    Ok(Value::Text(summary.render_text()))
+                }
+                (Operation::Draft, Value::Summary(summary)) => Ok(Value::Text(format!(
+                    "Subject: Sales summary\n\n{}",
+                    summary.prepare_email_draft().body(),
+                ))),
+                (Operation::FilterPositive, Value::Rows(rows)) => Ok(Value::Rows(rows.positive())),
+                (Operation::GroupCurrency, Value::Rows(rows)) => {
+                    rows.group_currency().map(Value::Text)
+                }
+                _ => return Err(RunError::Connection),
+            }
+            .map_err(|error| RunError::Step {
+                name: spec.label.into(),
+                error,
+            })?;
+            values.insert(format!("{}.{}", node.name, spec.output), result);
+        }
+        self.workflow
+            .graph
+            .outputs
+            .into_iter()
+            .map(|(name, source)| {
+                let Some(Value::Text(text)) = values.get(&source) else {
+                    return Err(RunError::Connection);
+                };
+                Ok(RunOutput {
+                    name,
+                    text: text.clone(),
+                })
+            })
+            .collect()
+    }
+}

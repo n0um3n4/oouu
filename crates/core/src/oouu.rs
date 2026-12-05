@@ -6,7 +6,9 @@ use std::num::{NonZeroU8, NonZeroU32};
 
 use serde::{Deserialize, Serialize};
 
+mod execution;
 mod source;
+pub use execution::{Admitted, InputFile, RunError, RunOutput};
 
 pub const MAX_SOURCE_BYTES: usize = 24 * 1024;
 
