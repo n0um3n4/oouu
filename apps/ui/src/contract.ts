@@ -74,18 +74,22 @@ export type EvaluationRecommendation =
   | { readonly status: "recommended"; readonly candidateId: string; readonly estimatedMemoryBytes: number }
   | { readonly status: "unavailable"; readonly explanation: string };
 
-export interface SetupReport {
+interface EvaluationSetup {
+  readonly hardware?: SetupHardware;
+  readonly evaluationCandidates?: readonly EvaluationCandidate[];
+  readonly evaluationRecommendation?: EvaluationRecommendation;
+  readonly modelStorage?: SetupCheck<{ readonly directory: string; readonly availableBytes: number }>;
+}
+
+export type SetupReport = EvaluationSetup & ({
+  readonly mode?: undefined;
   readonly storage: SetupCheck<{ readonly availableBytes: number }>;
   readonly docker: SetupCheck<{
     readonly engineVersion: string;
     readonly engineMemoryBytes: number;
     readonly workerMemoryBytes: number;
   }>;
-  readonly hardware?: SetupHardware;
-  readonly evaluationCandidates?: readonly EvaluationCandidate[];
-  readonly evaluationRecommendation?: EvaluationRecommendation;
-  readonly modelStorage?: SetupCheck<{ readonly directory: string; readonly availableBytes: number }>;
-}
+} | { readonly mode: "packaged" });
 
 const downloadStates = [
   "ready", "saved", "downloading", "pausing", "paused", "verified", "transfer_failed",
@@ -289,11 +293,19 @@ export function parseSetupReport(value: unknown): SetupReport | undefined {
   if (report === null) {
     return undefined;
   }
-  const { schema_version: version, storage, docker, model_storage: modelStorage } = object(report);
-  if (version !== 1) {
+  const { schema_version: version, storage, docker, model_storage: modelStorage, mode } = object(report);
+  if (version !== 1 || (mode !== undefined && mode !== "packaged")) {
     throw new InvalidReply();
   }
   const evaluationCandidates = candidates === undefined ? undefined : readEvaluationCandidates(candidates);
+  const evaluation: EvaluationSetup = {
+    ...(hardware === undefined ? {} : { hardware: readSetupHardware(hardware) }),
+    ...(evaluationCandidates === undefined ? {} : { evaluationCandidates }),
+    ...(advice === undefined ? {} : { evaluationRecommendation: readEvaluationRecommendation(advice, evaluationCandidates ?? []) }),
+  };
+  if (mode === "packaged") {
+    return { mode, ...evaluation, modelStorage: readModelStorage(modelStorage) };
+  }
   return {
     storage: setupCheck(storage, (details) => ({ availableBytes: byteCount(object(details).available_bytes) })),
     docker: setupCheck(docker, (details) => {
@@ -306,9 +318,7 @@ export function parseSetupReport(value: unknown): SetupReport | undefined {
       }
       return { engineVersion, engineMemoryBytes, workerMemoryBytes };
     }),
-    ...(hardware === undefined ? {} : { hardware: readSetupHardware(hardware) }),
-    ...(evaluationCandidates === undefined ? {} : { evaluationCandidates }),
-    ...(advice === undefined ? {} : { evaluationRecommendation: readEvaluationRecommendation(advice, evaluationCandidates ?? []) }),
+    ...evaluation,
     ...(modelStorage === undefined ? {} : { modelStorage: readModelStorage(modelStorage) }),
   };
 }

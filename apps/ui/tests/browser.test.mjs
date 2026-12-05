@@ -104,7 +104,7 @@ async function exerciseSetup(t, context, directory, python, coverageReport) {
   assert.equal(await page.getByLabel("Sales spreadsheet").isVisible(), false);
   const evaluation = page.getByText("Local CPU evaluation", { exact: true });
   await evaluation.press("Enter");
-  await page.getByRole("heading", { name: "Pinned GGUF candidates" }).waitFor();
+  await page.getByRole("heading", { name: "Evaluation models" }).waitFor();
   const models = page.locator("#setup-model-list li");
   assert.equal(await models.count(), 2);
   for (const [index, id, size] of [
@@ -175,6 +175,21 @@ async function exerciseSetup(t, context, directory, python, coverageReport) {
     `For CPU evaluation, try ${candidateId}. Estimated memory needed is 512 MiB.`);
   assert.equal(await page.locator("#setup-model-storage").textContent(), "Choose a model folder you own.");
   assert.equal(await page.locator("#setup-model-list button").count(), 0);
+  await collectApplicationCoverage(page, preview.origin, coverageReport);
+  const candidate = setupResponse.evaluation_candidates[0];
+  await page.unroute(`${preview.origin}/api/setup`);
+  await page.route(`${preview.origin}/api/setup`, (route) => route.fulfill({ json: {
+    report: { schema_version: 1, mode: "packaged",
+      model_storage: { status: "passed", details: { directory: "/models", available_bytes: 1073741824 } } },
+    evaluation_candidates: [candidate],
+  } }));
+  await page.route(`${preview.origin}/api/model-downloads/${candidate.id}`, (route) =>
+    route.fulfill({ json: { status: "ready", received_bytes: 0, size_bytes: candidate.size_bytes } }));
+  await page.coverage.startJSCoverage();
+  await page.reload();
+  await page.getByRole("button", { name: "Download for " + candidate.id }).waitFor();
+  assert.equal(await page.locator("#setup-docker").isVisible(), false);
+  assert.equal(await page.locator("#setup-hardware").isVisible(), false);
   await collectApplicationCoverage(page, preview.origin, coverageReport);
   assert.deepEqual([...foreign], []);
   await preview.stop();

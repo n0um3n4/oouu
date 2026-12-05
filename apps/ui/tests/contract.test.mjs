@@ -44,6 +44,17 @@ test("validates setup evidence and keeps blocked checks independent", () => {
   }
 });
 
+test("shows packaged model storage independently of host setup", () => {
+  const details = { directory: "/models", available_bytes: 536870912 };
+  const report = { schema_version: 1, mode: "packaged", model_storage: { status: "passed", details } };
+  assert.deepEqual(parseSetupReport({ report }), {
+    mode: "packaged",
+    modelStorage: { status: "passed", details: { directory: "/models", availableBytes: 536870912 } },
+  });
+  assert.throws(() => parseSetupReport({ report: { ...report, mode: "custom" } }), /invalid response/);
+  assert.throws(() => parseSetupReport({ report: { ...report, model_storage: null } }), /invalid response/);
+});
+
 test("keeps CPU setup estimates and candidate file sizes distinct", () => {
   const report = {
     schema_version: 1,

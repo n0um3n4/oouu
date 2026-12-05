@@ -31,7 +31,7 @@
       <div id="workspace" hidden>
         <section id="setup-guide" aria-labelledby="setup-title" hidden>
           <h2 id="setup-title" tabindex="-1">Linux preview setup</h2>
-          <dl>
+          <dl id="setup-host">
             <dt>Local browser connection</dt><dd>Paired on this device.</dd>
             <dt>Local storage</dt><dd id="setup-storage"></dd>
             <dt>Docker for spreadsheet imports</dt><dd id="setup-docker"></dd>
@@ -51,7 +51,7 @@
             </dl>
           </details>
           <div id="setup-models" hidden>
-            <h3>Pinned GGUF candidates</h3>
+            <h3>Evaluation models</h3>
             <p id="setup-model-storage" hidden></p>
             <ul id="setup-model-list" class="runs"></ul>
           </div>

@@ -36,6 +36,7 @@ const code = element("pairing-code", HTMLInputElement);
 const runControls = element("run-controls", HTMLFieldSetElement);
 const workspace = element("workspace", HTMLElement);
 const setupGuide = element("setup-guide", HTMLElement);
+const setupHost = element("setup-host", HTMLElement);
 const setupStorage = element("setup-storage", HTMLElement);
 const setupDocker = element("setup-docker", HTMLElement);
 const setupNext = element("setup-next", HTMLElement);
@@ -491,6 +492,8 @@ function showSetup(report?: SetupReport, downloadRequest?: DownloadRequest) {
   if (!report) {
     return;
   }
+  setupHost.hidden = report.mode === "packaged";
+  if (report.mode === "packaged") return;
   const { storage, docker } = report;
   setupStorage.textContent = storage.status === "passed"
     ? `Local write verified. ${mebibytes(storage.details.availableBytes)} MiB free.`
