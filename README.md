@@ -60,6 +60,8 @@ In **Tasks → Templates**, choose **Check my spending**. Under **Spending colum
 
 Save the task, then choose **Run now** and attach the statement in **Activity**. Review money in, money out, and the lines used for the calculation. Your column choices are saved with the task. Use one currency per file, dates in the selected format, and up to two decimal digits for amounts. [Sample statement](examples/spending.fixture.csv)
 
+After the next run, open **What changed** to compare it with the previous result. Choose **Open previous run** to check its source rows.
+
 ## Repeat a task
 
 In **My tasks**, select **Repeat**. Choose a daily, weekly, or monthly time and preview the next dates before saving. A monthly repeat on the 31st runs on the last day in shorter months.

@@ -1,6 +1,6 @@
 //! Durable execution records for saved tasks.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params};
 use serde::Serialize;
@@ -86,6 +86,27 @@ pub struct Details {
     pub files: BTreeMap<String, String>,
     pub needs: Vec<crate::oouu::FileInput>,
     pub results: Vec<RunOutput>,
+    pub comparison: Option<Comparison>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum Comparison {
+    Ready {
+        previous_run: i64,
+        updates: Vec<Difference>,
+        remaining: usize,
+    },
+    Unavailable {
+        previous_run: i64,
+    },
+}
+
+#[derive(Debug, Serialize)]
+pub struct Difference {
+    pub label: String,
+    pub before: Option<String>,
+    pub after: Option<String>,
 }
 
 pub struct Work {
@@ -176,21 +197,17 @@ impl Library {
             .cloned()
             .collect();
         let results = match &run.result {
-            Some(digest) => {
-                let reference = digest
-                    .parse::<ArtifactId>()
-                    .map_err(|_| JournalError::InvalidRecord)?;
-                let record = artifacts.read(reference).map_err(JournalError::from)?;
-                serde_json::from_slice(&record).map_err(|_| JournalError::InvalidRecord)?
-            }
+            Some(digest) => read_outputs(artifacts, digest)?,
             None => Vec::new(),
         };
+        let comparison = compare(&read, &run, artifacts, &results)?;
         Ok(Details {
             run,
             events,
             files,
             needs,
             results,
+            comparison,
         })
     }
 
@@ -318,6 +335,76 @@ fn get_run(connection: &Connection, id: i64) -> Result<TaskRun, LibraryError> {
         .query_row(&format!("{RUNS} WHERE task_runs.id = ?1"), [id], read_run)
         .optional()?
         .ok_or(LibraryError::Missing)
+}
+
+fn read_outputs(artifacts: &ArtifactStore, digest: &str) -> Result<Vec<RunOutput>, JournalError> {
+    let reference = digest
+        .parse::<ArtifactId>()
+        .map_err(|_| JournalError::InvalidRecord)?;
+    let record = artifacts.read(reference)?;
+    serde_json::from_slice(&record).map_err(|_| JournalError::InvalidRecord)
+}
+
+fn facts(results: &[RunOutput]) -> BTreeMap<(&str, &str), &str> {
+    results
+        .iter()
+        .flat_map(|result| {
+            result
+                .facts
+                .iter()
+                .map(|(key, value)| ((result.name.as_str(), key.as_str()), value.as_str()))
+        })
+        .collect()
+}
+
+fn compare(
+    connection: &Connection,
+    run: &TaskRun,
+    artifacts: &ArtifactStore,
+    results: &[RunOutput],
+) -> Result<Option<Comparison>, LibraryError> {
+    let current = facts(results);
+    if current.is_empty() {
+        return Ok(None);
+    }
+    let previous: Option<(i64, String)> = connection
+        .query_row(
+            "SELECT id, result FROM task_runs WHERE task_id = ?1 AND revision = ?2
+         AND state = 'finished' AND id < ?3 ORDER BY id DESC LIMIT 1",
+            params![run.task_id, run.revision, run.id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    let Some((previous_run, digest)) = previous else {
+        return Ok(None);
+    };
+    let Ok(previous_results) = read_outputs(artifacts, &digest) else {
+        return Ok(Some(Comparison::Unavailable { previous_run }));
+    };
+    let previous = facts(&previous_results);
+    if previous.is_empty() {
+        return Ok(None);
+    }
+    let keys: BTreeSet<_> = previous.keys().chain(current.keys()).collect();
+    let mut differences = keys.into_iter().filter_map(|key| {
+        let before = previous.get(key).copied();
+        let after = current.get(key).copied();
+        (before != after).then_some((key.1, before, after))
+    });
+    let updates = differences
+        .by_ref()
+        .take(50)
+        .map(|(label, before, after)| Difference {
+            label: label.into(),
+            before: before.map(str::to_owned),
+            after: after.map(str::to_owned),
+        })
+        .collect();
+    Ok(Some(Comparison::Ready {
+        previous_run,
+        updates,
+        remaining: differences.count(),
+    }))
 }
 
 fn read_run(row: &Row<'_>) -> rusqlite::Result<TaskRun> {

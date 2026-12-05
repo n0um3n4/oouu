@@ -49,6 +49,8 @@ impl std::error::Error for RunError {}
 pub struct RunOutput {
     pub name: String,
     pub text: String,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub facts: BTreeMap<String, String>,
 }
 
 #[derive(Debug)]
@@ -62,6 +64,7 @@ enum Value {
     Rows(SalesRows),
     Summary(SalesSummary),
     Text(String),
+    Reviewed(String, BTreeMap<String, String>),
 }
 
 impl Compiled {
@@ -131,8 +134,10 @@ impl Admitted {
                 }
                 (Operation::ReviewSpending, Value::File(file)) => {
                     let options = node.spending.clone().unwrap_or_default();
-                    Statement::read(&file.bytes, &options)
-                        .map(|statement| Value::Text(statement.report()))
+                    Statement::read(&file.bytes, &options).map(|statement| {
+                        let (text, facts) = statement.review();
+                        Value::Reviewed(text, facts)
+                    })
                 }
                 _ => return Err(RunError::Connection),
             }
@@ -147,13 +152,12 @@ impl Admitted {
             .outputs
             .into_iter()
             .map(|(name, source)| {
-                let Some(Value::Text(text)) = values.get(&source) else {
-                    return Err(RunError::Connection);
+                let (text, facts) = match values.get(&source) {
+                    Some(Value::Text(text)) => (text.clone(), BTreeMap::new()),
+                    Some(Value::Reviewed(text, facts)) => (text.clone(), facts.clone()),
+                    _ => return Err(RunError::Connection),
                 };
-                Ok(RunOutput {
-                    name,
-                    text: text.clone(),
-                })
+                Ok(RunOutput { name, text, facts })
             })
             .collect()
     }

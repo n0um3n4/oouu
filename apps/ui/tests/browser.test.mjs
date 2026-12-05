@@ -853,6 +853,16 @@ test("Chromium pairs, reviews, cancels and safely recovers from errors", { timeo
   await reviewSpending.getByRole("button", { name: "Mark done" }).click();
   await demoPage.getByText("Marked as reviewed.", { exact: true }).waitFor();
   await reviewSpending.waitFor({ state: "detached" });
+  await tab("Tasks").click();
+  await spending.getByRole("button", { name: "Run now", exact: true }).click();
+  const recentStatement = { ...statement, buffer: Buffer.from(
+    "Memo,Value,Posted\nShop,31.85,12/3/2026\nRefund,-5.50,12/4/2026\n") };
+  await activity.getByLabel("File for statement").setInputFiles(recentStatement);
+  await activity.getByRole("button", { name: "Use this file" }).click();
+  await activity.getByText("What changed", { exact: true }).click();
+  await activity.getByText(/Money out 25\.85.+→ Money out 31\.85/).waitFor();
+  await activity.getByRole("button", { name: "Open previous run", exact: true }).click();
+  await activity.getByText("You marked this run as reviewed.", { exact: true }).waitFor();
   await collectApplicationCoverage(demoPage, demo.origin, report);
   await demo.stop();
   const restored = execFileSync(fixture, ["copy-state", stateDirectory, directory], {

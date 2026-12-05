@@ -168,7 +168,7 @@ impl Statement {
         })
     }
 
-    pub fn report(&self) -> String {
+    pub fn review(&self) -> (String, BTreeMap<String, String>) {
         let mut totals = BTreeMap::<_, (i128, i128)>::new();
         for row in &self.rows {
             let (out, incoming) = totals
@@ -178,15 +178,17 @@ impl Statement {
             *incoming += (-row.spent).max(0);
         }
         let mut report = format!("Spending review · {}\n\n", self.currency);
+        let mut facts = BTreeMap::new();
         for ((year, month), (out, incoming)) in totals {
-            let _ = writeln!(
-                report,
-                "{year:04}-{:02}  Money out {}  Money in {}  Net out {}",
-                u8::from(month),
+            let period = format!("{year:04}-{:02}", u8::from(month));
+            let result = format!(
+                "Money out {}  Money in {}  Net out {}",
                 decimal(out),
                 decimal(incoming),
                 decimal(out - incoming)
             );
+            let _ = writeln!(report, "{period}  {result}");
+            facts.insert(format!("{period} {}", self.currency), result);
         }
         let _ = writeln!(
             report,
@@ -204,7 +206,7 @@ impl Statement {
                 row.description
             );
         }
-        report
+        (report, facts)
     }
 }
 
@@ -279,7 +281,11 @@ mod tests {
             charge_sign: ChargeSign::Positive,
         };
         assert_eq!(csv_headings(source).unwrap(), ["Memo", "Value", "Posted"]);
-        let report = Statement::read(source, &options).unwrap().report();
+        let (report, facts) = Statement::read(source, &options).unwrap().review();
+        assert_eq!(
+            facts["2026-12 USD"],
+            "Money out 25.85  Money in 5.50  Net out 20.35"
+        );
         assert!(report.contains("2026-12  Money out 25.85  Money in 5.50  Net out 20.35"));
         assert!(report.contains("Line 2  2026-12-03  25.85  Shop, online"));
         assert!(report.contains("Line 3  2026-12-04  -5.50  Refund"));
@@ -294,7 +300,7 @@ mod tests {
             date_order: DateOrder::DayFirst,
             ..Default::default()
         };
-        let report = Statement::read(source, &options).unwrap().report();
+        let (report, _) = Statement::read(source, &options).unwrap().review();
         assert!(report.contains("2026-01  Money out 92233720368547758.08"));
         assert!(report.contains("2026-02  Money out 0.00  Money in 1.00  Net out -1.00"));
     }

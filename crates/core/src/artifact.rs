@@ -9,6 +9,7 @@ use std::str::FromStr;
 use sha2::{Digest, Sha256};
 
 const MAX_BLOB_BYTES: usize = 64 * 1024;
+const MAX_TASK_RESULTS_BYTES: usize = 8 * 1024 * 1024;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ArtifactId([u8; 32]);
@@ -74,6 +75,11 @@ impl ArtifactStore {
     /// The caller supplies an existing local directory reserved for artifacts.
     pub fn open(root: &Path) -> io::Result<Self> {
         Self::open_bounded(root, MAX_BLOB_BYTES)
+    }
+
+    /// Keep a bounded set of task reports and their source-row evidence.
+    pub fn open_task_results(root: &Path) -> io::Result<Self> {
+        Self::open_bounded(root, MAX_TASK_RESULTS_BYTES)
     }
 
     /// Keep selected documents in their own private content store.

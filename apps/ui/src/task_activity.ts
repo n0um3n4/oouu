@@ -16,6 +16,9 @@ type Details = {
   files: Record<string, string>;
   needs: { name: string; kind: "csv" | "xlsx" }[];
   results: { name: string; text: string }[];
+  comparison: { kind: "ready"; previous_run: number; remaining: number;
+    updates: { label: string; before: string | null; after: string | null }[] } |
+    { kind: "unavailable"; previous_run: number } | null;
 };
 
 export class TaskActivity {
@@ -138,7 +141,7 @@ export class TaskActivity {
     }
   }
 
-  private renderDetails({ run, events, files, needs, results }: Details) {
+  private renderDetails({ run, events, files, needs, results, comparison }: Details) {
     this.status.textContent = labels[run.state] ?? run.state;
     const title = document.createElement("h3");
     title.textContent = run.title;
@@ -184,6 +187,7 @@ export class TaskActivity {
       })));
     }
     this.detail.replaceChildren(title, timeline, tools, ...needs.map((input) => this.fileControl(run.id, input)));
+    if (comparison) this.renderComparison(comparison);
     if (Object.keys(files).length > 0) {
       const evidence = document.createElement("details");
       const caption = document.createElement("summary");
@@ -208,6 +212,40 @@ export class TaskActivity {
         () => saveText(result.name + ".txt", result.text)));
       this.detail.append(output);
     }
+  }
+
+  private renderComparison(comparison: NonNullable<Details["comparison"]>) {
+    const changes = document.createElement("details");
+    const summary = document.createElement("summary");
+    summary.textContent = "What changed";
+    changes.append(summary);
+    if (comparison.kind === "unavailable") {
+      const notice = document.createElement("p");
+      notice.textContent = "The previous result could not be read.";
+      changes.append(notice);
+      this.detail.append(changes);
+      return;
+    }
+    if (comparison.updates.length === 0) {
+      const unchanged = document.createElement("p");
+      unchanged.textContent = "The results match the previous run.";
+      changes.append(unchanged);
+    }
+    const list = document.createElement("ul");
+    for (const update of comparison.updates) {
+      const item = document.createElement("li");
+      item.textContent = update.label + " · " + (update.before ?? "New") + " → " + (update.after ?? "Removed");
+      list.append(item);
+    }
+    if (list.childElementCount) changes.append(list);
+    if (comparison.remaining) {
+      const notice = document.createElement("p");
+      notice.textContent = comparison.remaining + " more changes. Open both reports for the full results.";
+      changes.append(notice);
+    }
+    changes.append(action("Open previous run", "eye",
+      () => void this.perform(() => this.open(comparison.previous_run))));
+    this.detail.append(changes);
   }
 
   private fileControl(id: number, input: Details["needs"][number]): HTMLElement {

@@ -31,7 +31,7 @@ impl TaskState {
         Ok(Self {
             library: Library::new(&root.join("runs.sqlite3")),
             snapshots: Arc::new(ArtifactStore::open_snapshots(root)?),
-            results: Arc::new(ArtifactStore::open(root)?),
+            results: Arc::new(ArtifactStore::open_task_results(root)?),
             folder: crate::watched_folder::Folder::configured(),
         })
     }

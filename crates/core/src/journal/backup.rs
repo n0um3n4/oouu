@@ -66,7 +66,7 @@ pub fn copy_state(source: &Path, output_parent: &Path) -> Result<PathBuf, Journa
         }
         let saved = ArtifactStore::open(output.path())?;
         if version >= task_runs::VERSION {
-            copy_task_artifacts(&copied, source, output.path(), &artifacts, &saved)?;
+            copy_task_artifacts(&copied, source, output.path())?;
         }
         let mut references = copied.prepare(
             "SELECT artifact_id FROM runs WHERE state = 'succeeded'
@@ -93,9 +93,9 @@ fn copy_task_artifacts(
     journal: &Connection,
     source: &Path,
     destination: &Path,
-    outputs: &ArtifactStore,
-    copied_outputs: &ArtifactStore,
 ) -> Result<(), JournalError> {
+    let outputs = ArtifactStore::open_task_results(source)?;
+    let copied_outputs = ArtifactStore::open_task_results(destination)?;
     let mut results =
         journal.prepare("SELECT DISTINCT result FROM task_runs WHERE state = 'finished'")?;
     for row in results.query_map([], |row| row.get::<_, String>(0))? {
@@ -157,7 +157,7 @@ fn backup_copies_task_results_and_pauses_automatic_file_access() {
         )
         .unwrap();
     let sources = ArtifactStore::open_snapshots(root).unwrap();
-    let results = ArtifactStore::open(root).unwrap();
+    let results = ArtifactStore::open_task_results(root).unwrap();
     library
         .attach_file(
             FileSelection {
@@ -172,10 +172,13 @@ fn backup_copies_task_results_and_pauses_automatic_file_access() {
         )
         .unwrap();
     let work = library.claim_run(&sources, 2).unwrap().unwrap();
-    let values = work
+    let mut values = work
         .admitted
         .execute(|_| unreachable!(), |_, _| true)
         .unwrap();
+    values[0]
+        .text
+        .push_str(&"Synthetic source row\n".repeat(4_000));
     let saved = results
         .publish(&serde_json::to_vec(&values).unwrap())
         .unwrap();
@@ -185,9 +188,12 @@ fn backup_copies_task_results_and_pauses_automatic_file_access() {
     let destination = copy_state(root, backups.path()).unwrap();
     let copy = Library::new(&destination.join("runs.sqlite3"));
     assert_eq!(
-        copy.details(run, &ArtifactStore::open(&destination).unwrap())
-            .unwrap()
-            .results,
+        copy.details(
+            run,
+            &ArtifactStore::open_task_results(&destination).unwrap()
+        )
+        .unwrap()
+        .results,
         values
     );
     assert!(

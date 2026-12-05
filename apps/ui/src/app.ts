@@ -219,7 +219,10 @@ const workspaceRequest: WorkspaceRequest = (path, data, headers) => {
     file ? data : data ? JSON.stringify(data) : null, false);
 };
 const workflowEditor = new WorkflowEditor(workspaceRequest);
-const taskActivity: TaskActivity = new TaskActivity(workspaceRequest, () => taskLibrary.refresh());
+const taskActivity: TaskActivity = new TaskActivity(workspaceRequest, async () => {
+  await taskLibrary.refresh();
+  if (viewFromAddress() === "today") today.refresh();
+});
 const taskSchedule = new TaskSchedule(workspaceRequest, () => taskLibrary.refresh());
 const taskLibrary: TaskLibrary = new TaskLibrary(workspaceRequest, workflowEditor, async (task) => {
   const requestedFrom = viewRevision;
