@@ -172,7 +172,10 @@ def qualify_imports(state: Path, origin: str, session_headers: dict[str, str], b
         "CSV lines: 2-3\nContract: synthetic-sales-csv-v1\n"
         "Order ID column: order_id\nCurrency column: currency\nSale amount column: amount\n"
     )
-    expected = {"status": "complete", "summary": report, "report": text}
+    expected = {
+        "status": "complete", "summary": report, "report": text,
+        "draft": {"state": "DRAFT", "subject": "Sales summary", "body": text},
+    }
     running = (200, {"status": "running"})
     waiting_for_space = (200, {"status": "running", "storage_exhausted": True})
 

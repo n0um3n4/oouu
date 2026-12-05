@@ -30,6 +30,20 @@ pub enum SalesFormat {
 #[serde(transparent)]
 pub struct SalesSummary(Report);
 
+/// An unaddressed plain-text draft derived from a verified sales summary.
+#[derive(Debug, Serialize)]
+pub struct SalesEmailDraft {
+    state: &'static str,
+    subject: &'static str,
+    body: String,
+}
+
+impl SalesEmailDraft {
+    pub fn body(&self) -> &str {
+        &self.body
+    }
+}
+
 #[derive(Debug, Eq, PartialEq, Serialize)]
 #[serde(untagged)]
 enum Report {
@@ -183,6 +197,14 @@ impl SalesSummary {
             ));
         }
         Ok(Self(report))
+    }
+
+    pub fn prepare_email_draft(&self) -> SalesEmailDraft {
+        SalesEmailDraft {
+            state: "DRAFT",
+            subject: "Sales summary",
+            body: self.render_text(),
+        }
     }
 
     /// Render a verified summary and its source evidence as UTF-8 text.
@@ -432,14 +454,18 @@ mod tests {
         }))
         .unwrap();
         let summary = SalesSummary::parse(SalesFormat::Xlsx, digest, &payload).unwrap();
+        let expected = format!(
+            "Sales summary\n\nTotal: MXN -92233720368547758.08\nRows: 1\n\
+             Source SHA-256: {digest}\nWorksheet: Sales\nWorksheet rows: 2\n\
+             Contract: synthetic-sales-xlsx-v1\nOrder ID column: order_id\n\
+             Currency column: currency\nSale amount column: amount\n"
+        );
+        assert_eq!(summary.render_text(), expected);
+        let draft = summary.prepare_email_draft();
+        assert_eq!(draft.body(), expected);
         assert_eq!(
-            summary.render_text(),
-            format!(
-                "Sales summary\n\nTotal: MXN -92233720368547758.08\nRows: 1\n\
-                 Source SHA-256: {digest}\nWorksheet: Sales\nWorksheet rows: 2\n\
-                 Contract: synthetic-sales-xlsx-v1\nOrder ID column: order_id\n\
-                 Currency column: currency\nSale amount column: amount\n"
-            )
+            serde_json::to_value(draft).unwrap(),
+            json!({ "state": "DRAFT", "subject": "Sales summary", "body": expected })
         );
     }
 

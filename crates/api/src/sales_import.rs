@@ -229,8 +229,11 @@ impl SalesImports {
             }
             ImportStatus::Running => object!({ "status": "running" }),
             ImportStatus::Interrupted => object!({ "status": "interrupted" }),
-            ImportStatus::Finished(ImportCompletion::Complete(report)) => {
-                object!({ "status": "complete", "summary": report, "report": report.render_text() })
+            ImportStatus::Finished(ImportCompletion::Complete(summary)) => {
+                let draft = summary.prepare_email_draft();
+                object!({
+                    "status": "complete", "summary": summary, "report": draft.body(), "draft": draft,
+                })
             }
             ImportStatus::Finished(ImportCompletion::Rejected) => object!({ "status": "rejected" }),
             ImportStatus::Finished(ImportCompletion::LowMemory) => {
@@ -483,6 +486,77 @@ mod tests {
             Admission::from(error),
             Admission::StorageExhausted
         ));
+    }
+
+    #[tokio::test]
+    async fn completed_import_reopens_the_same_unaddressed_draft_from_the_receipt() {
+        let temp = directory();
+        let socket = temp.path().join("broker.sock");
+        let _listener = UnixListener::bind(&socket).unwrap();
+        set_permissions(&socket, Permissions::from_mode(0o600)).unwrap();
+        let database = temp.path().join("runs.sqlite3");
+        let (_, journal) = oouu_core::journal::RunJournal::open_with_imports(&database).unwrap();
+        let mut imports = SalesImports::open(&socket).unwrap();
+        imports.retain(journal).unwrap();
+
+        let source = b"order_id,currency,amount\norder-1,MXN,0.99\n";
+        let digest = ArtifactId::of(source);
+        let payload = object!({
+            "source_sha256": digest.to_string(), "source_lines": [2], "rows": 1,
+            "csv_contract": "synthetic-sales-csv-v1", "currency": "MXN", "total": "0.99",
+        });
+        let summary =
+            SalesSummary::for_snapshot(Format::Csv, source, payload.to_string().as_bytes())
+                .unwrap();
+        let receipts = imports.receipts.get_mut();
+        let Admission::Start(ticket) = receipts.begin(ImportIdentity {
+            source: digest,
+            ..identity(KEY)
+        }) else {
+            panic!("expected a retained receipt");
+        };
+        assert!(
+            receipts
+                .finish(ticket, Some(ImportCompletion::Complete(summary)))
+                .is_none()
+        );
+
+        let original = imports
+            .receipt(KEY)
+            .await
+            .into_body()
+            .collect()
+            .await
+            .unwrap()
+            .to_bytes();
+        let body: Value = serde_json::from_slice(&original).unwrap();
+        assert_eq!(body["status"], "complete");
+        assert_eq!(
+            body["report"].as_str().unwrap().lines().nth(2),
+            Some("Total: MXN 0.99")
+        );
+        assert_eq!(
+            body["draft"],
+            object!({
+                "state": "DRAFT", "subject": "Sales summary", "body": body["report"],
+            })
+        );
+
+        drop(imports);
+        let (_, journal) = oouu_core::journal::RunJournal::open_with_imports(&database).unwrap();
+        let mut reopened = SalesImports::open(&socket).unwrap();
+        reopened.retain(journal).unwrap();
+        assert_eq!(
+            reopened
+                .receipt(KEY)
+                .await
+                .into_body()
+                .collect()
+                .await
+                .unwrap()
+                .to_bytes(),
+            original,
+        );
     }
 
     #[tokio::test]
