@@ -7,6 +7,7 @@ pub mod calendar;
 pub mod demos;
 mod family;
 pub mod fixture;
+mod freelancer;
 pub mod hardware;
 mod household;
 pub mod journal;

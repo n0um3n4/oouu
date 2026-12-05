@@ -1,0 +1,7 @@
+oouu 1
+workflow freelancer-friday
+input timesheet: csv
+input invoices: csv
+input payments: csv
+step reconcile = freelance.reconcile(timesheet: timesheet, invoices: invoices, payments: payments)
+output follow-up = reconcile.text

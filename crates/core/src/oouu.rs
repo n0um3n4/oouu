@@ -81,6 +81,8 @@ pub enum Operation {
     Pantry,
     #[serde(rename = "household.review-returns")]
     Returns,
+    #[serde(rename = "freelance.reconcile")]
+    Freelance,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -100,7 +102,7 @@ pub struct OperationSpec {
 }
 
 impl Operation {
-    pub fn specs() -> [OperationSpec; 12] {
+    pub fn specs() -> [OperationSpec; 13] {
         [
             Self::Summarize,
             Self::Report,
@@ -114,6 +116,7 @@ impl Operation {
             Self::Maintenance,
             Self::Pantry,
             Self::Returns,
+            Self::Freelance,
         ]
         .map(Self::spec)
     }
@@ -203,6 +206,17 @@ impl Operation {
                 "household.review-returns",
                 "Check returns and warranties",
                 vec![port("receipts", &[Csv]), port("policies", &[Csv])],
+                "text",
+                Text,
+            ),
+            Self::Freelance => (
+                "freelance.reconcile",
+                "Reconcile invoices and time",
+                vec![
+                    port("timesheet", &[Csv]),
+                    port("invoices", &[Csv]),
+                    port("payments", &[Csv]),
+                ],
                 "text",
                 Text,
             ),
@@ -430,7 +444,7 @@ mod tests {
             ["sales", "view"]
         );
         assert_eq!(plan.graph().inputs[0].kind.name(), "csv");
-        assert_eq!(Operation::specs().len(), 12);
+        assert_eq!(Operation::specs().len(), 13);
     }
 
     #[test]

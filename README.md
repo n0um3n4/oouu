@@ -1,6 +1,6 @@
 <img align-center style="margin:0 auto;" src="apps/ui/brand.png" alt="oouu" width="110" height="110">
 
-oouu runs on your computer and opens in your usual browser. Try a task with sample data, or summarize a sales spreadsheet and prepare an email draft from the result.
+oouu runs on your computer and opens in your usual browser. Check your spending, plan the family week, or prepare reports and drafts from your own files. Try a bundled example to get started.
 
 ![oouu totals the sample sales file at MXN 3.50, opens the email draft, connects workflow steps, and sets up a repeat.](docs/media/sales-import-demo.gif)
 
@@ -65,6 +65,18 @@ After the next run, open **What changed** to compare it with the previous result
 ### Plan the family week
 
 Use **Plan the family week** under **Templates**. Attach a small `.ics` calendar export and paste your reminders under **Paste notes**. Put each reminder on a line like `2026-12-11 | Return the school form`. The checklist shows dated reminders, timed scheduling conflicts, and their source lines. Use individual calendar events with explicit time zones for timed events. [Sample calendar](examples/family-calendar.fixture.ics) · [Sample notes](examples/family-notes.fixture.txt)
+
+### Other tasks you can run with your own files
+
+Choose a template in **Tasks**, then select **Run now**. Attach files using the same headings as the samples. Review the result in **Activity**.
+
+| Template | Sample files and result |
+| --- | --- |
+| Check bills and renewals | [Bills](examples/bills.fixture.csv) gives you amounts and renewal dates. **What changed** shows differences after your next check. |
+| Plan home maintenance | [Service log](examples/home-maintenance.fixture.csv) calculates the next date from the service interval you enter. |
+| Check returns and warranties | [Receipts](examples/demos/purchase-receipts.csv) and [store policies](examples/return-policy.fixture.csv) give you return and warranty dates and follow-up drafts. |
+| Plan meals from the pantry | [Pantry list](examples/pantry.fixture.csv) gives you a meal plan from the bundled choices and a shopping list for missing ingredients. |
+| Freelancer Friday | [Timesheet](examples/timesheet.fixture.csv), [invoices](examples/invoices.fixture.csv), and [payments](examples/payments.fixture.csv) give you matched balances, missing entries, and follow-up drafts. |
 
 ## Repeat a task
 

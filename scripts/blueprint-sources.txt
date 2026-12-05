@@ -56,6 +56,7 @@ crates/core/src/demos/schedule.rs
 crates/core/src/demos/spending.rs
 crates/core/src/demos/volunteers.rs
 crates/core/src/fixture.rs
+crates/core/src/freelancer.rs
 crates/core/src/hardware.rs
 crates/core/src/household.rs
 crates/core/src/journal.rs
@@ -153,6 +154,9 @@ examples/bills.fixture.csv
 examples/home-maintenance.fixture.csv
 examples/pantry.fixture.csv
 examples/return-policy.fixture.csv
+examples/timesheet.fixture.csv
+examples/invoices.fixture.csv
+examples/payments.fixture.csv
 examples/sales-previous.fixture.csv
 examples/sales.fixture.csv
 examples/spending.fixture.csv
@@ -289,6 +293,7 @@ examples/oouu/bills.oouu
 examples/oouu/home-maintenance.oouu
 examples/oouu/pantry.oouu
 examples/oouu/returns.oouu
+examples/oouu/freelancer-friday.oouu
 examples/oouu/family-week.oouu
 examples/oouu/positive-sales.oouu
 examples/oouu/sales-to-email.oouu

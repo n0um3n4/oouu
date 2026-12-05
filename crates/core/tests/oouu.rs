@@ -317,6 +317,26 @@ fn personal_file_templates_run_the_same_steps_as_their_samples() {
     }
     assert!(
         run(
+            include_str!("../../../examples/oouu/freelancer-friday.oouu"),
+            &[
+                (
+                    "timesheet",
+                    include_bytes!("../../../examples/timesheet.fixture.csv")
+                ),
+                (
+                    "invoices",
+                    include_bytes!("../../../examples/invoices.fixture.csv")
+                ),
+                (
+                    "payments",
+                    include_bytes!("../../../examples/payments.fixture.csv")
+                ),
+            ]
+        )
+        .contains("150.00 paid, 250.00 balance")
+    );
+    assert!(
+        run(
             include_str!("../../../examples/oouu/bills.oouu"),
             &[(
                 "bills",

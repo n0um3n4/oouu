@@ -1,0 +1,3 @@
+invoice_id,client,hours,amount,currency,due
+INV-12,Oak Studio,5,400,USD,2026-12-15
+INV-13,Bay Works,2,120,USD,2026-12-19

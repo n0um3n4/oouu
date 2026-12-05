@@ -165,6 +165,15 @@ impl Admitted {
                     crate::demos::returns::receipt_review(&receipts.bytes, &policies.bytes)
                         .map(|(text, facts)| Value::Reviewed(text, facts))
                 }
+                (
+                    Operation::Freelance,
+                    [
+                        Value::File(times),
+                        Value::File(invoices),
+                        Value::File(payments),
+                    ],
+                ) => crate::freelancer::reconcile(&times.bytes, &invoices.bytes, &payments.bytes)
+                    .map(|(text, facts)| Value::Reviewed(text, facts)),
                 _ => return Err(RunError::Connection),
             }
             .map_err(|error| RunError::Step {
