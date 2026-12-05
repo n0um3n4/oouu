@@ -7,7 +7,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::artifact::ArtifactId;
 
+mod csv_snapshot;
+
 pub const MAX_SUMMARY_BYTES: usize = 64 * 1024;
+pub const MAX_SNAPSHOT_BYTES: usize = 1024 * 1024;
 const MAX_DATA_ROWS: usize = 1_000;
 const CANONICAL_HEADER: [&str; 3] = ["order_id", "currency", "amount"];
 // Three normalized aliases and their optional CSV quotes fit on one short line.
@@ -113,8 +116,16 @@ impl SalesSummary {
 
     /// Verify a live worker response against the immutable selected bytes.
     pub fn for_snapshot(format: SalesFormat, source: &[u8], payload: &[u8]) -> io::Result<Self> {
+        if source.is_empty() || source.len() > MAX_SNAPSHOT_BYTES {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "sales input requires a snapshot of up to 1 MiB",
+            ));
+        }
         let summary = Self::parse(format, ArtifactId::of(source), payload)?;
-        summary.verify_source_columns(source)?;
+        if let Report::Csv(report) = &summary.0 {
+            csv_snapshot::verify(source, report)?;
+        }
         Ok(summary)
     }
 
@@ -165,7 +176,7 @@ impl SalesSummary {
         if currency != "MXN"
             || !(1..=MAX_DATA_ROWS).contains(&rows)
             || !coordinates.iter().copied().eq(2..=rows + 1)
-            || !valid_total(total)
+            || reported_cents(total).is_none()
         {
             return Err(invalid(
                 "sales worker summary violates the sales table contract",
@@ -215,71 +226,129 @@ impl SalesSummary {
              Currency column: {currency_column}\nSale amount column: {amount}\n"
         )
     }
-
-    fn verify_source_columns(&self, source: &[u8]) -> io::Result<()> {
-        let Report::Csv(summary) = &self.0 else {
-            return Ok(());
-        };
-        let first_line = source[..source.len().min(MAX_HEADER_BYTES + 1)]
-            .split(|byte| matches!(byte, b'\r' | b'\n'))
-            .next()
-            .unwrap_or_default();
-        let mismatch = || {
-            io::Error::new(
-                io::ErrorKind::InvalidData,
-                "sales worker columns do not match the snapshot header",
-            )
-        };
-        if first_line.len() > MAX_HEADER_BYTES {
-            return Err(mismatch());
-        }
-        // Allowed names contain only normalized ASCII characters. Each heading
-        // can be bare or quoted and occupies one comma-delimited field.
-        let line = std::str::from_utf8(first_line).map_err(|_| mismatch())?;
-        let header = line.split(',').map(|name| match name.as_bytes() {
-            [b'"', .., b'"'] => &name[1..name.len() - 1],
-            _ => name,
-        });
-        let matches = match &summary.source_columns {
-            None => header.eq(CANONICAL_HEADER),
-            Some(columns) => {
-                header.clone().count() == 3
-                    && columns
-                        .fields()
-                        .into_iter()
-                        .all(|name| header.clone().filter(|field| *field == name).count() == 1)
-            }
-        };
-        matches.then_some(()).ok_or_else(mismatch)
-    }
 }
 
-fn valid_total(total: &str) -> bool {
-    let (sign, unsigned) = match total.strip_prefix('-') {
-        Some(value) => ("-", value),
-        None => ("", total),
-    };
-    let Some((whole, cents)) = unsigned.split_once('.') else {
-        return false;
+fn reported_cents(total: &str) -> Option<i64> {
+    let (_, fraction) = total.split_once('.')?;
+    if fraction.len() != 2 || total == "-0.00" {
+        return None;
+    }
+    decimal_cents(total)
+}
+
+fn decimal_cents(value: &str) -> Option<i64> {
+    let unsigned = value.strip_prefix('-').unwrap_or(value);
+    let (whole, fraction) = match unsigned.split_once('.') {
+        Some((_, "")) => return None,
+        Some(parts) => parts,
+        None => (unsigned, ""),
     };
     if !(1..=17).contains(&whole.len())
         || (whole.len() > 1 && whole.starts_with('0'))
-        || cents.len() != 2
+        || fraction.len() > 2
         || !whole
             .bytes()
-            .chain(cents.bytes())
+            .chain(fraction.bytes())
             .all(|byte| byte.is_ascii_digit())
-        || total == "-0.00"
     {
-        return false;
+        return None;
     }
-    format!("{sign}{whole}{cents}").parse::<i64>().is_ok()
+    // At most 19 digits fit easily in i128, including the magnitude of i64::MIN.
+    let magnitude = whole
+        .bytes()
+        .chain(fraction.bytes())
+        .chain(*b"00")
+        .take(whole.len() + 2)
+        .fold(0i128, |units, digit| units * 10 + i128::from(digit - b'0'));
+    i64::try_from(if value.starts_with('-') {
+        -magnitude
+    } else {
+        magnitude
+    })
+    .ok()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    fn claimed_csv(source: &[u8], rows: usize, total: &str) -> Vec<u8> {
+        serde_json::to_vec(&json!({
+            "source_sha256": ArtifactId::of(source).to_string(),
+            "source_lines": (2..=rows + 1).collect::<Vec<_>>(),
+            "csv_contract": "synthetic-sales-csv-v1", "rows": rows, "currency": "MXN", "total": total,
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn recomputes_signed_amounts_with_the_supported_row_endings_and_precisions() {
+        for (source, rows, total) in [
+            (
+                b"order_id,currency,amount\n\"one_1\",\"MXN\",\"1\"\r\ntwo,MXN,-0.9\nthird,MXN,-0\n".as_slice(),
+                3, "0.10",
+            ),
+            (
+                b"order_id,currency,amount\rone,MXN,92233720368547758.07\rtwo,MXN,0.01\rthree,MXN,-92233720368547758.08",
+                3, "0.00",
+            ),
+        ] {
+            let verified = SalesSummary::for_snapshot(
+                SalesFormat::Csv, source, &claimed_csv(source, rows, total),
+            )
+            .unwrap();
+            assert_eq!(serde_json::to_value(verified).unwrap()["total"], total);
+        }
+    }
+
+    #[test]
+    fn refuses_wrong_totals_and_invalid_rows_even_with_a_matching_digest() {
+        let header = b"order_id,currency,amount\n";
+        let long_order = format!("{},MXN,1\n", "a".repeat(65));
+        for (body, rows, claimed) in [
+            (b"one,MXN,1\n".as_slice(), 1, "1.01"),
+            (b"one,MXN,1\ntwo,MXN,0\n", 1, "1.00"),
+            (b"one,MXN,1\n", 2, "1.00"),
+            (b"\n", 1, "1.00"),
+            (b"one,MXN\n", 1, "1.00"),
+            (b"one,MXN,1,x\n", 1, "1.00"),
+            (b"one,MXN,1\none,MXN,1\n", 2, "2.00"),
+            (b"_one,MXN,1\n", 1, "1.00"),
+            (b"o ne,MXN,1\n", 1, "1.00"),
+            (b",MXN,1\n", 1, "1.00"),
+            (long_order.as_bytes(), 1, "1.00"),
+            (b"one,USD,1\n", 1, "1.00"),
+            (b"one,MXN,\"1\n", 1, "1.00"),
+            (b"one,MXN,1.\n", 1, "1.00"),
+            (b"one,MXN,1.000\n", 1, "1.00"),
+            (b"one,MXN,92233720368547758.08\n", 1, "0.00"),
+            (b"one,MXN,-92233720368547758.09\n", 1, "0.00"),
+            (b"one,MXN,92233720368547758.07\ntwo,MXN,0.01\n", 2, "0.00"),
+        ] {
+            let source = [header.as_slice(), body].concat();
+            let report = claimed_csv(&source, rows, claimed);
+            assert!(
+                SalesSummary::parse(SalesFormat::Csv, ArtifactId::of(&source), &report).is_ok()
+            );
+            assert!(
+                SalesSummary::for_snapshot(SalesFormat::Csv, &source, &report).is_err(),
+                "{body:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn refuses_unbounded_live_snapshots_before_verifying_results() {
+        for source in [vec![], vec![0; MAX_SNAPSHOT_BYTES + 1]] {
+            assert_eq!(
+                SalesSummary::for_snapshot(SalesFormat::Csv, &source, b"")
+                    .unwrap_err()
+                    .kind(),
+                io::ErrorKind::InvalidInput,
+            );
+        }
+    }
 
     #[test]
     fn checks_mapped_csv_claims_against_the_selected_header() {
@@ -383,7 +452,7 @@ mod tests {
             "92233720368547758.07",
             "-92233720368547758.08",
         ] {
-            assert!(valid_total(value), "{value}");
+            assert!(reported_cents(value).is_some(), "{value}");
         }
         for value in [
             "-0.00",
@@ -395,7 +464,7 @@ mod tests {
             "1.000",
             "92233720368547758.08",
         ] {
-            assert!(!valid_total(value), "{value}");
+            assert!(reported_cents(value).is_none(), "{value}");
         }
     }
 

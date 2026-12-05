@@ -94,7 +94,7 @@ fn summarizes_only_supported_csv_snapshots_through_the_real_worker() {
         driver.stdin.take().unwrap().write_all(source).unwrap();
         driver.wait_with_output().unwrap()
     };
-    let source = b"order_id,currency,amount\r\n\"one\",MXN,0.10\r\ntwo,MXN,-0.01\r\n";
+    let source = b"order_id,currency,amount\r\n\"one\",MXN,0.1\rtwo,MXN,-0.01";
     let result = run(source);
     assert!(result.status.success(), "{:?}", result);
     let summary: Value = serde_json::from_slice(&result.stdout).unwrap();

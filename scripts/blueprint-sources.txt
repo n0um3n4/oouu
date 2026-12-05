@@ -61,6 +61,7 @@ crates/core/src/journal/queue.rs
 crates/core/src/lib.rs
 crates/core/src/model_candidate.rs
 crates/core/src/sales_summary.rs
+crates/core/src/sales_summary/csv_snapshot.rs
 crates/core/src/tool_run.rs
 crates/core/src/workflow.rs
 crates/core/tests/artifact.rs

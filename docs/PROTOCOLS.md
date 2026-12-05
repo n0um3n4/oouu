@@ -57,6 +57,8 @@ The trusted Linux launcher recovers its single Docker worker before starting a n
 
 The version 1 `sales.summarize` frame accepts a CSV snapshot. A summary for canonical headings in canonical order uses `synthetic-sales-csv-v1`. With recognized aliases or a different column order, it uses `synthetic-sales-csv-v2` and includes `source_columns` with keys `order_id`, `currency`, and `amount` and their original headings as values. Before accepting a live summary, Rust checks the declared headings against the shared policy and the selected bytes. [Header policy](../tools/sales-header-evidence-v1.json)
 
+Live CSV verification checks the row count, unique order IDs, MXN currency, and the total recomputed from the selected bytes. Amounts use canonical decimals with up to two fractional digits. Each row and the final total must fit in signed 64-bit cents.
+
 The version 1 `sales.summarize_xlsx` fixture operation accepts a workbook snapshot up to 1 MiB after the header. The response records the snapshot SHA-256, the `Sales` worksheet, source row numbers, and the exact MXN total under `synthetic-sales-xlsx-v1`. Formula cells with cached values fail the operation.
 
 ## 5. Capability records

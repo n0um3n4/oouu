@@ -134,7 +134,7 @@ Run `make fixture-worker-check` as a non-root user on a Linux Docker host. It ch
 
 Use `sales_fixture summarize-csv isolated <socket-path>` or `sales_fixture summarize-xlsx isolated <socket-path>` with selected bytes on standard input and a pre-provisioned worker. The preview accepts up to 1 MiB and 1,000 data rows. CSV uses UTF-8 and comma delimiters. Each file needs exactly one recognized heading for order ID, currency, and sale amount. The columns may appear in any order. When the CSV differs from the canonical `order_id,currency,amount` order and spelling, the summary names the original headings in `source_columns`. [Supported headings](tools/sales-header-evidence-v1.json)
 
-XLSX requires one visible `Sales` sheet with the canonical columns and supported values. Rust validates the worker frame, source digest, coordinates, CSV headings, and exact MXN result format. A Python interpreter path is available for synthetic tests.
+XLSX requires one visible `Sales` sheet with the canonical columns and supported values. Rust validates the worker frame, source digest, coordinates, and exact MXN result format. For live CSVs it also checks the headings and independently recomputes the total from the selected rows. A Python interpreter path is available for synthetic tests.
 
 On a non-root Linux account with a local Docker engine, run the complete import preview with a bundled CSV.
 

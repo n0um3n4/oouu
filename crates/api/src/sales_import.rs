@@ -17,14 +17,15 @@ use oouu_core::journal::imports::{
     ActiveImport, ImportCompletion, ImportIdentity, ImportJournal, ImportReceipt, ImportStatus,
 };
 use oouu_core::journal::queue::RequestKey;
-use oouu_core::sales_summary::{MAX_SUMMARY_BYTES, SalesFormat as Format, SalesSummary};
+use oouu_core::sales_summary::{
+    MAX_SNAPSHOT_BYTES, MAX_SUMMARY_BYTES, SalesFormat as Format, SalesSummary,
+};
 use serde_json::json as object;
 use tokio::sync::{Mutex, OwnedSemaphorePermit, Semaphore, oneshot};
 
 use crate::{Reply, json, not_found, single_header, single_header_is};
 
 const ROUTE: &str = "/api/sales-import";
-const MAX_SNAPSHOT: usize = 1024 * 1024;
 
 pub(crate) enum ImportRequest<'a> {
     Availability,
@@ -273,7 +274,7 @@ impl SalesImports {
         else {
             return bad_body();
         };
-        if length > MAX_SNAPSHOT {
+        if length > MAX_SNAPSHOT_BYTES {
             return error(StatusCode::PAYLOAD_TOO_LARGE, "file exceeds 1 MiB");
         }
         let Ok(permit) = self.capacity.clone().try_acquire_owned() else {
@@ -398,7 +399,8 @@ async fn transfer(path: &Path, format: Format, data: Bytes) -> Option<ImportComp
     use tokio::net::UnixStream;
     use tokio::time::timeout;
 
-    const MAX_REPLY: u64 = MAX_SUMMARY_BYTES as u64 + 3;
+    const OK_REPLY: &[u8] = b"ok\n";
+    const MAX_REPLY: u64 = (MAX_SUMMARY_BYTES + OK_REPLY.len()) as u64;
     let exchange = async {
         let header: &[u8] = match format {
             Format::Csv => b"sales.csv.v1\n",
@@ -420,9 +422,14 @@ async fn transfer(path: &Path, format: Format, data: Bytes) -> Option<ImportComp
         b"rejected\n" => Some(ImportCompletion::Rejected),
         b"low_memory\n" => Some(ImportCompletion::LowMemory),
         b"unavailable\n" => Some(ImportCompletion::Unavailable),
-        bytes => SalesSummary::for_snapshot(format, &data, bytes.strip_prefix(b"ok\n")?)
-            .ok()
-            .map(ImportCompletion::Complete),
+        bytes if bytes.starts_with(OK_REPLY) => tokio::task::spawn_blocking(move || {
+            SalesSummary::for_snapshot(format, &data, &reply[OK_REPLY.len()..])
+                .ok()
+                .map(ImportCompletion::Complete)
+        })
+        .await
+        .ok()?,
+        _ => None,
     }
 }
 
@@ -812,12 +819,16 @@ mod tests {
         let temp = directory();
         let path = temp.path().join("broker.sock");
         let listener = UnixListener::bind(&path).unwrap();
-        let data = Bytes::from_static(b"csv");
+        let data = Bytes::from_static(b"order_id,currency,amount\norder-1,MXN,0.99\n");
         let digest = ArtifactId::of(&data);
         let mut summary = object!({"source_sha256": digest.to_string(), "source_lines": [2],
             "csv_contract": "synthetic-sales-csv-v1", "rows": 1, "currency": "MXN", "total": "1.001"});
         let malformed = format!("ok\n{summary}").into_bytes();
         summary["total"] = "1.00".into();
+        let incorrect_total = format!("ok\n{summary}").into_bytes();
+        summary["total"] = "0.99".into();
+        let valid =
+            SalesSummary::for_snapshot(Format::Csv, &data, summary.to_string().as_bytes()).unwrap();
         let mut oversized = b"ok\n".to_vec();
         oversized.resize(MAX_SUMMARY_BYTES + 4, b' ');
         for (response, expected) in [
@@ -830,7 +841,11 @@ mod tests {
             (b"low_memory\nunexpected".to_vec(), None),
             (b"ok\n{\"source_sha256\":\"wrong\"}".to_vec(), None),
             (malformed, None),
-            (format!("ok\n{summary}").into_bytes(), None),
+            (incorrect_total, None),
+            (
+                format!("ok\n{summary}").into_bytes(),
+                Some(ImportCompletion::Complete(valid)),
+            ),
             (Vec::new(), None),
         ] {
             let server = async {

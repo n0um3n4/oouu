@@ -4,11 +4,10 @@ use std::io::{self, Read};
 use std::time::{Duration, Instant};
 
 pub(super) use oouu_core::sales_summary::SalesFormat as Format;
-use oouu_core::sales_summary::SalesSummary;
+use oouu_core::sales_summary::{MAX_SNAPSHOT_BYTES, SalesSummary};
 
 use super::worker::{Transport, WorkerBudget};
 
-const MAX_SNAPSHOT_BYTES: usize = 1024 * 1024;
 const CSV_REQUEST: &[u8] = b"{\"schema_version\":1,\"operation\":\"sales.summarize\"}\n";
 const CSV_RESPONSE: &[u8] = b"{\"schema_version\":1,\"result\":\"sales.summarize\"}\n";
 const XLSX_REQUEST: &[u8] = b"{\"schema_version\":1,\"operation\":\"sales.summarize_xlsx\"}\n";
@@ -116,6 +115,7 @@ mod tests {
             ("csv_contract", json!("unknown")),
             ("source_lines", json!([1])),
             ("total", json!("-0.001")),
+            ("total", json!("-0.02")),
             ("draft", json!({})),
         ] {
             let mut changed = summary.clone();

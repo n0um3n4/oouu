@@ -212,11 +212,12 @@ async function exerciseImports(t, context, directory, report) {
   assert.equal(await page.locator("#import-summary").isVisible(), false);
   assert.equal(await download.getAttribute("href"), null);
   await page.unroute(receiptRoute);
-  peer.end(`ok\n${JSON.stringify({
+  const workerSummary = {
     currency: "MXN", total: "0.09", rows: 2, source_sha256: digest,
     source_lines: [2, 3], csv_contract: "synthetic-sales-csv-v2",
     source_columns: { order_id: "folio_pedido", currency: "codigo_moneda", amount: "importe_venta" },
-  })}`);
+  };
+  peer.end(`ok\n${JSON.stringify(workerSummary)}`);
 
   async function checkUntil(text) {
     const deadline = performance.now() + 5000;
@@ -271,18 +272,19 @@ async function exerciseImports(t, context, directory, report) {
   await message("No receipt is available for this upload. You can summarize the file again.").waitFor();
   await page.unroute(routePath);
 
-  for (const [reply, status] of [
-    ["rejected\n", "Could not verify a summary. Check the spreadsheet format and values."],
-    ["low_memory\n", "Not enough memory to start the import. Free memory and select the spreadsheet again."],
-    ["unavailable\n", "The import could not finish. Restart the import preview to try again."],
+  const wrongTotal = `ok\n${JSON.stringify({ ...workerSummary, total: "0.10" })}`;
+  for (const [format, reply, status] of [
+    ["xlsx", "rejected\n", "Could not verify a summary. Check the spreadsheet format and values."],
+    ["xlsx", "low_memory\n", "Not enough memory to start the import. Free memory and select the spreadsheet again."],
+    ["csv", wrongTotal, "The import could not finish. Restart the import preview to try again."],
   ]) {
-    const sheet = Buffer.from("invalid workbook fixture");
-    await choose("bad.xlsx", sheet);
+    const sheet = format === "csv" ? snapshot : Buffer.from("invalid workbook fixture");
+    await choose(`bad.${format}`, sheet);
     const request = importFrame(broker);
     await submit.click();
     await message("Upload accepted. Check import to see the result.").waitFor();
     const { peer: worker, frame: bytes } = await request;
-    assert.deepEqual(bytes, Buffer.concat([Buffer.from("sales.xlsx.v1\n"), sheet]));
+    assert.deepEqual(bytes, Buffer.concat([Buffer.from(`sales.${format}.v1\n`), sheet]));
     worker.end(reply);
     await checkUntil(status);
   }

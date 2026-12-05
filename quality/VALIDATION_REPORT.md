@@ -4,12 +4,12 @@
 
 | Check | Observed result |
 | --- | --- |
-| `make rust-check` | 145 tests passed. Formatting and Clippy checks passed. |
-| `make rust-coverage` | Stable instrumentation measured 5,135 of 5,293 lines (97.01%) across the workspace. |
-| `make rust-branch-coverage` | Core measured 3,698 of 3,812 lines (97.01%) and 436 of 482 branches (90.46%). API measured 1,437 of 1,481 lines (97.03%) and 183 of 202 branches (90.59%). |
+| `make rust-check` | 148 tests passed. Formatting and Clippy checks passed. |
+| `make rust-coverage` | Stable instrumentation measured 5,304 of 5,462 lines (97.11%) across the workspace. |
+| `make rust-branch-coverage` | Core measured 3,849 of 3,963 lines (97.12%) and 466 of 512 branches (91.02%). API measured 1,455 of 1,499 lines (97.06%) and 185 of 204 branches (90.69%). The new CSV snapshot verifier covered all 100 lines and 28 branches. |
 | `make fixture-worker-coverage` | 257 Python tests passed. The worker covered 470 of 471 lines and 151 of 152 branches. The Docker harness covered 555 of 556 lines and 121 of 122 branches. The guided mapping covered 97 of 98 lines and 19 of 20 branches. The sales launcher covered 90 of 90 lines and 12 of 12 branches. The browser import broker covered 70 of 70 lines and 8 of 8 branches. The import lease covered 132 of 132 lines and 24 of 24 branches. The CPU harness covered 479 of 482 lines and 112 of 116 branches. The evidence audit covered all 173 lines and 52 branches. |
 | `make fixture-worker-check` | Docker verified the configured limits before starting the worker. The isolation probe and exact CSV and XLSX results passed. Docker reported an OOM kill after the synthetic allocation began in a disposable 32 MiB container. |
-| `make ui-preview-check` | Ten contract unit tests passed with 100% lines and branches. Chromium measured 97.66% of application lines and 98.21% of application branches. The downloaded CSV report matched the review text, and the download stayed available after a storage refusal. |
+| `make ui-preview-check` | Ten contract unit tests passed with 100% lines and branches. Chromium measured 97.66% of application lines and 98.21% of application branches. The downloaded CSV report matched the review text, and the download stayed available after a storage refusal. A broker reply with the correct source digest and an incorrect total produced no report or download. |
 | `make browser-imports-check` | The first run timed out before the crash checkpoint. A standalone memory probe succeeded and the rerun passed. Killing the launcher closed the loopback service on Linux x86-64 with Docker 28.5.2+dfsg4. Restarting with the same private state directory reaped the abandoned container by its full ID. Chromium displayed the interrupted receipt. The canonical CSV totaled MXN 3.50. A second restart reopened the mapped CSV summary after removal of the selected file and reproduced its downloadable report. The XLSX report included the `Sales` sheet and its row range. Both reports totaled MXN 0.09. Chromium verified rejection of a cached-formula workbook and a CSV with ambiguous headings. |
 | `make demos` | Reports from all seven bundled examples contained the expected inputs and source digests. |
 | `make sales-import` | On Linux x86-64, the selected Spanish-heading CSV returned MXN 0.09, the exact source digest, and three verified original headings. Earlier runs returned MXN 3.50 for the canonical CSV and MXN 0.09 for the value-only XLSX, and rejected the cached-formula workbook. |
@@ -38,7 +38,7 @@
 | `make model-evidence-check` | The audit verified a synthetic two-pass Spanish report and refused changed pins, missing trials, and inconsistent grades. It reproduced the saved English held-out scores of 5 of 8 and 7 of 8 and identified the missing-date and ambiguous-currency guesses, respectively. Both historical records lacked current input pins and were marked incomplete. |
 | Matrix evidence audit | The CLI audited all four synthetic candidate and language combinations with three held-out passes each. It reported missing combinations, short runs and missing pins as incomplete, and rejected duplicates, oversized reports and named pipes. |
 | Git review policy | Eight unit and end-to-end tests passed with 100% line and branch coverage. |
-| Source packaging | The archive passed ZIP integrity, allowlist, length and SHA-256 checks for 236 files. |
+| Source packaging | The archive passed ZIP integrity, allowlist, length and SHA-256 checks for 237 files. |
 
 Chromium paired with the loopback service, displayed the exact synthetic MXN total and unsent draft, showed an error when Rust rejected an altered artifact, and requested cancellation of a stalled fixture worker. It also ran all seven examples, retried an accepted request after losing its response, and reopened the original history and source digest in a fresh browser session from a state copy. The pairing and review screens passed automated accessibility checks, including the review screen at a narrow viewport.
 
