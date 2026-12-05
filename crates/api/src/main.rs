@@ -677,6 +677,18 @@ async fn packaged_browser_only_replaces_stale_private_socket() {
     drop(listener);
     std::fs::remove_file(&path).unwrap();
     drop(std::os::unix::net::UnixListener::bind(&path).unwrap());
+    // A child forked by another test can briefly inherit the socket before exec.
+    let closed = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            match tokio::net::UnixStream::connect(&path).await {
+                Ok(_) => tokio::time::sleep(Duration::from_millis(25)).await,
+                Err(error) => break error,
+            }
+        }
+    })
+    .await
+    .expect("the test socket should close");
+    assert_eq!(closed.kind(), io::ErrorKind::ConnectionRefused);
     Listener::open_packaged(&path)
         .await
         .expect("recover a stale socket");

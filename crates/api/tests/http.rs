@@ -1196,10 +1196,23 @@ fn a_paired_task_finds_its_verified_results_in_activity() {
     );
     let data = include_bytes!("../../../examples/sales-previous.fixture.csv");
     let headers = format!(
-        "{post}X-OOUU-Filename: sales%20week.csv\r\nX-OOUU-Remember: true\r\nContent-Length: {}\r\n",
+        "{post}X-OOUU-Filename: sales%20week.csv\r\nX-OOUU-Remember: false\r\nContent-Length: {}\r\n",
         data.len()
     );
-    let reply = preview.request_body("POST", &format!("{activity}/files/orders"), &headers, data);
+    let files = format!("{activity}/files/orders");
+    let too_long = "x".repeat(181);
+    for filename in [&*too_long, "invalid%E0.csv", "escaped%"] {
+        let headers = format!(
+            "{post}X-OOUU-Filename: {filename}\r\nContent-Length: {}\r\n",
+            data.len()
+        );
+        assert!(
+            preview
+                .request_body("POST", &files, &headers, data)
+                .starts_with("HTTP/1.1 400 ")
+        );
+    }
+    let reply = preview.request_body("POST", &files, &headers, data);
     assert!(reply.starts_with("HTTP/1.1 200 "), "{reply}");
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
@@ -1223,6 +1236,16 @@ fn a_paired_task_finds_its_verified_results_in_activity() {
             .request("GET", "/api/activity?before=100", &auth)
             .starts_with("HTTP/1.1 200 ")
     );
+    let second = preview.request(
+        "POST",
+        &format!("/api/tasks/{}/run", task.id),
+        &format!("{post}Idempotency-Key: 1023456789abcdef0123456789abcdef\r\n"),
+    );
+    let second: Value = serde_json::from_str(body(&second)).unwrap();
+    let waiting = preview.request("GET", &format!("/api/activity/{}", second["id"]), &auth);
+    let waiting: Value = serde_json::from_str(body(&waiting)).unwrap();
+    assert_eq!(waiting["run"]["state"], "waiting");
+    assert_eq!(waiting["needs"][0]["name"], "orders");
     preview.stop();
 }
 
@@ -1357,15 +1380,25 @@ fn task_routes_refuse_unpaired_or_unavailable_workspace_access() {
                 .starts_with("HTTP/1.1 503 ")
         );
     }
-    for route in [
-        "/api/activity?before=0",
-        "/api/activity/0",
-        "/api/tasks/abc/run",
+    let post = format!("{auth}Origin: {}\r\n", preview.origin);
+    for (method, route) in [
+        ("GET", "/api/activity?before=0"),
+        ("GET", "/api/activity/0"),
+        ("GET", "/api/tasks/abc/run"),
+        ("GET", "/api/tasks/0/watch"),
+        ("GET", "/api/tasks/-1/schedule"),
+        ("GET", "/api/runs/01/preview"),
+        ("GET", "/api/runs/2a/preview"),
+        ("POST", "/api/activity/0/copy"),
+        ("POST", "/api/activity/1/files/invalid.port"),
+        ("POST", "/api/tasks/0/run"),
+        ("PUT", "/api/tasks/1/schedule"),
     ] {
         assert!(
             preview
-                .request("GET", route, &auth)
-                .starts_with("HTTP/1.1 404 ")
+                .request(method, route, &post)
+                .starts_with("HTTP/1.1 404 "),
+            "{method} {route}"
         );
     }
     preview.stop();

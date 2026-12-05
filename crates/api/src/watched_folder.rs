@@ -216,7 +216,7 @@ mod tests {
         listener.set_nonblocking(true).unwrap();
         const CSV: &[u8] = include_bytes!("../../../examples/sales-previous.fixture.csv");
         let worker = std::thread::spawn(move || {
-            for number in 0..6 {
+            for number in 0..7 {
                 let deadline = std::time::Instant::now() + Duration::from_secs(3);
                 let (mut client, _) = loop {
                     match listener.accept() {
@@ -239,10 +239,11 @@ mod tests {
                 client.read_to_end(&mut input).unwrap();
                 let request: Value = serde_json::from_slice(&input).unwrap();
                 let data = match request["action"].as_str().unwrap() {
+                    "identity" if number == 0 => vec![b'x'; 513],
                     "identity" => br#"{"identity":"12:34"}"#.to_vec(),
                     "list" => {
                         assert_eq!(request["prefix"], "sales-");
-                        if number == 4 {
+                        if number == 5 {
                             let pretend = ArtifactId::of(b"different").to_string();
                             let response =
                                 json!({"files": [{"name": "sales-week.csv", "digest": pretend}]});
@@ -260,6 +261,13 @@ mod tests {
                 client.write_all(&data).unwrap();
             }
         });
+        assert!(
+            folder
+                .identity()
+                .unwrap_err()
+                .to_string()
+                .contains("too large")
+        );
         local
             .library
             .connect_folder(&folder.identity().unwrap())
@@ -291,6 +299,20 @@ mod tests {
             .unwrap()[0];
         assert!(local.library.admit_scheduled(due).unwrap());
         let job = local.library.waiting_watches().unwrap().pop().unwrap();
+        Folder {
+            path: root.path().join("offline.sock"),
+        }
+        .scan(&local, due)
+        .unwrap();
+        let before = local.library.details(job.run, &local.results).unwrap();
+        assert!(
+            before
+                .events
+                .last()
+                .unwrap()
+                .message
+                .contains("Check that it is connected.")
+        );
         folder.scan(&local, due).unwrap();
         folder.scan_one(&local, &job, due).unwrap();
         assert!(folder.scan_one(&local, &job, due).is_err());

@@ -169,3 +169,174 @@ fn execute(
 pub(crate) fn now() -> i64 {
     time::OffsetDateTime::now_utc().unix_timestamp()
 }
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use oouu_core::artifact::ArtifactId;
+    use oouu_core::journal::RunJournal;
+    use oouu_core::journal::library::Definition;
+    use oouu_core::journal::queue::RequestKey;
+    use oouu_core::journal::task_runs::FileSelection;
+    use std::fs::{Permissions, set_permissions};
+    use std::os::unix::fs::PermissionsExt;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::UnixListener;
+    use tokio::time::timeout;
+
+    #[tokio::test]
+    async fn workbook_runs_preserve_the_worker_outcome_and_only_publish_verified_results() {
+        let directory = tempfile::tempdir().unwrap();
+        set_permissions(directory.path(), Permissions::from_mode(0o700)).unwrap();
+        let _journal = RunJournal::open(&directory.path().join("runs.sqlite3")).unwrap();
+        let state = TaskState::open(directory.path()).unwrap();
+        let task = state
+            .library
+            .create(
+                Definition {
+                    title: "Workbook sales".into(),
+                    description: "".into(),
+                    tags: vec![],
+                    source: crate::workflows::SALES.replace(": csv", ": xlsx"),
+                },
+                false,
+            )
+            .unwrap();
+        let socket = directory.path().join("workbooks.sock");
+        let listener = UnixListener::bind(&socket).unwrap();
+        set_permissions(&socket, Permissions::from_mode(0o600)).unwrap();
+        let imports = Arc::new(SalesImports::open(&socket).unwrap());
+        let data = b"synthetic workbook bytes";
+        let summary = serde_json::json!({
+            "source_sha256": ArtifactId::of(data).to_string(),
+            "worksheet": "Sales", "source_rows": [2], "xlsx_contract": "synthetic-sales-xlsx-v1",
+            "rows": 1, "currency": "MXN", "total": "0.09",
+        });
+        let valid = format!("ok\n{summary}");
+        for (number, (receipt, expected_error)) in [
+            (None, Some("Open oouu with spreadsheet imports")),
+            (
+                Some("rejected\n"),
+                Some("Check the spreadsheet headings and values"),
+            ),
+            (
+                Some("low_memory\n"),
+                Some("Free memory and try the task again"),
+            ),
+            (
+                Some("unavailable\n"),
+                Some("The spreadsheet reader is busy or unavailable"),
+            ),
+            (Some(valid.as_str()), None),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let key = RequestKey::parse(&format!("{number:032x}")).unwrap();
+            let id = state.library.start_run(task.id, &key, 1).unwrap();
+            state
+                .library
+                .attach_file(
+                    FileSelection {
+                        run: id,
+                        port: "orders",
+                        label: "sales.xlsx",
+                        bytes: data,
+                        remember: false,
+                    },
+                    &state.snapshots,
+                    1,
+                )
+                .unwrap();
+            let work = state
+                .library
+                .claim_run(&state.snapshots, 2)
+                .unwrap()
+                .unwrap();
+            let runtime = tokio::runtime::Handle::current();
+            let worker = receipt.map(|_| Arc::clone(&imports));
+            let local = state.clone();
+            let run = tokio::task::spawn_blocking(move || {
+                execute(&local, work, worker.as_deref(), &runtime);
+            });
+            if let Some(receipt) = receipt {
+                timeout(Duration::from_secs(3), async {
+                    let (mut peer, _) = listener.accept().await.unwrap();
+                    let mut input = Vec::new();
+                    peer.read_to_end(&mut input).await.unwrap();
+                    assert_eq!(input, [b"sales.xlsx.v1\n".as_slice(), data].concat());
+                    peer.write_all(receipt.as_bytes()).await.unwrap();
+                })
+                .await
+                .unwrap();
+            }
+            timeout(Duration::from_secs(3), run).await.unwrap().unwrap();
+            let details = state.library.details(id, &state.results).unwrap();
+            if let Some(message) = expected_error {
+                assert_eq!(details.run.state, "failed");
+                assert!(details.results.is_empty());
+                assert!(details.events.last().unwrap().message.contains(message));
+            } else {
+                assert_eq!(details.run.state, "finished");
+                assert!(details.results[0].text.contains("MXN 0.09"));
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_failed_result_commit_recovers_as_interrupted() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("runs.sqlite3");
+        let _journal = RunJournal::open(&path).unwrap();
+        let state = TaskState::open(directory.path()).unwrap();
+        let task = state
+            .library
+            .create(
+                Definition {
+                    title: "Weekly sales".into(),
+                    description: "".into(),
+                    tags: vec![],
+                    source: crate::workflows::SALES.into(),
+                },
+                false,
+            )
+            .unwrap();
+        let key = RequestKey::parse("b23456789abcdef0123456789abcdef0").unwrap();
+        let id = state.library.start_run(task.id, &key, 1).unwrap();
+        state
+            .library
+            .attach_file(
+                FileSelection {
+                    run: id,
+                    port: "orders",
+                    label: "sales.csv",
+                    bytes: include_bytes!("../../../examples/sales-previous.fixture.csv"),
+                    remember: false,
+                },
+                &state.snapshots,
+                1,
+            )
+            .unwrap();
+        let work = state
+            .library
+            .claim_run(&state.snapshots, 2)
+            .unwrap()
+            .unwrap();
+        let connection = rusqlite::Connection::open(&path).unwrap();
+        connection.execute_batch(
+            "CREATE TRIGGER abort_result BEFORE UPDATE OF result ON task_runs
+             WHEN NEW.result IS NOT NULL BEGIN SELECT RAISE(ABORT, 'synthetic write failure'); END;"
+        ).unwrap();
+        execute(&state, work, None, &tokio::runtime::Handle::current());
+        let unsettled = state.library.details(id, &state.results).unwrap();
+        assert_eq!(unsettled.run.state, "running");
+        assert!(unsettled.results.is_empty());
+        connection
+            .execute_batch("DROP TRIGGER abort_result")
+            .unwrap();
+        state.library.recover_task_runs(now()).unwrap();
+        let recovered = state.library.details(id, &state.results).unwrap();
+        assert_eq!(recovered.run.state, "interrupted");
+        assert!(recovered.results.is_empty());
+    }
+}
