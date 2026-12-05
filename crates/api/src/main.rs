@@ -90,11 +90,18 @@ async fn run_preview() -> Result<(), Box<dyn Error>> {
     let watch_launcher = arguments.next_if(|arg| arg == "--watch-launcher").is_some();
     let retain_imports = arguments.next_if(|arg| arg == "--retain-imports").is_some();
     let read_setup = arguments.next_if(|arg| arg == "--setup-report").is_some();
-    if arguments.next().is_some() || (read_setup && watch_launcher) {
+    if arguments.next().is_some() {
         return Err(USAGE.into());
     }
     let setup = read_setup
-        .then(|| setup::prepare(io::stdin().lock()))
+        .then(|| {
+            let source = io::stdin().lock();
+            if watch_launcher {
+                setup::prepare_framed(source)
+            } else {
+                setup::prepare(source)
+            }
+        })
         .transpose()?;
     let root = directory.as_deref().map(Path::new);
     let assets = ui

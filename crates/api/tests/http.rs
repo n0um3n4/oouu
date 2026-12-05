@@ -56,6 +56,10 @@ impl Preview {
         if let Some(input) = input {
             child.stdin.take().unwrap().write_all(input).unwrap();
         }
+        Self::from_child(child)
+    }
+
+    fn from_child(mut child: Child) -> Self {
         let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
         let origin = lines.next().unwrap().unwrap();
         let address: SocketAddr = origin.strip_prefix("http://").unwrap().parse().unwrap();
@@ -608,9 +612,16 @@ fn read_only_browser_mode_cannot_register_demo_jobs() {
 #[test]
 fn closing_the_launcher_pipe_releases_the_preview_and_its_journal() {
     let directory = tempfile::tempdir().unwrap();
-    for flags in [
-        &["--run-demos", "--watch-launcher"][..],
-        &["--watch-launcher"],
+    let report = serde_json::json!({
+        "schema_version": 1,
+        "storage": {"status": "passed", "details": {"available_bytes": 1024}},
+        "docker": {"status": "blocked", "action": "Synthetic fixture"},
+    });
+    let input = serde_json::to_vec(&report).unwrap();
+    for (flags, framed_report) in [
+        (&["--run-demos", "--watch-launcher"][..], None),
+        (&["--watch-launcher"], None),
+        (&["--run-demos", "--watch-launcher"], Some(&input)),
     ] {
         let mut command = Command::new(env!("CARGO_BIN_EXE_oouu-api"));
         command
@@ -618,7 +629,23 @@ fn closing_the_launcher_pipe_releases_the_preview_and_its_journal() {
             .arg(directory.path())
             .args(flags)
             .stdin(Stdio::piped());
-        let mut preview = Preview::spawn(command);
+        let mut preview = if let Some(input) = framed_report {
+            let mut child = command
+                .arg("--setup-report")
+                .stdout(Stdio::piped())
+                .spawn()
+                .unwrap();
+            let pipe = child.stdin.as_mut().unwrap();
+            pipe.write_all(&(input.len() as u32).to_be_bytes()).unwrap();
+            pipe.write_all(input).unwrap();
+            let preview = Preview::from_child(child);
+            let reply = preview.request("GET", "/api/setup", &preview.pair());
+            let setup: Value = serde_json::from_str(body(&reply)).unwrap();
+            assert_eq!(setup["report"], report);
+            preview
+        } else {
+            Preview::spawn(command)
+        };
         assert!(
             preview
                 .request("GET", "/health", "")

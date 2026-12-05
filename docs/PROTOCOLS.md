@@ -114,6 +114,8 @@ Initial API concepts: list templates, inspect hardware, recommend models, approv
 
 Paired `GET /api/setup` returns `report` with the launcher's startup checks, or null for a regular preview. Version 1 reports contain `storage` and `docker` checks. A `passed` check contains `details`. Storage reports `available_bytes`, and Docker reports `engine_version`, `engine_memory_bytes`, and `required_container_memory_bytes`. A `blocked` check contains an `action` describing how to proceed. The launcher supplies the report on a private startup pipe with an 8 KiB input limit.
 
+When the service watches the launcher pipe for shutdown, the setup report has a four-byte unsigned big-endian length followed by that many JSON bytes. The service checks the length before reading the report, then leaves the pipe open to detect the launcher's exit.
+
 In setup mode the response also includes the service's `hardware` snapshot and pinned `evaluation_candidates`. Hardware contains the OS, architecture, and the same process-visible memory observations as `hardware_probe`. The catalog entries carry their pinned artifact identities and candidate status. The service attaches both fields alongside the version 1 launcher report.
 
 The optional `evaluation_recommendation` field describes the pinned Linux CPU evaluation. A `recommended` status includes its `candidate_id` and `estimated_memory_bytes`. An `unavailable` status includes an `unsupported_platform`, `unknown_memory`, `insufficient_memory`, or `insufficient_storage` reason. The browser displays a separate recommendation to use the built-in workflows for the example tasks and sales summaries.

@@ -64,8 +64,24 @@ pub(crate) fn prepare(source: impl Read) -> io::Result<PreparedSetup> {
     if input.len() as u64 > MAX_REPORT_BYTES {
         return Err(invalid("preview setup report exceeds 8 KiB"));
     }
+    prepare_json(&input)
+}
+
+pub(crate) fn prepare_framed(mut source: impl Read) -> io::Result<PreparedSetup> {
+    let mut header = [0; 4];
+    source.read_exact(&mut header)?;
+    let size = u32::from_be_bytes(header);
+    if u64::from(size) > MAX_REPORT_BYTES {
+        return Err(invalid("preview setup report exceeds 8 KiB"));
+    }
+    let mut input = vec![0; size as usize];
+    source.read_exact(&mut input)?;
+    prepare_json(&input)
+}
+
+fn prepare_json(input: &[u8]) -> io::Result<PreparedSetup> {
     let report: SetupReport =
-        serde_json::from_slice(&input).map_err(|_| invalid("invalid preview setup report"))?;
+        serde_json::from_slice(input).map_err(|_| invalid("invalid preview setup report"))?;
     if report.schema_version != 1 {
         return Err(invalid("unsupported preview setup report version"));
     }
@@ -106,6 +122,25 @@ fn invalid(message: &str) -> io::Error {
 mod tests {
     use super::*;
     use serde_json::{Value, json};
+
+    #[test]
+    fn rejects_incomplete_and_oversized_reports_on_the_launcher_pipe() {
+        let oversized = (MAX_REPORT_BYTES as u32 + 1).to_be_bytes();
+        for (input, expected) in [
+            (&oversized[..], io::ErrorKind::InvalidData),
+            (&[0, 0, 0][..], io::ErrorKind::UnexpectedEof),
+            (&[0, 0, 0, 2, b'{'][..], io::ErrorKind::UnexpectedEof),
+            (&[0, 0, 0, 0][..], io::ErrorKind::InvalidData),
+        ] {
+            assert_eq!(
+                prepare_framed(input)
+                    .map(|setup| setup.body)
+                    .unwrap_err()
+                    .kind(),
+                expected
+            );
+        }
+    }
 
     #[test]
     fn refuses_oversized_unversioned_and_unexpected_setup_data() {
