@@ -1,6 +1,7 @@
 """Serve bundled workflow examples through the developer browser interface."""
 
 import argparse
+from collections.abc import Callable
 from contextlib import closing, nullcontext
 from errno import EDQUOT, ENOSPC
 import json
@@ -11,10 +12,41 @@ import stat
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from typing import Literal, TypedDict
 
 from scripts.check_preview_compose import ROOT, completed_artifacts, require_local_docker, require_worker_host
 from scripts.import_worker_lease import LeaseError
 from scripts.sales_import_broker import launch_imports
+
+
+class Passed[T](TypedDict):
+    status: Literal["passed"]
+    details: T
+
+
+class Blocked(TypedDict):
+    status: Literal["blocked"]
+    action: str
+
+
+def run_setup_check[T](probe: Callable[[], T]) -> Passed[T] | Blocked:
+    try:
+        return {"status": "passed", "details": probe()}
+    except SystemExit as error:
+        return {"status": "blocked", "action": str(error)}
+
+
+def setup_report(state: Path) -> dict[str, object]:
+    def storage() -> dict[str, str | int]:
+        return {"available_bytes": probe_state(state)["available_bytes"]}
+
+    def docker() -> dict[str, str | int]:
+        engine = require_local_docker()
+        observed = require_worker_host(engine.environment(), compose=False)
+        fields = ("engine_version", "engine_memory_bytes", "required_container_memory_bytes")
+        return {field: observed[field] for field in fields}
+
+    return {"schema_version": 1, "storage": run_setup_check(storage), "docker": run_setup_check(docker)}
 
 
 def require_posix_state() -> None:
@@ -98,8 +130,12 @@ def preflight(*, demos_only: bool, state_dir: Path | None, imports: bool) -> dic
 
 
 def launch(
-    root: Path = ROOT, *, demos_only: bool = False, state_dir: Path | None = None, imports: bool = False,
+    root: Path = ROOT, *, demos_only: bool = False, state_dir: Path | None = None,
+    imports: bool = False, setup: bool = False,
 ) -> int:
+    if setup and imports:
+        raise SystemExit("Choose --setup to check prerequisites or --imports to start spreadsheet imports.")
+    demos_only = demos_only or setup
     validate_state_option(demos_only, state_dir)
     binary = root / "target/debug/oouu-api"
     ui = root / "apps/ui/dist"
@@ -117,6 +153,9 @@ def launch(
             command = [binary, "0", Path(artifacts), ui, "--run-demos"]
             if imports:
                 return launch_imports(root, command, Path(artifacts), retain=state_dir is not None)
+            if setup:
+                payload = json.dumps(setup_report(Path(artifacts))).encode("utf-8")
+                return subprocess.run([*command, "--setup-report"], input=payload, cwd=root, check=False).returncode
             return subprocess.run(command, cwd=root, check=False).returncode
     except LeaseError as error:
         raise SystemExit(str(error)) from None
@@ -126,7 +165,9 @@ def launch(
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--preflight", action="store_true", help="check host prerequisites for this preview mode")
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument("--preflight", action="store_true", help="check host prerequisites for this preview mode")
+    action.add_argument("--setup", action="store_true", help="collect Linux spreadsheet setup checks when starting bundled demos")
     parser.add_argument("--demos-only", action="store_true", help="serve the bundled examples")
     parser.add_argument("--state-dir", type=Path, help="keep demo runs and the latest import receipt in the chosen directory")
     parser.add_argument("--imports", action="store_true", help="enable one isolated sales import at a time")
@@ -135,4 +176,5 @@ if __name__ == "__main__":
         print(json.dumps(preflight(demos_only=options.demos_only, state_dir=options.state_dir,
                                    imports=options.imports), indent=2))
     else:
-        sys.exit(launch(demos_only=options.demos_only, state_dir=options.state_dir, imports=options.imports))
+        sys.exit(launch(demos_only=options.demos_only, state_dir=options.state_dir,
+                        imports=options.imports, setup=options.setup))

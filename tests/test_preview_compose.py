@@ -395,6 +395,49 @@ class PreviewComposeTests(unittest.TestCase):
             docker.assert_not_called()
             run.assert_not_called()
 
+    def test_setup_reports_docker_evidence_even_when_storage_is_blocked(self) -> None:
+        engine = check.LocalDocker("1000:1000", "unix:///synthetic/docker.sock")
+        details = {
+            "engine_version": "28.5.2", "engine_memory_bytes": 536_870_912,
+            "required_container_memory_bytes": 134_217_728,
+        }
+        with TemporaryDirectory() as directory, \
+             patch.object(launcher, "probe_state", side_effect=SystemExit("Free space for OOUU.")), \
+             patch.object(launcher, "require_local_docker", return_value=engine), \
+             patch.object(launcher, "require_worker_host", return_value={**details, "scope": "synthetic"}) as check_host:
+            self.assertEqual(launcher.setup_report(Path(directory)), {
+                "schema_version": 1,
+                "storage": {"status": "blocked", "action": "Free space for OOUU."},
+                "docker": {"status": "passed", "details": details},
+            })
+            check_host.assert_called_once_with(engine.environment(), compose=False)
+
+    def test_setup_launches_bundled_demos_when_the_local_docker_check_is_blocked(self) -> None:
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            binary = root / "target/debug/oouu-api"
+            binary.parent.mkdir(parents=True)
+            binary.touch()
+            ui = root / "apps/ui/dist"
+            ui.mkdir(parents=True)
+            with patch.object(launcher, "completed_artifacts") as compose, \
+                 patch.object(launcher, "launch_imports") as imports, \
+                 patch.object(launcher, "require_local_docker", side_effect=SystemExit("Install local Docker.")), \
+                 patch.object(launcher.subprocess, "run") as run, redirect_stdout(StringIO()):
+                run.return_value.returncode = 0
+                self.assertEqual(launcher.launch(root, setup=True), 0)
+                (command,), options = run.call_args
+                self.assertEqual(command, [binary, "0", command[2], ui, "--run-demos", "--setup-report"])
+                self.assertFalse(command[2].exists())
+                payload = json.loads(options["input"])
+                self.assertEqual(payload["storage"]["status"], "passed")
+                self.assertGreater(payload["storage"]["details"]["available_bytes"], 0)
+                self.assertEqual(payload["docker"], {"status": "blocked", "action": "Install local Docker."})
+                compose.assert_not_called()
+                imports.assert_not_called()
+            with self.assertRaisesRegex(SystemExit, "Choose --setup"):
+                launcher.launch(root, setup=True, imports=True)
+
     def test_preflight_checks_only_the_selected_docker_requirements(self) -> None:
         with TemporaryDirectory() as directory, \
              patch.object(launcher, "require_local_docker", return_value=check.LocalDocker("1000:1000", "unix:///test/docker.sock")), \
