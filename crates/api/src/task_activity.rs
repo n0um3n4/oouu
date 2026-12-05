@@ -182,3 +182,14 @@ fn decode_name(value: &str) -> Option<String> {
     }
     String::from_utf8(bytes).ok()
 }
+
+#[test]
+fn validates_encoded_names_before_capturing_a_snapshot() {
+    assert_eq!(
+        decode_name("test%20%C3%A9.csv").as_deref(),
+        Some("test é.csv")
+    );
+    for name in ["bad%h3", "bad%e", "%FF", &"x".repeat(181)] {
+        assert!(decode_name(name).is_none(), "{name}");
+    }
+}

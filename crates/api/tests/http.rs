@@ -1225,3 +1225,148 @@ fn a_paired_task_finds_its_verified_results_in_activity() {
     );
     preview.stop();
 }
+
+#[test]
+fn paired_task_controls_validate_repeat_rules_and_preserve_activity_lineage() {
+    use oouu_core::journal::library::{Definition, Library};
+    use serde_json::json;
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("runs.sqlite3");
+    drop(RunJournal::open(&path).unwrap());
+    let library = Library::new(&path);
+    let task = library
+        .create(
+            Definition {
+                title: "Weekly sales".into(),
+                description: "Summarize this week".into(),
+                tags: vec!["Sales".into()],
+                source: include_str!("../../../examples/oouu/sales-to-email.oouu").into(),
+            },
+            false,
+        )
+        .unwrap();
+    let preview = Preview::start(Some(root.path()), None, true);
+    let auth = preview.pair();
+    let post = format!("{auth}Origin: {}\r\n", preview.origin);
+    let send = |uri: &str, body: Value| {
+        let bytes = body.to_string();
+        preview.request_body(
+            "POST",
+            uri,
+            &format!(
+                "{post}Content-Type: application/json\r\nContent-Length: {}\r\n",
+                bytes.len()
+            ),
+            bytes.as_bytes(),
+        )
+    };
+    let schedule = format!("/api/tasks/{}/schedule", task.id);
+    assert!(
+        preview
+            .request("GET", &schedule, "")
+            .starts_with("HTTP/1.1 401 ")
+    );
+    assert!(
+        preview
+            .request("GET", "/api/tasks/0/schedule", &auth)
+            .starts_with("HTTP/1.1 404 ")
+    );
+    assert!(
+        preview
+            .request("GET", &schedule, &auth)
+            .contains(r#""schedule":null"#)
+    );
+    assert!(send(&schedule, json!({"action":"wrong"})).starts_with("HTTP/1.1 400 "));
+    let rule = json!({"repeat":{"frequency":"monthly", "day":31}, "time":"08:30", "zone":"UTC"});
+    let dates = send(&schedule, json!({"action":"preview", "rule":rule}));
+    assert_eq!(
+        serde_json::from_str::<Value>(body(&dates)).unwrap()["next"]
+            .as_array()
+            .unwrap()
+            .len(),
+        3
+    );
+    assert!(
+        send(
+            &schedule,
+            json!({"action":"set", "revision":task.revision,"rule":rule})
+        )
+        .starts_with("HTTP/1.1 200 ")
+    );
+    assert!(send(&schedule, json!({"action":"pause"})).contains(r#""paused":true"#));
+    assert!(send(&schedule, json!({"action":"resume"})).contains(r#""next_at""#));
+    let run = library
+        .start_run(
+            task.id,
+            &RequestKey::parse("1234567890abcdef1234567890abcdef").unwrap(),
+            7,
+        )
+        .unwrap();
+    let activity = format!("/api/activity/{run}");
+    let copy = send(&format!("{activity}/copy"), json!({"template":true}));
+    assert_eq!(
+        serde_json::from_str::<Value>(body(&copy)).unwrap()["copied_run"],
+        run
+    );
+    assert!(send(&format!("{activity}/delete"), json!({})).starts_with("HTTP/1.1 409 "));
+    assert!(send(&format!("{activity}/cancel"), json!({})).contains(r#""cancelled":true"#));
+    assert!(send(&format!("{activity}/delete"), json!({})).contains(r#""removed":true"#));
+    assert!(
+        preview
+            .request("GET", &activity, &auth)
+            .starts_with("HTTP/1.1 404 ")
+    );
+    assert!(
+        preview
+            .request("GET", "/api/activity", &auth)
+            .contains(r#""runs":[]"#)
+    );
+    assert!(
+        preview
+            .request("GET", "/api/folder", &auth)
+            .contains(r#""available":false"#)
+    );
+    assert!(send("/api/folder", json!({"action":"connect"})).starts_with("HTTP/1.1 422 "));
+    assert!(send("/api/folder", json!({"action":"disconnect"})).contains(r#""saved":true"#));
+    assert!(
+        preview
+            .request("GET", &format!("/api/tasks/{}/watch", task.id), &auth)
+            .contains(r#""rules":[]"#)
+    );
+    preview.stop();
+}
+
+#[test]
+fn task_routes_refuse_unpaired_or_unavailable_workspace_access() {
+    let preview = Preview::launch(None, None);
+    let auth = preview.pair();
+    for route in [
+        "/api/tasks",
+        "/api/activity",
+        "/api/tasks/1/schedule",
+        "/api/folder",
+    ] {
+        assert!(
+            preview
+                .request("GET", route, "")
+                .starts_with("HTTP/1.1 401 ")
+        );
+        assert!(
+            preview
+                .request("GET", route, &auth)
+                .starts_with("HTTP/1.1 503 ")
+        );
+    }
+    for route in [
+        "/api/activity?before=0",
+        "/api/activity/0",
+        "/api/tasks/abc/run",
+    ] {
+        assert!(
+            preview
+                .request("GET", route, &auth)
+                .starts_with("HTTP/1.1 404 ")
+        );
+    }
+    preview.stop();
+}

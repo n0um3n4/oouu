@@ -290,37 +290,41 @@ impl Listener {
         }
         #[cfg(unix)]
         {
-            use std::os::unix::fs::{FileTypeExt, PermissionsExt};
-            use tokio::net::{UnixListener, UnixStream};
-            let path = Path::new("/web/browser.sock");
-            match std::fs::symlink_metadata(path) {
-                Ok(metadata) if metadata.file_type().is_socket() => {
-                    if UnixStream::connect(path).await.is_ok() {
-                        return Err(io::Error::new(
-                            io::ErrorKind::AddrInUse,
-                            "The packaged browser is already open.",
-                        ));
-                    }
-                    std::fs::remove_file(path)?;
-                }
-                Err(error) if error.kind() == io::ErrorKind::NotFound => (),
-                Ok(_) => {
-                    return Err(io::Error::new(
-                        io::ErrorKind::InvalidData,
-                        "Invalid packaged socket.",
-                    ));
-                }
-                Err(error) => return Err(error),
-            }
-            let listener = UnixListener::bind(path)?;
-            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
-            Ok(Self::Packaged(listener))
+            Self::open_packaged(Path::new("/web/browser.sock")).await
         }
         #[cfg(not(unix))]
         Err(io::Error::new(
             io::ErrorKind::Unsupported,
             "Use a packaged Linux preview.",
         ))
+    }
+
+    #[cfg(unix)]
+    async fn open_packaged(path: &Path) -> io::Result<Self> {
+        use std::os::unix::fs::{FileTypeExt, PermissionsExt};
+        use tokio::net::{UnixListener, UnixStream};
+        match std::fs::symlink_metadata(path) {
+            Ok(metadata) if metadata.file_type().is_socket() => {
+                if UnixStream::connect(path).await.is_ok() {
+                    return Err(io::Error::new(
+                        io::ErrorKind::AddrInUse,
+                        "The packaged browser is already open.",
+                    ));
+                }
+                std::fs::remove_file(path)?;
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => (),
+            Ok(_) => {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "Invalid packaged socket.",
+                ));
+            }
+            Err(error) => return Err(error),
+        }
+        let listener = UnixListener::bind(path)?;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
+        Ok(Self::Packaged(listener))
     }
 
     fn port(&self, _selected: u16) -> io::Result<u16> {
@@ -639,4 +643,32 @@ mod tests {
             );
         }
     }
+}
+
+#[cfg(all(test, unix))]
+#[tokio::test]
+async fn packaged_browser_only_replaces_stale_private_socket() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("browser.sock");
+    std::fs::write(&path, b"synthetic").unwrap();
+    assert!(
+        matches!(Listener::open_packaged(&path).await, Err(error) if error.kind() == io::ErrorKind::InvalidData)
+    );
+    std::fs::remove_file(&path).unwrap();
+    let listener = Listener::open_packaged(&path).await.unwrap();
+    assert_eq!(listener.port(8787).unwrap(), 8787);
+    assert_eq!(
+        std::fs::symlink_metadata(&path)
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777,
+        0o600
+    );
+    assert!(
+        matches!(Listener::open_packaged(&path).await, Err(error) if error.kind() == io::ErrorKind::AddrInUse)
+    );
+    drop(listener);
+    assert!(Listener::open_packaged(&path).await.is_ok());
 }

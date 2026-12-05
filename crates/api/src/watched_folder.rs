@@ -193,3 +193,86 @@ impl FolderRequest {
         }
     }
 }
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use oouu_core::journal::RunJournal;
+    use oouu_core::journal::library::Definition;
+    use oouu_core::schedule::{Repeat, ScheduleRule};
+    use std::io::{Read, Write};
+    use std::os::unix::net::UnixListener;
+
+    #[test]
+    fn reads_the_qualified_local_snapshot_for_a_due_occurrence() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("runs.sqlite3");
+        let _owner = RunJournal::open(&path).unwrap();
+        let local = TaskState::open(root.path()).unwrap();
+        let folder = Folder {
+            path: root.path().join("folder.sock"),
+        };
+        let listener = UnixListener::bind(&folder.path).unwrap();
+        const CSV: &[u8] = include_bytes!("../../../examples/sales-previous.fixture.csv");
+        let worker = std::thread::spawn(move || {
+            for _ in 0..3 {
+                let (mut client, _) = listener.accept().unwrap();
+                let mut input = Vec::new();
+                client.read_to_end(&mut input).unwrap();
+                let request: Value = serde_json::from_slice(&input).unwrap();
+                let data = match request["action"].as_str().unwrap() {
+                    "identity" => br#"{"identity":"12:34"}"#.to_vec(),
+                    "list" => {
+                        assert_eq!(request["prefix"], "sales-");
+                        json!({"files":[{"name":"sales-week.csv","digest":ArtifactId::of(CSV).to_string()}]}).to_string().into_bytes()
+                    }
+                    "read" => {
+                        assert_eq!(request["name"], "sales-week.csv");
+                        [b"ok\n".as_slice(), CSV].concat()
+                    }
+                    _ => unreachable!(),
+                };
+                client.write_all(&data).unwrap();
+            }
+        });
+        local
+            .library
+            .connect_folder(&folder.identity().unwrap())
+            .unwrap();
+        let task = local
+            .library
+            .create(
+                Definition {
+                    title: "Weekly sales".into(),
+                    description: "".into(),
+                    tags: vec![],
+                    source: crate::workflows::SALES.into(),
+                },
+                false,
+            )
+            .unwrap();
+        let rule = ScheduleRule {
+            repeat: Repeat::Daily,
+            time: "08:00".into(),
+            zone: "UTC".into(),
+        };
+        local
+            .library
+            .configure_watch(task.id, task.revision, "orders", "sales-")
+            .unwrap();
+        let due = local
+            .library
+            .set_task_schedule(task.id, task.revision, &rule, 0)
+            .unwrap()[0];
+        assert!(local.library.admit_scheduled(due).unwrap());
+        folder.scan(&local, due).unwrap();
+        assert!(
+            local
+                .library
+                .claim_run(&local.snapshots, due)
+                .unwrap()
+                .is_some()
+        );
+        worker.join().unwrap();
+    }
+}
