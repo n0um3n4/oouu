@@ -3,28 +3,34 @@
 from contextlib import nullcontext
 from copy import deepcopy
 from hashlib import sha256
+from itertools import product
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 from scripts import evaluate_sales_mapping as mapping
-from scripts.audit_sales_mapping import MAX_REPORT_BYTES, audit_benchmark
+from scripts.audit_sales_mapping import MAX_REPORT_BYTES, audit_benchmark, audit_matrix
 from scripts.benchmark_sales_mapping import benchmark_conditions
 from scripts.smoke_local_model import ROOT, CpuCandidate, read_candidate_manifest
 
 
-def example() -> tuple[dict, str]:
-    corpus = mapping.prepare_corpus(mapping.MappingLanguage.SPANISH)
+def example(
+    profile: CpuCandidate = CpuCandidate.REFERENCE,
+    language: mapping.MappingLanguage = mapping.MappingLanguage.SPANISH,
+    passes: int = 2,
+) -> tuple[dict, str]:
+    corpus = mapping.prepare_corpus(language)
     guess, invalid, *_ = [prepared.case for prepared in corpus.held_out if prepared.case.expected == mapping.UNKNOWN]
     overrides = {guess.id: guess.columns[0], invalid.id: None}
     answers = iter([
         overrides.get(prepared.case.id, prepared.case.expected) for prepared in corpus.inputs
-    ] + [prepared.case.expected for prepared in corpus.held_out])
-    profile = CpuCandidate.REFERENCE
+    ] + [prepared.case.expected for _ in range(passes - 1) for prepared in corpus.held_out])
     backend = SimpleNamespace(
         manifest=read_candidate_manifest(profile),
         complete=lambda prompt, **_: prompt + json.dumps({"column": next(answers)}),
@@ -32,13 +38,13 @@ def example() -> tuple[dict, str]:
     with patch.object(mapping, "local_cpu_backend", return_value=nullcontext(backend)):
         evaluation = mapping.evaluate(
             Path("synthetic-archive"), Path("synthetic-model"), candidate=profile,
-            language=corpus.language, held_out_passes=2,
+            language=corpus.language, held_out_passes=passes,
         )
     return {
         "schema_version": 1, "qualification": "candidate", "cpu_candidate": profile,
         "host": {"os": "Linux", "architecture": "x86_64"},
         "measurements": {"elapsed_ms": 12, "max_waited_child_rss_kib": 32},
-        "conditions": benchmark_conditions(2), "evaluation": evaluation,
+        "conditions": benchmark_conditions(passes), "evaluation": evaluation,
     }, guess.id
 
 
@@ -136,3 +142,88 @@ class SalesMappingAuditTests(unittest.TestCase):
                     self.assertIn(b"benchmark version", result.stderr)
                 else:
                     self.assertEqual(json.loads(result.stdout)["status"], status)
+
+
+class SalesMappingMatrixTests(unittest.TestCase):
+    def setUp(self) -> None:
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.paths = []
+        for profile, language in product(CpuCandidate, mapping.MappingLanguage):
+            path = Path(directory.name, f"{profile} {language}.json")
+            report, _ = example(profile, language, mapping.MAX_HELD_OUT_PASSES)
+            path.write_bytes(encode(report))
+            self.paths.append(path)
+
+    def run_matrix(self, paths: list[Path]) -> subprocess.CompletedProcess[bytes]:
+        return subprocess.run(
+            [sys.executable, "-m", "scripts.audit_sales_mapping", "--matrix", *paths],
+            cwd=ROOT, capture_output=True, check=False, timeout=10,
+        )
+
+    def test_cli_audits_every_pair_in_canonical_order_and_preserves_guesses(self) -> None:
+        result = self.run_matrix(self.paths[::-1])
+        self.assertEqual(result.returncode, 0, result.stderr.decode())
+        matrix = json.loads(result.stdout)
+        self.assertEqual(matrix["status"], "consistent")
+        self.assertEqual(matrix["missing_benchmarks"], [])
+        self.assertEqual(matrix["short_benchmarks"], [])
+        self.assertEqual(matrix["required_held_out_passes"], 3)
+        benchmarks = matrix["benchmarks"]
+        self.assertEqual(
+            [(item["cpu_candidate"], item["language"]) for item in benchmarks],
+            list(product(CpuCandidate, mapping.MappingLanguage)),
+        )
+        for benchmark, path in zip(benchmarks, self.paths, strict=True):
+            self.assertEqual(benchmark["report_sha256"], sha256(path.read_bytes()).hexdigest())
+            self.assertEqual(benchmark["qualification"], "candidate")
+            self.assertEqual([len(run["guessed_on_abstention"]) for run in benchmark["held_out"]], [1, 0, 0])
+
+    def test_incomplete_matrix_identifies_missing_pairs_short_runs_and_missing_pins(self) -> None:
+        missing = self.run_matrix(self.paths[:-1])
+        self.assertEqual(missing.returncode, 1, missing.stderr.decode())
+        matrix = json.loads(missing.stdout)
+        identity = {"cpu_candidate": CpuCandidate.REFERENCE, "language": mapping.MappingLanguage.SPANISH}
+        self.assertEqual(matrix["status"], "incomplete")
+        self.assertEqual(matrix["missing_benchmarks"], [identity])
+
+        report, _ = example()
+        self.paths[-1].write_bytes(encode(report))
+        short = audit_matrix(self.paths)
+        self.assertEqual(short["status"], "incomplete")
+        self.assertEqual(short["missing_benchmarks"], [])
+        self.assertEqual(short["short_benchmarks"], [identity])
+
+        report, _ = example(passes=3)
+        del report["evaluation"]["prompt_grammar_sha256"]
+        self.paths[-1].write_bytes(encode(report))
+        incomplete = audit_matrix(self.paths)
+        self.assertEqual(incomplete["status"], "incomplete")
+        self.assertEqual(incomplete["short_benchmarks"], [])
+        self.assertEqual(incomplete["benchmarks"][-1]["missing_evidence"], ["prompt_grammar_sha256"])
+
+    def test_refuses_duplicate_overlong_and_invalid_matrix_inputs(self) -> None:
+        for paths, error in (
+            ([self.paths[0]] * 2, "duplicate benchmark"),
+            (self.paths + [self.paths[0]], "expected at most 4 benchmark files"),
+            ([self.paths[0].with_suffix(".missing")], "No such file"),
+        ):
+            with self.subTest(error=error):
+                result = self.run_matrix(paths)
+                self.assertEqual(result.returncode, 2)
+                self.assertEqual(result.stdout, b"")
+                self.assertIn(error, result.stderr.decode())
+
+        self.paths[0].write_bytes(b" " * (MAX_REPORT_BYTES + 1))
+        result = self.run_matrix(self.paths)
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(result.stdout, b"")
+        self.assertIn(f"{self.paths[0]}: benchmark report exceeds 128 KiB", result.stderr.decode())
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "requires named pipes")
+    def test_matrix_refuses_a_named_pipe_without_waiting_for_a_writer(self) -> None:
+        fifo = self.paths[0].with_suffix(".fifo")
+        os.mkfifo(fifo)
+        result = self.run_matrix([fifo])
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("must be a regular benchmark file", result.stderr.decode())
