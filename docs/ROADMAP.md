@@ -88,7 +88,7 @@ The separate Spanish column-mapping corpus covers 20 synthetic cases. The 0.5B a
 
 The guided sales fixture shows candidate proposals backed by a unique header match and requires the operator to confirm the amount column. The benchmark measures the same check for order ID, currency, and sale amount separately from raw model scores. [Preview validation](../quality/VALIDATION_REPORT.md)
 
-The offline benchmark audit checks saved records against pinned inputs and recalculates each held-out grade. It reports guesses on cases that require abstention and identifies missing pins in historical evidence. [Model evidence check](../README.md#rust-workflow-compiler)
+The offline benchmark audit checks saved records against pinned inputs and recalculates each held-out grade. It reports guesses on cases that require abstention and identifies missing pins in historical evidence. [Model evidence check](DEVELOPER_WORKFLOW.md#review-model-benchmark-evidence)
 
 The four current Linux CPU reports cover both pinned candidates in English and Spanish with three held-out passes per candidate and language. The matrix audit verifies all four records. Both candidates repeatedly selected columns where the cases required abstention and remain evaluation candidates. [Recorded CPU matrix](../quality/VALIDATION_REPORT.md#pinned-linux-cpu-evaluations)
 
@@ -124,7 +124,7 @@ The setup view also shows the preview process's Linux memory estimate and visibl
 
 Before an invited Linux x86-64 CPU pilot, qualify a model on a reviewed task corpus and verify production model and data worker scheduling, cancellation, recovery and resource admission. The pilot also needs guided setup, accessibility and backup recovery on a clean supported host. Signed distribution, upgrade and rollback evidence, additional platform qualification and observed pilot use remain release work.
 
-The [Linux Compose fixture check](../quality/linux-compose-preview-smoke.json) ran that workflow in two offline containers and verified replay from a fresh Rust container. The paired developer browser shows saved totals, evidence, and draft emails. It requests durable cancellation for active runs. On Linux, the [preview command](../README.md#local-browser-preview) serves the verified Compose result from a temporary journal. Guided setup, task launch, and the inference supervisor remain consumer release gates.
+The [Linux Compose fixture check](../quality/linux-compose-preview-smoke.json) ran that workflow in two offline containers and verified replay from a fresh Rust container. The paired developer browser shows saved totals, evidence, and draft emails. It requests durable cancellation for active runs. On Linux, the [preview command](DEVELOPER_WORKFLOW.md#prerequisites-and-commands) serves the verified Compose result from a temporary journal. Guided setup, task launch, and the inference supervisor remain consumer release gates.
 
 ## 5. Workstream sequencing
 

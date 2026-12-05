@@ -41,6 +41,25 @@ Contributors need Python 3.12+ and GNU Make for blueprint work. End users of the
 
 Install the Rust measurement tool with `cargo install cargo-llvm-cov --version 0.8.5 --locked`. The preview's stable Rust toolchain measures lines and regions. For branch instrumentation, install `rustup toolchain install nightly-2026-06-30 --profile minimal --component llvm-tools`. The browser check measures the emitted contract module with Node and the emitted application module with Chromium. The supported-browser matrix remains release work.
 
+## Review model benchmark evidence
+
+Audit the four bundled Linux CPU reports against the pinned inputs and recompute each held-out grade.
+
+```sh
+python3 -m scripts.audit_sales_mapping --matrix quality/model-eval/*.json
+```
+
+## Back up preview history
+
+Stop the preview, choose an existing backup folder, and run the commands below. Substitute the path to your saved state directory for `$HOME/oouu-history`. The copy command verifies the journal and referenced reports and prints the new backup path.
+
+```sh
+cargo build --locked -p oouu-core --bin sales_fixture
+target/debug/sales_fixture copy-state "$HOME/oouu-history" /path/to/backups
+```
+
+To recover, run the same copy command with the verified backup as its input and a separate existing destination folder. Pass the new path printed by the command to the launcher using `--state-dir`.
+
 ## Planned repository layout
 
 | Future path | Responsibility | First implementation milestone |
