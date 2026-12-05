@@ -17,7 +17,7 @@ impl InputFile {
     pub fn new(kind: PortType, bytes: Vec<u8>) -> Result<Self, RunError> {
         if !kind.is_file() || bytes.is_empty() || bytes.len() > MAX_SNAPSHOT_BYTES {
             return Err(RunError::Input(
-                "Choose a CSV or XLSX file up to 1 MiB.".into(),
+                "Choose a supported file up to 1 MiB.".into(),
             ));
         }
         Ok(Self { kind, bytes })
@@ -108,36 +108,48 @@ impl Admitted {
             if !progress(&node.name, spec.label) {
                 return Err(RunError::Cancelled);
             }
-            let source = values
-                .get(&node.args[spec.input])
-                .ok_or(RunError::Connection)?;
-            let result = match (node.op, source) {
-                (Operation::Summarize, Value::File(file)) if file.kind == PortType::Xlsx => {
+            let inputs = spec
+                .inputs
+                .iter()
+                .map(|port| {
+                    values
+                        .get(&node.args[port.name])
+                        .ok_or(RunError::Connection)
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            let result = match (node.op, inputs.as_slice()) {
+                (Operation::Summarize, [Value::File(file)]) if file.kind == PortType::Xlsx => {
                     xlsx_summary(&file.bytes).map(Value::Summary)
                 }
-                (Operation::Summarize, Value::File(file)) => {
+                (Operation::Summarize, [Value::File(file)]) => {
                     SalesSummary::summarize_csv(&file.bytes).map(Value::Summary)
                 }
-                (Operation::Read, Value::File(file)) => {
+                (Operation::Read, [Value::File(file)]) => {
                     SalesRows::read(&file.bytes).map(Value::Rows)
                 }
-                (Operation::Report, Value::Summary(summary)) => {
+                (Operation::Report, [Value::Summary(summary)]) => {
                     Ok(Value::Text(summary.render_text()))
                 }
-                (Operation::Draft, Value::Summary(summary)) => Ok(Value::Text(format!(
+                (Operation::Draft, [Value::Summary(summary)]) => Ok(Value::Text(format!(
                     "Subject: Sales summary\n\n{}",
                     summary.prepare_email_draft().body(),
                 ))),
-                (Operation::FilterPositive, Value::Rows(rows)) => Ok(Value::Rows(rows.positive())),
-                (Operation::GroupCurrency, Value::Rows(rows)) => {
+                (Operation::FilterPositive, [Value::Rows(rows)]) => {
+                    Ok(Value::Rows(rows.positive()))
+                }
+                (Operation::GroupCurrency, [Value::Rows(rows)]) => {
                     rows.group_currency().map(Value::Text)
                 }
-                (Operation::ReviewSpending, Value::File(file)) => {
+                (Operation::ReviewSpending, [Value::File(file)]) => {
                     let options = node.spending.clone().unwrap_or_default();
                     Statement::read(&file.bytes, &options).map(|statement| {
                         let (text, facts) = statement.review();
                         Value::Reviewed(text, facts)
                     })
+                }
+                (Operation::PlanFamilyWeek, [Value::File(calendar), Value::File(notes)]) => {
+                    crate::family::plan(&calendar.bytes, &notes.bytes)
+                        .map(|(text, facts)| Value::Reviewed(text, facts))
                 }
                 _ => return Err(RunError::Connection),
             }

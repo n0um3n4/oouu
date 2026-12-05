@@ -5,6 +5,7 @@
 pub mod artifact;
 pub mod calendar;
 pub mod demos;
+mod family;
 pub mod fixture;
 pub mod hardware;
 pub mod journal;

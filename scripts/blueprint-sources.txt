@@ -44,6 +44,7 @@ crates/core/src/bin/sales_fixture/worker.rs
 crates/core/src/bin/sales_fixture/workbook_summary.rs
 crates/core/src/bin/workflow_demo.rs
 crates/core/src/demos.rs
+crates/core/src/family.rs
 crates/core/src/demos/family.rs
 crates/core/src/demos/job.rs
 crates/core/src/demos/meals.rs
@@ -150,6 +151,8 @@ examples/sales-mapped.fixture.csv
 examples/sales-previous.fixture.csv
 examples/sales.fixture.csv
 examples/spending.fixture.csv
+examples/family-calendar.fixture.ics
+examples/family-notes.fixture.txt
 examples/spreadsheet_report_deterministic.json
 examples/spreadsheet_report_draft.json
 examples/spreadsheet_report_email.json
@@ -277,6 +280,7 @@ docs/adrs/ADR-015.md
 docs/adrs/ADR-016.md
 docs/adrs/ADR-017.md
 examples/oouu/check-spending.oouu
+examples/oouu/family-week.oouu
 examples/oouu/positive-sales.oouu
 examples/oouu/sales-to-email.oouu
 crates/core/src/oouu/execution.rs

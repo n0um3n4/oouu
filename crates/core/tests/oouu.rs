@@ -67,7 +67,7 @@ fn reports_source_errors_and_rejects_invalid_graph_connections() {
         ),
         (
             SALES.replace("input orders: csv", "input orders: text"),
-            "csv or xlsx",
+            "supported file type",
         ),
         (
             SALES.replace("sales.summarize", "shell.run"),
@@ -246,4 +246,50 @@ fn configured_spending_workflow_checks_a_selected_file_and_preserves_its_columns
     ] {
         assert!(Compiled::parse(&invalid).is_err(), "{invalid}");
     }
+}
+#[test]
+fn family_workflow_checks_both_types_and_preserves_calendar_evidence() {
+    let source = include_str!("../../../examples/oouu/family-week.oouu");
+    let compiled = Compiled::parse(source).unwrap();
+    assert_eq!(
+        Compiled::parse(&compiled.source()).unwrap().graph(),
+        compiled.graph()
+    );
+    assert!(Compiled::parse(&source.replace("notes: notes", "notes: calendar")).is_err());
+    assert!(Compiled::parse(&source.replace(", notes: notes", "")).is_err());
+    assert!(Compiled::parse(&source.replace(", notes: notes", ", calendar: calendar")).is_err());
+    let execute = |notes: &[u8]| {
+        let files = BTreeMap::from([
+            (
+                "calendar".into(),
+                InputFile::new(
+                    PortType::Ics,
+                    include_bytes!("../../../examples/family-calendar.fixture.ics").to_vec(),
+                )
+                .unwrap(),
+            ),
+            (
+                "notes".into(),
+                InputFile::new(PortType::Txt, notes.to_vec()).unwrap(),
+            ),
+        ]);
+        Compiled::parse(source)
+            .unwrap()
+            .admit(files)
+            .unwrap()
+            .execute(|_| unreachable!(), |_, _| true)
+    };
+    let result = execute(include_bytes!("../../../examples/family-notes.fixture.txt")).unwrap();
+    assert!(
+        result[0]
+            .text
+            .contains("Soccer practice overlaps with Pick up library books")
+    );
+    assert!(
+        result[0]
+            .text
+            .contains("Return the school form (notes line 2)")
+    );
+    assert!(execute(b"Friday | Unconfirmed date").is_err());
+    assert!(execute(b"2026-12-11 | ").is_err());
 }

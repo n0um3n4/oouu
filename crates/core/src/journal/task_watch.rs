@@ -6,7 +6,6 @@ use serde::Serialize;
 use super::library::{Library, LibraryError, read_item};
 use super::task_runs::{compiled, event};
 use super::{JournalError, open_control};
-use crate::oouu::PortType;
 
 pub(super) const VERSION: i64 = 14;
 pub(super) const MIGRATION: &str = "
@@ -178,11 +177,7 @@ impl Library {
                 .iter()
                 .find(|input| input.name == port)
                 .ok_or(JournalError::InvalidRecord)?;
-            let suffix = if input.kind == PortType::Csv {
-                ".csv"
-            } else {
-                ".xlsx"
-            };
+            let suffix = input.kind.suffix().ok_or(JournalError::InvalidRecord)?;
             Ok(WatchJob {
                 run,
                 task,

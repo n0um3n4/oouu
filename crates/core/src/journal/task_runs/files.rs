@@ -71,7 +71,7 @@ impl Library {
             || bytes.len() > MAX_SNAPSHOT_BYTES
         {
             return Err(LibraryError::Invalid(
-                "Choose a named spreadsheet up to 1 MiB.".into(),
+                "Choose a named file up to 1 MiB.".into(),
             ));
         }
         let mut connection = open_control(&self.path)?;
@@ -85,10 +85,7 @@ impl Library {
             .ok_or_else(|| {
                 LibraryError::Invalid("Choose a file for one of this task's inputs.".into())
             })?;
-        let suffix = match input.kind {
-            crate::oouu::PortType::Csv => ".csv",
-            _ => ".xlsx",
-        };
+        let suffix = input.kind.suffix().ok_or(JournalError::InvalidRecord)?;
         if !label.to_ascii_lowercase().ends_with(suffix) {
             return Err(LibraryError::Invalid(format!(
                 "Choose a {suffix} file for {port}."

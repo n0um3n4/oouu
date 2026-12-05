@@ -1,0 +1,6 @@
+oouu 1
+workflow family-week
+input calendar: ics
+input notes: txt
+step check = family.plan-week(calendar: calendar, notes: notes)
+output family-checklist = check.text

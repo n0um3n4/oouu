@@ -46,11 +46,13 @@ impl Compiled {
         }
         for node in &self.graph.steps {
             let spec = node.op.spec();
-            let _ = writeln!(
-                source,
-                "step {} = {}({}: {})",
-                node.name, spec.name, spec.input, node.args[spec.input]
-            );
+            let args = spec
+                .inputs
+                .iter()
+                .map(|port| format!("{}: {}", port.name, node.args[port.name]))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let _ = writeln!(source, "step {} = {}({args})", node.name, spec.name);
             if let Some(options) = &node.spending {
                 let _ = writeln!(
                     source,
@@ -83,7 +85,9 @@ impl Graph {
                 let kind = match kind {
                     "csv" => PortType::Csv,
                     "xlsx" => PortType::Xlsx,
-                    _ => return Err("Choose csv or xlsx for the file input."),
+                    "txt" => PortType::Txt,
+                    "ics" => PortType::Ics,
+                    _ => return Err("Choose a supported file type."),
                 };
                 self.inputs.push(FileInput {
                     name: name.to_owned(),
@@ -100,11 +104,17 @@ impl Graph {
                 let args = args
                     .strip_suffix(')')
                     .ok_or("Close the operation with a parenthesis.")?;
-                let (port, value) = split(args, ':')?;
+                let mut bindings = BTreeMap::new();
+                for arg in args.split(',') {
+                    let (port, value) = split(arg, ':')?;
+                    if bindings.insert(port.to_owned(), value.to_owned()).is_some() {
+                        return Err("Connect each input once.");
+                    }
+                }
                 self.steps.push(Node {
                     name: name.to_owned(),
                     op: spec.op,
-                    args: BTreeMap::from([(port.to_owned(), value.to_owned())]),
+                    args: bindings,
                     spending: None,
                 });
             }

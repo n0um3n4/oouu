@@ -2,18 +2,24 @@ import { icon, iconAction } from "./icons.js";
 import type { Icon } from "./icons.js";
 
 export type WorkspaceRequest = (path: string, data?: object | File, headers?: Record<string, string>) => Promise<Response>;
-type Port = "csv" | "xlsx" | "rows" | "summary" | "text";
-type Input = { name: string; kind: "csv" | "xlsx" };
+export type FileKind = "csv" | "xlsx" | "txt" | "ics";
+type Port = FileKind | "rows" | "summary" | "text";
+type Input = { name: string; kind: FileKind };
 type SpendingOptions = { date: string; description: string; amount: string; currency: string;
   date_order: "iso" | "month-first" | "day-first"; charge_sign: "negative" | "positive" };
 type Step = { name: string; op: string; args: Record<string, string>; spending?: SpendingOptions };
 export type Graph = { name: string; inputs: Input[]; steps: Step[]; outputs: Record<string, string> };
-type Operation = { op: string; name: string; label: string; input: string; accepts: Port[]; output: string; produces: Port };
+type Operation = { op: string; name: string; label: string; inputs: { name: string; accepts: Port[] }[];
+  output: string; produces: Port };
 type Catalog = { operations: Operation[]; templates: { title: string; source: string }[] };
 export type Validation = { graph: Graph; source: string };
 type Candidate = { value: string; label: string; kind: Port };
 type Selection = { kind: "idle" } | { kind: "output"; value: string };
 type InputPort = { button: HTMLButtonElement; select: HTMLSelectElement };
+const fileTypes = [
+  { value: "csv", label: "CSV", kind: "csv" }, { value: "xlsx", label: "XLSX", kind: "xlsx" },
+  { value: "txt", label: "Text notes", kind: "txt" }, { value: "ics", label: "Calendar", kind: "ics" },
+] as const;
 
 function control<T extends HTMLElement>(id: string, element: { new(): T }): T {
   const found = document.getElementById(id);
@@ -169,8 +175,10 @@ export class WorkflowEditor {
     const graph = this.graph;
     const spec = this.catalog?.operations.find(({ op }) => op === this.taskChoice.value);
     if (!graph || !spec || graph.steps.length >= 32) return;
-    const value = this.sources(graph).find(({ kind }) => spec.accepts.includes(kind))?.value ?? "";
-    graph.steps.push({ name: uniqueName(graph, "step"), op: spec.op, args: { [spec.input]: value } });
+    const sources = this.sources(graph);
+    const args = Object.fromEntries(spec.inputs.map(({ name, accepts }) =>
+      [name, sources.find(({ kind }) => accepts.includes(kind))?.value ?? ""]));
+    graph.steps.push({ name: uniqueName(graph, "step"), op: spec.op, args });
     this.render();
   }
 
@@ -201,11 +209,11 @@ export class WorkflowEditor {
     this.setSelection({ kind: "idle" });
     this.connectionStatus.textContent = "";
     for (const input of graph.inputs) {
-      const type = picker("File type for " + input.name, [
-        { value: "csv", label: "CSV", kind: "csv" },
-        { value: "xlsx", label: "XLSX", kind: "xlsx" },
-      ], input.kind, (value) => { input.kind = value === "xlsx" ? "xlsx" : "csv"; this.render(); });
-      const file = this.card(input.name, "File input", "table-cells", type, () => {
+      const type = picker("File type for " + input.name, fileTypes, input.kind, (value) => {
+        input.kind = fileTypes.find((item) => item.kind === value)?.kind ?? "csv";
+        this.render();
+      });
+      const file = this.card(input.name, "File input", "table-cells", [type], () => {
         graph.inputs = graph.inputs.filter((candidate) => candidate !== input);
         disconnect(graph, input.name);
         this.render();
@@ -216,11 +224,11 @@ export class WorkflowEditor {
     for (const step of orderedSteps(graph)) {
       const spec = this.catalog?.operations.find(({ op }) => op === step.op);
       if (!spec) continue;
-      const inputs = choices.filter(({ kind, value }) => spec.accepts.includes(kind) && value !== step.name + "." + spec.output);
-      const connection = this.inputPort(spec.input + " for " + step.name, inputs, step.args[spec.input] ?? "",
-        (value) => { step.args[spec.input] = value; });
       const source = step.name + "." + spec.output;
-      const card = this.card(spec.label, step.name + " · " + spec.output + " (" + spec.produces + ")", "link", connection, () => {
+      const connections = spec.inputs.map(({ name, accepts }) => this.inputPort(name + " for " + step.name,
+        choices.filter(({ kind, value }) => accepts.includes(kind) && value !== source), step.args[name] ?? "",
+        (value) => { step.args[name] = value; }));
+      const card = this.card(spec.label, step.name + " · " + spec.output + " (" + spec.produces + ")", "link", connections, () => {
         graph.steps = graph.steps.filter((node) => node !== step);
         disconnect(graph, source);
         this.render();
@@ -232,7 +240,7 @@ export class WorkflowEditor {
     for (const [name, value] of Object.entries(graph.outputs)) {
       const connection = this.inputPort("Source for " + name, choices.filter(({ kind }) => kind === "text"), value,
         (next) => { graph.outputs[name] = next; });
-      this.results.append(this.card(name, "Saved result", "arrow-down-tray", connection, () => {
+      this.results.append(this.card(name, "Saved result", "arrow-down-tray", [connection], () => {
         delete graph.outputs[name];
         this.render();
       }));
@@ -421,7 +429,7 @@ export class WorkflowEditor {
     return sources;
   }
 
-  private card(title: string, detail: string, glyph: Icon, connection: HTMLElement, remove: () => void) {
+  private card(title: string, detail: string, glyph: Icon, connections: HTMLElement[], remove: () => void) {
     const node = document.createElement("li");
     const name = document.createElement("strong");
     name.append(icon(glyph), title);
@@ -431,7 +439,7 @@ export class WorkflowEditor {
     button.type = "button";
     iconAction(button, "x-mark", "Remove " + title, "Remove");
     button.addEventListener("click", remove);
-    node.append(name, button, note, connection);
+    node.append(name, button, note, ...connections);
     return node;
   }
 }
@@ -473,7 +481,7 @@ function uniqueName(graph: Graph, prefix: string): string {
   return prefix + "-" + index;
 }
 
-function picker(label: string, options: Candidate[], value: string, update: (value: string) => void) {
+function picker(label: string, options: readonly Candidate[], value: string, update: (value: string) => void) {
   const item = document.createElement("label");
   const select = document.createElement("select");
   select.replaceChildren(option("", "Choose a connection"), ...options.map((choice) =>

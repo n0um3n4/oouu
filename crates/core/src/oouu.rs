@@ -20,6 +20,8 @@ use crate::workflow::{CompileError, NetworkMode, Step, StepId, StepKind, Workflo
 pub enum PortType {
     Csv,
     Xlsx,
+    Txt,
+    Ics,
     Rows,
     Summary,
     Text,
@@ -30,6 +32,8 @@ impl PortType {
         match self {
             Self::Csv => "csv",
             Self::Xlsx => "xlsx",
+            Self::Txt => "txt",
+            Self::Ics => "ics",
             Self::Rows => "rows",
             Self::Summary => "summary",
             Self::Text => "text",
@@ -37,7 +41,17 @@ impl PortType {
     }
 
     pub fn is_file(self) -> bool {
-        matches!(self, Self::Csv | Self::Xlsx)
+        self.suffix().is_some()
+    }
+
+    pub fn suffix(self) -> Option<&'static str> {
+        match self {
+            Self::Csv => Some(".csv"),
+            Self::Xlsx => Some(".xlsx"),
+            Self::Txt => Some(".txt"),
+            Self::Ics => Some(".ics"),
+            _ => None,
+        }
     }
 }
 
@@ -57,6 +71,14 @@ pub enum Operation {
     GroupCurrency,
     #[serde(rename = "spending.review")]
     ReviewSpending,
+    #[serde(rename = "family.plan-week")]
+    PlanFamilyWeek,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct OperationInput {
+    pub name: &'static str,
+    pub accepts: &'static [PortType],
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -64,14 +86,13 @@ pub struct OperationSpec {
     pub op: Operation,
     pub name: &'static str,
     pub label: &'static str,
-    pub input: &'static str,
-    pub accepts: &'static [PortType],
+    pub inputs: Vec<OperationInput>,
     pub output: &'static str,
     pub produces: PortType,
 }
 
 impl Operation {
-    pub fn specs() -> [OperationSpec; 7] {
+    pub fn specs() -> [OperationSpec; 8] {
         [
             Self::Summarize,
             Self::Report,
@@ -80,67 +101,68 @@ impl Operation {
             Self::FilterPositive,
             Self::GroupCurrency,
             Self::ReviewSpending,
+            Self::PlanFamilyWeek,
         ]
         .map(Self::spec)
     }
 
     fn spec(self) -> OperationSpec {
-        use PortType::{Csv, Rows, Summary, Text, Xlsx};
-
-        let (name, label, input, accepts, output, produces) = match self {
+        use PortType::{Csv, Ics, Rows, Summary, Text, Txt, Xlsx};
+        let port = |name, accepts| OperationInput { name, accepts };
+        let (name, label, inputs, output, produces) = match self {
             Self::Summarize => (
                 "sales.summarize",
                 "Summarize sales",
-                "file",
-                &[Csv, Xlsx][..],
+                vec![port("file", &[Csv, Xlsx])],
                 "summary",
                 Summary,
             ),
             Self::Report => (
                 "sales.report",
                 "Write sales report",
-                "summary",
-                &[Summary][..],
+                vec![port("summary", &[Summary])],
                 "text",
                 Text,
             ),
             Self::Draft => (
                 "sales.draft",
                 "Prepare email draft",
-                "summary",
-                &[Summary][..],
+                vec![port("summary", &[Summary])],
                 "text",
                 Text,
             ),
             Self::Read => (
                 "sales.read",
                 "Read sales rows",
-                "file",
-                &[Csv][..],
+                vec![port("file", &[Csv])],
                 "rows",
                 Rows,
             ),
             Self::FilterPositive => (
                 "sales.filter-positive",
                 "Keep positive sales",
-                "rows",
-                &[Rows][..],
+                vec![port("rows", &[Rows])],
                 "rows",
                 Rows,
             ),
             Self::GroupCurrency => (
                 "sales.group-currency",
                 "Group totals by currency",
-                "rows",
-                &[Rows][..],
+                vec![port("rows", &[Rows])],
                 "text",
                 Text,
             ),
             Self::ReviewSpending => (
                 "spending.review",
                 "Check spending",
-                "file",
-                &[Csv][..],
+                vec![port("file", &[Csv])],
+                "text",
+                Text,
+            ),
+            Self::PlanFamilyWeek => (
+                "family.plan-week",
+                "Check the family week",
+                vec![port("calendar", &[Ics]), port("notes", &[Txt])],
                 "text",
                 Text,
             ),
@@ -149,8 +171,7 @@ impl Operation {
             op: self,
             name,
             label,
-            input,
-            accepts,
+            inputs,
             output,
             produces,
         }
@@ -242,7 +263,7 @@ impl Graph {
         for input in &self.inputs {
             add_name(&mut names, &input.name)?;
             if !input.kind.is_file() {
-                return Err(Diagnostic::graph("Choose csv or xlsx for the file input."));
+                return Err(Diagnostic::graph("Choose a supported file type."));
             }
             sources.insert(input.name.clone(), (input.kind, None));
         }
@@ -267,25 +288,33 @@ impl Graph {
                     .validate()
                     .map_err(|error| Diagnostic::graph(error.to_string()))?;
             }
-            let Some(source) = node.args.get(spec.input).filter(|_| node.args.len() == 1) else {
-                return Err(Diagnostic::graph(format!(
-                    "Connect {} on {}.",
-                    spec.input, node.name
-                )));
-            };
-            let (kind, dependency) = sources.get(source).ok_or_else(|| {
-                Diagnostic::graph(format!("{} uses an unknown source.", node.name))
-            })?;
-            if !spec.accepts.contains(kind) {
-                return Err(Diagnostic::graph(format!(
-                    "{} needs a different input type.",
-                    node.name
-                )));
+            let mut dependencies = Vec::new();
+            for port in &spec.inputs {
+                let Some(source) = node
+                    .args
+                    .get(port.name)
+                    .filter(|_| node.args.len() == spec.inputs.len())
+                else {
+                    return Err(Diagnostic::graph(format!(
+                        "Connect {} on {}.",
+                        port.name, node.name
+                    )));
+                };
+                let (kind, dependency) = sources.get(source).ok_or_else(|| {
+                    Diagnostic::graph(format!("{} uses an unknown source.", node.name))
+                })?;
+                if !port.accepts.contains(kind) {
+                    return Err(Diagnostic::graph(format!(
+                        "{} needs a different input type.",
+                        node.name
+                    )));
+                }
+                dependencies.extend(dependency.iter().cloned());
             }
             steps.push(Step {
                 id: identifier(&node.name)?,
                 kind: StepKind::Tool,
-                dependencies: dependency.iter().cloned().collect(),
+                dependencies,
             });
         }
         for (name, source) in &self.outputs {
@@ -361,7 +390,7 @@ mod tests {
             ["sales", "view"]
         );
         assert_eq!(plan.graph().inputs[0].kind.name(), "csv");
-        assert_eq!(Operation::specs().len(), 7);
+        assert_eq!(Operation::specs().len(), 8);
     }
 
     #[test]
