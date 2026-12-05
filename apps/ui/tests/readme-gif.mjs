@@ -87,8 +87,6 @@ async function preparePage(browser, origin, code) {
   return page;
 }
 
-class ImportUnavailable extends Error {}
-
 async function render(page) {
   const gif = GIFEncoder();
   async function frame(caption, milliseconds) {
@@ -114,9 +112,6 @@ async function render(page) {
     if (await check.isVisible()) await delay(500);
   }
   const status = await page.locator("#import-status").textContent();
-  if (status === "The import could not finish. Restart the import preview to try again.") {
-    throw new ImportUnavailable(status);
-  }
   assert.equal(status, "Sales summary verified.");
   assert.equal(await page.locator("#import-total").textContent(), "MXN 3.50");
   assert.equal(await page.locator("#import-rows").textContent(), "2");
@@ -152,14 +147,14 @@ async function render(page) {
 }
 
 async function capture() {
-  const child = spawn(python, ["-B", "-m", "scripts.launch_preview", "--demos-only", "--imports"], {
+  const child = spawn(python, ["-B", "-m", "scripts.launch_readme_preview"], {
     cwd: root, stdio: ["ignore", "pipe", "inherit"],
   });
   const exited = once(child, "exit");
   let browser;
   try {
     const { origin, code } = await Promise.race([
-      readPreviewSession(child, true),
+      readPreviewSession(child),
       exited.then(([status]) => { throw new Error(`Preview stopped during setup (${status})`); }),
       delay(180_000, undefined, { ref: false }).then(() => { throw new Error("Preview startup timed out"); }),
     ]);
@@ -174,15 +169,7 @@ async function capture() {
 }
 
 const digest = await fingerprint();
-let recording;
-try {
-  recording = await capture();
-} catch (error) {
-  if (!(error instanceof ImportUnavailable)) throw error;
-  console.warn("The isolated import worker was unavailable. Starting a fresh synthetic preview once.");
-  recording = await capture();
-}
-const bytes = withFingerprint(recording, digest);
+const bytes = withFingerprint(await capture(), digest);
 if (mode === "--write") {
   await writeFile(file, bytes);
 } else {

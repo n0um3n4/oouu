@@ -1,0 +1,195 @@
+use std::io;
+use std::path::PathBuf;
+use std::time::Duration;
+
+use hyper::body::{Body, Bytes};
+use hyper::{Method, Request};
+use oouu_core::artifact::ArtifactId;
+use oouu_core::journal::library::LibraryError;
+use oouu_core::journal::task_watch::WatchJob;
+use oouu_core::sales_summary::MAX_SNAPSHOT_BYTES;
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use crate::Reply;
+use crate::library::local;
+use crate::task_runner::TaskState;
+use crate::workflows::read_json;
+
+#[derive(Clone)]
+pub(crate) struct Folder {
+    path: PathBuf,
+}
+
+#[derive(Debug, Deserialize)]
+struct Identity {
+    identity: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct Candidate {
+    name: String,
+    digest: String,
+}
+
+#[derive(Deserialize)]
+struct Candidates {
+    files: Vec<Candidate>,
+}
+
+impl Folder {
+    pub(crate) fn configured() -> Option<Self> {
+        std::env::var_os("OOUU_FOLDER_SOCKET").map(|path| Self { path: path.into() })
+    }
+
+    #[cfg(unix)]
+    fn exchange(&self, request: Value, limit: usize) -> io::Result<Vec<u8>> {
+        use std::{
+            io::{Read, Write},
+            net::Shutdown,
+            os::unix::net::UnixStream,
+        };
+        let mut stream = UnixStream::connect(&self.path)?;
+        stream.set_read_timeout(Some(Duration::from_secs(3)))?;
+        stream.set_write_timeout(Some(Duration::from_secs(3)))?;
+        stream.write_all(request.to_string().as_bytes())?;
+        stream.shutdown(Shutdown::Write)?;
+        let mut data = Vec::new();
+        stream.take((limit + 1) as u64).read_to_end(&mut data)?;
+        if data.len() > limit {
+            return Err(io::Error::other(
+                "The watched folder response was too large.",
+            ));
+        }
+        Ok(data)
+    }
+
+    #[cfg(not(unix))]
+    fn exchange(&self, _: Value, _: usize) -> io::Result<Vec<u8>> {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "Choose a packaged Linux preview.",
+        ))
+    }
+
+    fn identity(&self) -> io::Result<String> {
+        Ok(
+            serde_json::from_slice::<Identity>(&self.exchange(json!({"action":"identity"}), 512)?)?
+                .identity,
+        )
+    }
+
+    pub(crate) fn scan(&self, tasks: &TaskState, now: i64) -> Result<(), LibraryError> {
+        for job in tasks.library.waiting_watches()? {
+            if let Err(error) = self.scan_one(tasks, &job, now) {
+                tasks
+                    .library
+                    .log_folder_wait(&job, &error.to_string(), now)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn scan_one(&self, tasks: &TaskState, job: &WatchJob, now: i64) -> Result<(), LibraryError> {
+        let input = self.exchange(json!({
+            "action":"list", "identity":job.grant.identity, "prefix":job.prefix, "suffix":job.suffix,
+        }), 16 * 1024).map_err(|_| folder_unavailable())?;
+        let candidates: Candidates =
+            serde_json::from_slice(&input).map_err(|_| folder_unavailable())?;
+        let mut fresh = Vec::new();
+        for candidate in candidates.files {
+            if !tasks
+                .library
+                .seen_watched_file(job, &candidate.name, &candidate.digest)?
+            {
+                fresh.push(candidate);
+            }
+        }
+        match fresh.as_slice() {
+            [] => Ok(()),
+            [file] => {
+                let data = self.exchange(json!({
+                    "action":"read", "identity":job.grant.identity, "prefix":job.prefix, "suffix":job.suffix,
+                    "name":file.name, "digest":file.digest,
+                }), MAX_SNAPSHOT_BYTES + 3).map_err(|_| folder_unavailable())?;
+                let bytes = data.strip_prefix(b"ok\n").ok_or_else(folder_unavailable)?;
+                if ArtifactId::of(bytes).to_string() != file.digest {
+                    return Err(folder_unavailable());
+                }
+                tasks.library.attach_watched_file(job, &file.name, bytes, &tasks.snapshots, now)
+            }
+            _ => tasks.library.log_folder_wait(job,
+                "Several matching files are ready. Choose one from your watched folder to continue.", now),
+        }
+    }
+}
+
+fn folder_unavailable() -> LibraryError {
+    LibraryError::Invalid("Could not use the watched folder. Check that it is connected.".into())
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
+enum Change {
+    Connect,
+    Disconnect,
+    Watch {
+        task: i64,
+        revision: i64,
+        port: String,
+        prefix: String,
+    },
+}
+
+pub(crate) enum FolderRequest {
+    Read,
+    Changes,
+    Rules(i64),
+}
+
+impl FolderRequest {
+    pub(crate) fn parse(method: &Method, path: &str) -> Option<Self> {
+        match (method, path) {
+            (&Method::GET, "/api/folder") => Some(Self::Read),
+            (&Method::POST, "/api/folder") => Some(Self::Changes),
+            (&Method::GET, _) => path
+                .strip_prefix("/api/tasks/")?
+                .strip_suffix("/watch")?
+                .parse()
+                .ok()
+                .filter(|task| *task > 0)
+                .map(Self::Rules),
+            _ => None,
+        }
+    }
+
+    pub(crate) async fn reply<B>(self, state: TaskState, request: Request<B>) -> Reply
+    where
+        B: Body<Data = Bytes>,
+        B::Error: Into<Box<dyn std::error::Error + Send + Sync>>,
+    {
+        match self {
+            Self::Read => local(move || Ok(json!({"available":state.folder.is_some(), "connected":state.library.folder_grant()?.is_some()}))).await,
+            Self::Rules(task) => local(move || Ok(json!({"rules":state.library.watched_rules(task)?}))).await,
+            Self::Changes => {
+                let change: Change = match read_json(request).await {
+                    Ok(change) => change,
+                    Err(reply) => return *reply,
+                };
+                local(move || {
+                    match change {
+                        Change::Connect => {
+                            let folder = state.folder.ok_or_else(folder_unavailable)?;
+                            let identity = folder.identity().map_err(|_| folder_unavailable())?;
+                            state.library.connect_folder(&identity)?;
+                        }
+                        Change::Disconnect => state.library.disconnect_folder()?,
+                        Change::Watch { task, revision, port, prefix } =>
+                            state.library.configure_watch(task, revision, &port, &prefix)?,
+                    }
+                    Ok(json!({"saved":true}))
+                }).await
+            }
+        }
+    }
+}

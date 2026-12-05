@@ -23,6 +23,7 @@ pub(crate) struct TaskState {
     pub library: Library,
     pub snapshots: Arc<ArtifactStore>,
     pub results: Arc<ArtifactStore>,
+    pub folder: Option<crate::watched_folder::Folder>,
 }
 
 impl TaskState {
@@ -31,6 +32,7 @@ impl TaskState {
             library: Library::new(&root.join("runs.sqlite3")),
             snapshots: Arc::new(ArtifactStore::open_snapshots(root)?),
             results: Arc::new(ArtifactStore::open(root)?),
+            folder: crate::watched_folder::Folder::configured(),
         })
     }
 }
@@ -44,10 +46,15 @@ impl TaskRunner {
         let (stop, mut stopping) = watch::channel(false);
         let job = tokio::spawn(async move {
             let mut next_schedule = Instant::now();
+            let mut next_scan = Instant::now();
             loop {
                 let check_schedule = Instant::now() >= next_schedule;
                 if check_schedule {
                     next_schedule = Instant::now() + Duration::from_secs(15);
+                }
+                let scan_folder = Instant::now() >= next_scan;
+                if scan_folder {
+                    next_scan = Instant::now() + Duration::from_secs(60);
                 }
                 let local = state.clone();
                 let imports = imports.clone();
@@ -64,6 +71,12 @@ impl TaskRunner {
                                 }
                             }
                         }
+                    }
+                    if scan_folder
+                        && let Some(folder) = &local.folder
+                        && let Err(error) = folder.scan(&local, now())
+                    {
+                        eprintln!("Could not check the watched folder. {error}");
                     }
                     let Some(work) = local.library.claim_run(&local.snapshots, now())? else {
                         return Ok::<_, LibraryError>(false);

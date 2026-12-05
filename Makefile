@@ -138,10 +138,10 @@ browser-setup-imports: browser-import-assets ## Open model setup and isolated sp
 browser-imports-check: browser-import-assets ## Check Chromium file selection through the offline Docker worker.
 	OOUU_TEST_PYTHON="$$("$(PYTHON)" -c 'import sys; print(sys.executable)')" npm --prefix apps/ui run test:e2e:imports
 
-readme-gif: browser-import-assets ## Record the synthetic sales demo from the paired browser.
+readme-gif: browser-preview-assets ## Record the synthetic sales demo from the paired browser.
 	node apps/ui/tests/readme-gif.mjs --write "$$(command -v "$(PYTHON)")"
 
-readme-gif-check: browser-import-assets ## Compare the README GIF with a fresh recording.
+readme-gif-check: browser-preview-assets ## Compare the README GIF with a fresh recording.
 	node apps/ui/tests/readme-gif.mjs --check "$$(command -v "$(PYTHON)")"
 
 compose-browser-preview: browser-preview-assets ## Run the offline sales fixture and enable bundled demos.
