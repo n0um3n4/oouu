@@ -3,6 +3,7 @@ import type { WorkspaceRequest } from "./workflow_editor.js";
 
 type Run = { id: number; task_id: number; title: string; state: "waiting" | "finished" | "failed" | "interrupted" };
 type Overview = {
+  dates: { id: number; run_id: number; task_id: number; label: string; on: string }[];
   waiting: Run[];
   review: Run[];
   upcoming: { task_id: number; title: string; next_at: number }[];
@@ -11,6 +12,8 @@ type Overview = {
 export class Today {
   private revision = 0;
   private readonly status: HTMLElement;
+  private readonly dates: HTMLUListElement;
+  private readonly datesTitle: HTMLElement;
   private readonly waiting: HTMLUListElement;
   private readonly review: HTMLUListElement;
   private readonly upcoming: HTMLUListElement;
@@ -20,6 +23,8 @@ export class Today {
       private readonly openRun: (id: number) => Promise<void>, private readonly correct: (task: number) => Promise<void>,
       private readonly repeat: (task: number) => Promise<void>) {
     this.status = panel.querySelector<HTMLElement>("#today-status")!;
+    this.dates = panel.querySelector<HTMLUListElement>("#today-dates")!;
+    this.datesTitle = panel.querySelector<HTMLElement>("#today-dates-title")!;
     this.waiting = panel.querySelector<HTMLUListElement>("#today-waiting")!;
     this.review = panel.querySelector<HTMLUListElement>("#today-review")!;
     this.upcoming = panel.querySelector<HTMLUListElement>("#today-upcoming")!;
@@ -35,7 +40,16 @@ export class Today {
     const revision = ++this.revision;
     const latest = await taskResponse<Overview>(this.request("/api/today"));
     if (revision !== this.revision) return;
-    const { waiting, review, upcoming } = latest;
+    const { dates, waiting, review, upcoming } = latest;
+    show(this.dates, dates.map((item) => {
+      const date = document.createElement("time");
+      date.dateTime = item.on;
+      date.textContent = item.on;
+      return card(item.label, date,
+        action("Open source", "eye", () => void this.perform(() => this.openRun(item.run_id))),
+        action("Correct", "code-bracket", () => void this.perform(() => this.correct(item.task_id))),
+        this.markDone("/api/dates/" + item.id + "/done", this.datesTitle));
+    }), "No open dates.");
     show(this.waiting, waiting.map((run) => card(run.title,
       action("Choose a file", "arrow-up-tray", () => void this.perform(() => this.openRun(run.id))))),
     "No tasks need a file.");
@@ -45,15 +59,7 @@ export class Today {
       const view = action(run.state === "finished" ? "Open source" : "Open run", "eye",
         () => void this.perform(() => this.openRun(run.id)));
       const edit = action("Correct", "code-bracket", () => void this.perform(() => this.correct(run.task_id)));
-      const done = action("Mark done", "check-circle", () => {
-        done.disabled = true;
-        void this.perform(async () => {
-          await taskResponse(this.request("/api/activity/" + run.id + "/review", {}));
-          await this.load();
-          this.reviewTitle.focus();
-          this.status.textContent = "Marked as reviewed.";
-        }).finally(() => { done.disabled = false; });
-      });
+      const done = this.markDone("/api/activity/" + run.id + "/review", this.reviewTitle);
       return card(run.title, status, view, edit, done);
     }), "Nothing needs review.");
     show(this.upcoming, upcoming.map((task) => {
@@ -64,6 +70,19 @@ export class Today {
       return card(task.title, time,
         action("Repeat settings", "calendar-days", () => void this.perform(() => this.repeat(task.task_id))));
     }), "No upcoming repeats.");
+  }
+
+  private markDone(path: string, heading: HTMLElement) {
+    const button = action("Mark done", "check-circle", () => {
+      button.disabled = true;
+      void this.perform(async () => {
+        await taskResponse(this.request(path, {}));
+        await this.load();
+        heading.focus();
+        this.status.textContent = "Marked as reviewed.";
+      }).finally(() => { button.disabled = false; });
+    });
+    return button;
   }
 
   private async perform(operation: () => Promise<void>) {

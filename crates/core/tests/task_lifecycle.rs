@@ -81,6 +81,56 @@ fn schedule() -> ScheduleRule {
 }
 
 #[test]
+fn reviews_a_date_once_and_keeps_a_changed_deadline_open() {
+    use oouu_core::oouu::DueDate;
+
+    let state = TestState::new();
+    let library = &state.library;
+    let task = state.task();
+    let result = state.results.publish(b"[]").unwrap().id;
+    let finish = |number, on: &str| {
+        let run = library.start_run(task.id, &key(number), 1).unwrap();
+        state
+            .attach(run, "orders", "week.csv", SALES, false)
+            .unwrap();
+        assert!(library.claim_run(&state.snapshots, 2).unwrap().is_some());
+        library
+            .finish_with_dates(
+                run,
+                Ok(result),
+                &[DueDate {
+                    label: "Return the form".into(),
+                    on: on.into(),
+                }],
+                3,
+            )
+            .unwrap();
+        run
+    };
+    let first = finish(23, "2026-12-11");
+    let dates = library.today().unwrap().dates;
+    assert_eq!(dates[0].run_id, first);
+    assert_eq!(dates[0].on, "2026-12-11");
+    library.mark_date_done(dates[0].id, 4).unwrap();
+    library.mark_date_done(dates[0].id, 5).unwrap();
+    assert!(library.today().unwrap().dates.is_empty());
+    finish(24, "2026-12-11");
+    assert!(library.today().unwrap().dates.is_empty());
+    let changed = finish(25, "2026-12-18");
+    assert_eq!(library.today().unwrap().dates[0].run_id, changed);
+    assert_eq!(
+        library
+            .details(first, &state.results)
+            .unwrap()
+            .events
+            .iter()
+            .filter(|event| event.message == "You marked a date as done.")
+            .count(),
+        1
+    );
+}
+
+#[test]
 fn compares_only_readable_verified_results_from_the_same_revision() {
     use oouu_core::artifact::ArtifactId;
     use oouu_core::journal::task_runs::Comparison;

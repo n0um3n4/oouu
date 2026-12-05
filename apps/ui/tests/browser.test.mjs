@@ -868,13 +868,26 @@ test("Chromium pairs, reviews, cancels and safely recovers from errors", { timeo
   const family = starters.getByRole("listitem").filter({ hasText: "Plan the family week" });
   await family.getByRole("button", { name: "Use template" }).click();
   await family.getByRole("button", { name: "Run now", exact: true }).click();
+  const notes = activity.getByLabel("Paste notes");
+  await notes.fill("2026-12-11 | Return the school form");
   await activity.getByLabel("File for calendar").setInputFiles(join(root, "examples/family-calendar.fixture.ics"));
   await activity.locator("fieldset").filter({ hasText: "File for calendar" })
     .getByRole("button", { name: "Use this file" }).click();
-  await activity.getByLabel("Paste notes").fill("2026-12-11 | Return the school form");
+  await activity.getByLabel("File for calendar").waitFor({ state: "detached" });
+  assert.equal(await notes.inputValue(), "2026-12-11 | Return the school form");
   await activity.getByRole("button", { name: "Use this file" }).click();
   await activity.getByText("Review family-checklist", { exact: true }).click();
   await activity.getByText(/Soccer practice overlaps with Pick up library books/).waitFor();
+  await tab("Today").click();
+  const schoolForm = demoPage.locator("#today-dates > li").filter({ hasText: "Return the school form" });
+  await schoolForm.getByRole("button", { name: "Open source" }).click();
+  await activity.getByText("Review family-checklist", { exact: true }).waitFor();
+  await tab("Today").click();
+  await schoolForm.getByRole("button", { name: "Mark done" }).click();
+  await schoolForm.waitFor({ state: "detached" });
+  await demoPage.setViewportSize({ width: 375, height: 720 });
+  assert.ok(await demoPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  assert.deepEqual((await new AxeBuilder({ page: demoPage }).include("#today").analyze()).violations, []);
   await collectApplicationCoverage(demoPage, demo.origin, report);
   await demo.stop();
   const restored = execFileSync(fixture, ["copy-state", stateDirectory, directory], {

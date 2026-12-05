@@ -27,6 +27,7 @@ export class TaskActivity {
   private readonly status = document.querySelector<HTMLElement>("#task-activity-status")!;
   private readonly filter = document.querySelector<HTMLInputElement>("#task-activity-filter")!;
   private readonly keys = new Map<number, string>();
+  private readonly drafts = new Map<string, HTMLElement>();
   private records: Run[] = [];
   private active = false;
   private hasOlder = false;
@@ -127,6 +128,7 @@ export class TaskActivity {
   }
 
   private async open(id: number) {
+    if (this.selected !== id) this.drafts.clear();
     this.selected = id;
     const revision = ++this.detailRevision;
     window.clearTimeout(this.timer);
@@ -186,7 +188,16 @@ export class TaskActivity {
         await this.refresh();
       })));
     }
-    this.detail.replaceChildren(title, timeline, tools, ...needs.map((input) => this.fileControl(run.id, input)));
+    const missing = new Set(needs.map((input) => input.name));
+    for (const port of this.drafts.keys()) {
+      if (!missing.has(port)) this.drafts.delete(port);
+    }
+    const inputs = needs.map((input) => {
+      const draft = this.drafts.get(input.name) ?? this.fileControl(run.id, input);
+      this.drafts.set(input.name, draft);
+      return draft;
+    });
+    this.detail.replaceChildren(title, timeline, tools, ...inputs);
     if (comparison) this.renderComparison(comparison);
     if (Object.keys(files).length > 0) {
       const evidence = document.createElement("details");

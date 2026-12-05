@@ -9,8 +9,9 @@ use super::library::{Library, LibraryError, read_item};
 use super::queue::RequestKey;
 use super::{JournalError, open_control};
 use crate::artifact::{ArtifactId, ArtifactStore};
-use crate::oouu::{Admitted, Compiled, RunOutput};
+use crate::oouu::{Admitted, Compiled, DueDate, RunOutput};
 
+pub(super) mod due;
 mod files;
 pub(super) mod today;
 pub use files::FileSelection;
@@ -249,6 +250,16 @@ impl Library {
         result: Result<ArtifactId, &str>,
         now: i64,
     ) -> Result<(), LibraryError> {
+        self.finish_with_dates(id, result, &[], now)
+    }
+
+    pub fn finish_with_dates(
+        &self,
+        id: i64,
+        result: Result<ArtifactId, &str>,
+        dates: &[DueDate],
+        now: i64,
+    ) -> Result<(), LibraryError> {
         let mut connection = open_control(&self.path)?;
         let write = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let changed = match result {
@@ -261,6 +272,9 @@ impl Library {
             )?,
         };
         if changed != 0 {
+            if result.is_ok() {
+                due::store_dates(&write, id, dates)?;
+            }
             event(
                 &write,
                 id,

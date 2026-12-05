@@ -151,17 +151,26 @@ fn execute(
         .and_then(|results| {
             let text = serde_json::to_vec(&results)
                 .map_err(|_| "Could not prepare the results.".to_owned())?;
-            state
+            let artifact = state
                 .results
                 .publish(&text)
                 .map(|artifact| artifact.id)
-                .map_err(|_| "Could not save the results. Check the available storage.".to_owned())
+                .map_err(|_| {
+                    "Could not save the results. Check the available storage.".to_owned()
+                })?;
+            Ok((
+                artifact,
+                results
+                    .into_iter()
+                    .flat_map(|result| result.dates)
+                    .collect::<Vec<_>>(),
+            ))
         });
-    if let Err(error) =
-        state
-            .library
-            .finish_run(id, payload.as_ref().copied().map_err(String::as_str), now())
-    {
+    let (result, dates) = match &payload {
+        Ok((artifact, dates)) => (Ok(*artifact), dates.as_slice()),
+        Err(error) => (Err(error.as_str()), &[][..]),
+    };
+    if let Err(error) = state.library.finish_with_dates(id, result, dates, now()) {
         eprintln!("Could not finish saving a task result. {error}");
     }
 }

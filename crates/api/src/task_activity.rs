@@ -20,6 +20,7 @@ pub(crate) enum ActivityRequest {
     Copy(i64),
     Delete(i64),
     Review(i64),
+    ReviewDate(i64),
     File(i64, String),
 }
 
@@ -45,6 +46,12 @@ impl ActivityRequest {
         }
         if method != Method::POST {
             return None;
+        }
+        if let Some(date) = path
+            .strip_prefix("/api/dates/")
+            .and_then(|path| path.strip_suffix("/done"))
+        {
+            return positive(date).map(Self::ReviewDate);
         }
         if let Some(id) = path
             .strip_prefix("/api/tasks/")
@@ -95,6 +102,13 @@ impl ActivityRequest {
                 local(move || {
                     state.library.mark_reviewed(id, now())?;
                     Ok(object!({"reviewed": true}))
+                })
+                .await
+            }
+            Self::ReviewDate(id) => {
+                local(move || {
+                    state.library.mark_date_done(id, now())?;
+                    Ok(object!({"done":true}))
                 })
                 .await
             }

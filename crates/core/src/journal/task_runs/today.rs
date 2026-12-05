@@ -6,7 +6,11 @@ use serde::Serialize;
 use crate::journal::library::{Library, LibraryError};
 use crate::journal::open_control;
 
-use super::{RUNS, TaskRun, event, get_run, read_run};
+use super::{
+    RUNS, TaskRun,
+    due::{DatedItem, open_dates},
+    event, get_run, read_run,
+};
 
 pub(in crate::journal) const VERSION: i64 = 16;
 pub(in crate::journal) const MIGRATION: &str = "
@@ -26,6 +30,7 @@ pub struct Upcoming {
 
 #[derive(Debug, Serialize)]
 pub struct Today {
+    pub dates: Vec<DatedItem>,
     pub waiting: Vec<TaskRun>,
     pub upcoming: Vec<Upcoming>,
     pub review: Vec<TaskRun>,
@@ -67,6 +72,7 @@ impl Library {
             })?
             .collect::<rusqlite::Result<_>>()?;
         Ok(Today {
+            dates: open_dates(&read)?,
             waiting,
             review,
             upcoming,

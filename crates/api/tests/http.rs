@@ -1156,7 +1156,7 @@ fn saved_tasks_require_pairing_and_can_be_copied_as_templates() {
     let today = preview.request("GET", "/api/today", &auth);
     assert_eq!(
         serde_json::from_str::<Value>(body(&today)).unwrap(),
-        serde_json::json!({"waiting":[],"upcoming":[],"review":[]})
+        serde_json::json!({"waiting":[],"upcoming":[],"review":[],"dates":[]})
     );
     let nonexistent_review = preview.request(
         "POST",
@@ -1164,6 +1164,12 @@ fn saved_tasks_require_pairing_and_can_be_copied_as_templates() {
         &format!("{auth}Origin: {}\r\nContent-Length: 0\r\n", preview.origin),
     );
     assert!(nonexistent_review.starts_with("HTTP/1.1 404 "));
+    let nonexistent_date = preview.request(
+        "POST",
+        "/api/dates/42/done",
+        &format!("{auth}Origin: {}\r\nContent-Length: 0\r\n", preview.origin),
+    );
+    assert!(nonexistent_date.starts_with("HTTP/1.1 404 "));
     let send = |data: Value| {
         let payload = data.to_string();
         preview.request_body(

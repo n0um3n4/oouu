@@ -36,7 +36,7 @@ The first command installs packages for this copy of oouu. Use `make browser-dem
 
 Under **Tasks** in **Try an example**, choose a **Bundled example** and select **Run example**. Oouu opens **Activity**. When the run finishes, select **View preview** next to it to read the result. Use **Refresh runs** if it still shows as running.
 
-**Today** shows repeats coming up, tasks waiting for a file, and runs to review. Open a run to see its sources and downloads, or mark it done when you've reviewed it.
+**Today** shows dates from your latest results, repeats coming up, tasks waiting for a file, and runs to review. Open a date or run to see its source, or select **Mark done** after checking it.
 
 | Example | What you'll see |
 | --- | --- |
