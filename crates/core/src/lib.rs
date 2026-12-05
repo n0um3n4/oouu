@@ -9,6 +9,7 @@ pub mod hardware;
 pub mod journal;
 pub mod model_candidate;
 pub mod model_recommendation;
+pub mod oouu;
 pub mod sales_summary;
 pub mod tool_run;
 pub mod workflow;
