@@ -1,4 +1,5 @@
 import type { WorkspaceRequest } from "./workflow_editor.js";
+import { TaskFolder } from "./task_folder.js";
 import { taskResponse } from "./task_library.js";
 import type { Task } from "./task_library.js";
 
@@ -9,6 +10,7 @@ type Saved = { rule: Rule; next_at: number | null; revision: number };
 
 export class TaskSchedule {
   private task?: Task;
+  private readonly folder: TaskFolder;
   private saved: Saved | undefined;
   private readonly section = document.querySelector<HTMLElement>("#task-schedule")!;
   private readonly form = document.querySelector<HTMLFormElement>("#schedule-form")!;
@@ -25,6 +27,7 @@ export class TaskSchedule {
   private readonly status = document.querySelector<HTMLElement>("#schedule-status")!;
 
   constructor(private readonly request: WorkspaceRequest) {
+    this.folder = new TaskFolder(request);
     this.frequency.addEventListener("change", () => this.displayFrequency());
     this.form.addEventListener("submit", (event) => {
       event.preventDefault();
@@ -71,6 +74,7 @@ export class TaskSchedule {
         : this.saved.revision !== task.revision ? "Repeats use the earlier saved steps. Save this schedule to use your latest changes."
           : "Next run";
     this.showDates(next == null ? [] : [next], this.zone.value);
+    await this.perform(() => this.folder.open(task));
   }
 
   private async change(action: "pause" | "resume") {

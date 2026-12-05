@@ -147,6 +147,20 @@
           </form>
           <p id="schedule-status" role="status"></p>
           <ol id="schedule-next"></ol>
+          <section id="folder-settings" aria-labelledby="folder-title" hidden>
+            <h3 id="folder-title">Watched folder</h3>
+            <p id="folder-status" role="status"></p>
+            <button type="button" id="folder-connect">Connect folder</button>
+            <button type="button" id="folder-disconnect">Disconnect folder</button>
+            <form id="folder-rule">
+              <div class="workflow-tools">
+                <label>File input <select id="folder-port"></select></label>
+                <label>File name or first few letters <input id="folder-prefix" maxlength="100"></label>
+                <button type="submit">Save file choice</button>
+              </div>
+              <p>Leave the name blank to stop watching for that file.</p>
+            </form>
+          </section>
         </section>
         <details id="task-activity" class="workspace-panel">
           <summary>Activity</summary>

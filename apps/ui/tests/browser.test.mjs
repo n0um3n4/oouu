@@ -44,7 +44,7 @@ async function stallRun(t, directory) {
 
 async function collectApplicationCoverage(page, origin, report) {
   const entries = await page.coverage.stopJSCoverage();
-  for (const script of ["app.js", "model_downloads.js", "icons.js", "workflow_editor.js", "task_library.js", "task_activity.js", "task_schedule.js"]) {
+  for (const script of ["app.js", "model_downloads.js", "icons.js", "workflow_editor.js", "task_library.js", "task_activity.js", "task_schedule.js", "task_folder.js"]) {
     const entry = entries.find(({ url }) => url === `${origin}/${script}`);
     assert.ok(entry?.source, `Chromium did not report ${script}`);
     const converter = v8ToIstanbul(join(dist, script), 0, { source: entry.source });

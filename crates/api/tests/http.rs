@@ -988,6 +988,7 @@ fn serves_only_the_bounded_ui_files_with_a_same_origin_policy() {
         ("/styles.css", "styles.css", "text/css"),
         ("/icons.js", "icons.js", "text/javascript"),
         ("/brand.png", "brand.png", "image/png"),
+        ("/task_folder.js", "task_folder.js", "text/javascript"),
         ("/task_schedule.js", "task_schedule.js", "text/javascript"),
         ("/task_activity.js", "task_activity.js", "text/javascript"),
         ("/task_library.js", "task_library.js", "text/javascript"),

@@ -291,3 +291,4 @@ apps/ui/src/task_schedule.ts
 crates/core/src/journal/task_watch.rs
 crates/api/src/watched_folder.rs
 scripts/launch_readme_preview.py
+apps/ui/src/task_folder.ts

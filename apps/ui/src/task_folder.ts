@@ -1,0 +1,71 @@
+import type { Validation, WorkspaceRequest } from "./workflow_editor.js";
+import { taskResponse } from "./task_library.js";
+import type { Task } from "./task_library.js";
+
+type Rule = { port: string; prefix: string };
+
+export class TaskFolder {
+  private task?: Task;
+  private scopes: Rule[] = [];
+  private readonly panel = document.querySelector<HTMLElement>("#folder-settings")!;
+  private readonly status = document.querySelector<HTMLElement>("#folder-status")!;
+  private readonly connect = document.querySelector<HTMLButtonElement>("#folder-connect")!;
+  private readonly disconnect = document.querySelector<HTMLButtonElement>("#folder-disconnect")!;
+  private readonly form = document.querySelector<HTMLFormElement>("#folder-rule")!;
+  private readonly port = document.querySelector<HTMLSelectElement>("#folder-port")!;
+  private readonly prefix = document.querySelector<HTMLInputElement>("#folder-prefix")!;
+
+  constructor(private readonly request: WorkspaceRequest) {
+    this.connect.addEventListener("click", () => void this.change({ action: "connect" }));
+    this.disconnect.addEventListener("click", () => void this.change({ action: "disconnect" }));
+    this.port.addEventListener("change", () => this.select());
+    this.form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const task = this.task;
+      if (task) void this.change({
+        action: "watch", task: task.id, revision: task.revision,
+        port: this.port.value, prefix: this.prefix.value.trim(),
+      });
+    });
+  }
+
+  async open(task: Task) {
+    this.task = task;
+    const state = await taskResponse<{ available: boolean; connected: boolean }>(this.request("/api/folder"));
+    this.panel.hidden = !state.available;
+    if (!state.available) return;
+    this.connect.hidden = state.connected;
+    this.disconnect.hidden = !state.connected;
+    this.form.hidden = !state.connected;
+    this.status.textContent = state.connected ? "Folder connected." : "Connect your chosen folder to pick up new files.";
+    if (!state.connected) return;
+    const workflow = await taskResponse<Validation>(this.request("/api/workflows/validate", { source: task.source }));
+    const rules = await taskResponse<{ rules: Rule[] }>(this.request("/api/tasks/" + task.id + "/watch"));
+    this.scopes = rules.rules;
+    const prior = this.port.value;
+    this.port.replaceChildren(...workflow.graph.inputs.map((input) => {
+      const option = document.createElement("option");
+      option.value = input.name;
+      option.textContent = input.name + " (" + input.kind.toUpperCase() + ")";
+      return option;
+    }));
+    if (workflow.graph.inputs.some((input) => input.name === prior)) this.port.value = prior;
+    this.select();
+  }
+
+  private select() {
+    this.prefix.value = this.scopes.find(({ port }) => port === this.port.value)?.prefix ?? "";
+  }
+
+  private async change(data: object) {
+    const task = this.task;
+    if (!task) return;
+    try {
+      await taskResponse(this.request("/api/folder", data));
+      await this.open(task);
+      if ("action" in data && data.action === "watch") this.status.textContent = "File choice saved.";
+    } catch (error) {
+      this.status.textContent = error instanceof Error ? error.message : "Could not change the folder settings.";
+    }
+  }
+}
