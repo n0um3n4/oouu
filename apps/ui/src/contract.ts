@@ -42,11 +42,23 @@ export interface Preview {
   readonly body: string;
 }
 
+interface SalesSourceColumns {
+  readonly orderId: string;
+  readonly currency: string;
+  readonly amount: string;
+}
+
 export type ImportReceipt =
   | { readonly status: "running"; readonly storageExhausted: boolean }
   | { readonly status: "rejected" | "interrupted" | "low_memory" }
   | { readonly status: "unavailable"; readonly retryAllowed: boolean }
-  | { readonly status: "complete"; readonly total: string; readonly rows: number; readonly digest: string };
+  | {
+    readonly status: "complete";
+    readonly total: string;
+    readonly rows: number;
+    readonly digest: string;
+    readonly sourceColumns?: SalesSourceColumns;
+  };
 
 class InvalidReply extends Error {
   constructor() {
@@ -135,6 +147,27 @@ export function checkImportId(value: unknown, expected: string): void {
   }
 }
 
+function columnName(value: unknown): string {
+  if (typeof value !== "string" || !/^[a-z][a-z0-9_]{0,63}$/.test(value)) {
+    throw new InvalidReply();
+  }
+  return value;
+}
+
+function parseSourceColumns(value: unknown): SalesSourceColumns {
+  const columns = object(value);
+  if (Object.keys(columns).length !== 3) {
+    throw new InvalidReply();
+  }
+  const orderId = columnName(columns.order_id);
+  const currency = columnName(columns.currency);
+  const amount = columnName(columns.amount);
+  if (new Set([orderId, currency, amount]).size !== 3) {
+    throw new InvalidReply();
+  }
+  return { orderId, currency, amount };
+}
+
 export function parseImportReceipt(value: unknown): ImportReceipt {
   const { status, summary, retry_allowed: retryAllowed, storage_exhausted: storageExhausted = false } = object(value);
   if (status === "running") {
@@ -155,10 +188,17 @@ export function parseImportReceipt(value: unknown): ImportReceipt {
   if (status !== "complete") {
     throw new InvalidReply();
   }
-  const { currency, rows, total, source_sha256: digest } = object(summary);
+  const { currency, rows, total, source_sha256: digest, csv_contract: csvContract, source_columns: columns } =
+    object(summary);
   if (currency !== "MXN" || typeof rows !== "number" || !Number.isInteger(rows) || rows < 1 || rows > 1000
       || typeof total !== "string" || !/^-?(0|[1-9][0-9]{0,16})\.[0-9]{2}$/.test(total) || total === "-0.00"
       || typeof digest !== "string" || !/^[a-f0-9]{64}$/.test(digest)) {
+    throw new InvalidReply();
+  }
+  if (csvContract === "synthetic-sales-csv-v2") {
+    return { status, total, rows, digest, sourceColumns: parseSourceColumns(columns) };
+  }
+  if (columns !== undefined) {
     throw new InvalidReply();
   }
   return { status, total, rows, digest };

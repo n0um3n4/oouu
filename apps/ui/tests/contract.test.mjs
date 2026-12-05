@@ -154,3 +154,28 @@ test("binds uploads to their receipts and validates the summary before rendering
       /invalid response/);
   }
 });
+
+test("mapped CSV receipts require three distinct normalized source headings", () => {
+  const columns = { order_id: "folio_pedido", currency: "codigo_moneda", amount: "importe_venta" };
+  const summary = {
+    currency: "MXN", rows: 2, total: "0.09", source_sha256: "c".repeat(64),
+    csv_contract: "synthetic-sales-csv-v2", source_columns: columns,
+  };
+  assert.deepEqual(parseImportReceipt({ status: "complete", summary }), {
+    status: "complete", total: "0.09", rows: 2, digest: summary.source_sha256,
+    sourceColumns: { orderId: "folio_pedido", currency: "codigo_moneda", amount: "importe_venta" },
+  });
+  for (const change of [
+    { csv_contract: "synthetic-sales-csv-v1" },
+    { csv_contract: undefined, xlsx_contract: "synthetic-sales-xlsx-v1" },
+    { source_columns: undefined }, { source_columns: null },
+    { source_columns: { ...columns, date: "fecha" } },
+    { source_columns: { order_id: columns.order_id, currency: columns.currency, other: columns.amount } },
+    { source_columns: { ...columns, order_id: 12 } },
+    { source_columns: { ...columns, amount: "amount\n" } },
+    { source_columns: { ...columns, amount: columns.order_id } },
+  ]) {
+    assert.throws(() => parseImportReceipt({ status: "complete", summary: { ...summary, ...change } }),
+      /invalid response/);
+  }
+});

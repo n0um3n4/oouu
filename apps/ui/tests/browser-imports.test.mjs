@@ -11,6 +11,8 @@ import { demoLauncher, previewLauncher, readPreviewSession, root, start } from "
 
 const crashFixture = ["-B", "-m", "apps.ui.tests.import_crash_fixture"];
 const csv = join(root, "examples", "sales-previous.fixture.csv");
+const mappedCsv = join(root, "examples", "sales-mapped.fixture.csv");
+const mappedHeadings = ["folio_pedido", "codigo_moneda", "importe_venta"];
 
 function crashFixtureCommand(python, args, timeout) {
   return execFileSync(python, [...crashFixture, ...args], { cwd: root, encoding: "utf8", timeout }).trim();
@@ -111,11 +113,14 @@ async function pair(browser, preview, foreign) {
   return page;
 }
 
-async function assertSummary(page, total, digest) {
+async function assertSummary(page, total, digest, headings) {
   await page.getByText("Sales summary verified.", { exact: true }).waitFor();
   assert.equal(await page.locator("#import-total").textContent(), `MXN ${total}`);
   assert.equal(await page.locator("#import-rows").textContent(), "2");
   assert.equal(await page.locator("#import-digest").textContent(), digest);
+  const columns = page.locator("#import-columns");
+  assert.equal(await columns.isVisible(), headings !== undefined);
+  if (headings) assert.deepEqual(await columns.locator("dd").allTextContents(), headings);
 }
 
 async function checkRecoveredImports(t, python, directory, state, competingState) {
@@ -156,23 +161,28 @@ async function checkRecoveredImports(t, python, directory, state, competingState
   assert.equal(await recovered.locator("#import-summary").isVisible(), false);
 
   const selected = join(directory, "selected.csv");
-  const contents = readFileSync(csv);
+  const contents = readFileSync(mappedCsv);
   writeFileSync(selected, contents, { mode: 0o600, flag: "wx" });
   const digest = createHash("sha256").update(contents).digest("hex");
   assert.equal(await summarize(recovered, selected), "Sales summary verified.");
-  await assertSummary(recovered, "3.50", digest);
+  await assertSummary(recovered, "0.09", digest, mappedHeadings);
   await preview.stop();
   unlinkSync(selected);
 
   const restarted = await demoLauncher(t, python, state, ["--imports"]);
   const page = await pair(browser, restarted, foreign);
-  await assertSummary(page, "3.50", digest);
+  await assertSummary(page, "0.09", digest, mappedHeadings);
   assert.equal(await page.getByLabel("Sales spreadsheet").inputValue(), "");
-  t.diagnostic("Reopened the verified CSV total and source digest after restart");
+  t.diagnostic("Reopened the verified CSV total, source digest, and column headings after restart");
   assert.equal(await summarize(page, xlsx), "Sales summary verified.");
   await assertSummary(page, "0.09", createHash("sha256").update(readFileSync(xlsx)).digest("hex"));
-  assert.equal(await summarize(page, cached), "Could not verify a summary. Check the spreadsheet format and values.");
-  assert.equal(await page.locator("#import-summary").isVisible(), false);
+  const ambiguous = {
+    name: "ambiguous.csv", mimeType: "text/csv", buffer: Buffer.from("folio_pedido,order_id,moneda\na,b,MXN\n"),
+  };
+  for (const unsupported of [cached, ambiguous]) {
+    assert.equal(await summarize(page, unsupported), "Could not verify a summary. Check the spreadsheet format and values.");
+    assert.equal(await page.locator("#import-summary").isVisible(), false);
+  }
   assert.equal(await page.locator("#runs > li").count(), 0);
   assert.deepEqual([...foreign], []);
   await restarted.stop();

@@ -98,7 +98,7 @@ async function exerciseImports(t, context, directory, report) {
     await message(warning).waitFor();
   }
 
-  const snapshot = readFileSync(join(root, "examples", "sales-previous.fixture.csv"));
+  const snapshot = readFileSync(join(root, "examples", "sales-mapped.fixture.csv"));
   const digest = createHash("sha256").update(snapshot).digest("hex");
   const routePath = `${origin}/api/sales-import/csv`;
   await choose("Selected fixture.CSV", snapshot);
@@ -124,8 +124,9 @@ async function exerciseImports(t, context, directory, report) {
   assert.equal(await page.locator("#import-summary").isVisible(), false);
   await page.unroute(receiptRoute);
   peer.end(`ok\n${JSON.stringify({
-    currency: "MXN", total: "3.50", rows: 2, source_sha256: digest,
-    source_lines: [2, 3], csv_contract: "synthetic-sales-csv-v1",
+    currency: "MXN", total: "0.09", rows: 2, source_sha256: digest,
+    source_lines: [2, 3], csv_contract: "synthetic-sales-csv-v2",
+    source_columns: { order_id: "folio_pedido", currency: "codigo_moneda", amount: "importe_venta" },
   })}`);
 
   async function checkUntil(text) {
@@ -138,14 +139,19 @@ async function exerciseImports(t, context, directory, report) {
   }
 
   await checkUntil("Sales summary verified.");
-  assert.equal(await page.locator("#import-total").textContent(), "MXN 3.50");
+  assert.equal(await page.locator("#import-total").textContent(), "MXN 0.09");
   assert.equal(await page.locator("#import-rows").textContent(), "2");
   assert.equal(await page.locator("#import-digest").textContent(), digest);
+  const columns = page.locator("#import-columns");
+  const headings = ["folio_pedido", "codigo_moneda", "importe_venta"];
+  assert.ok(await columns.isVisible());
+  assert.deepEqual(await columns.locator("dd").allTextContents(), headings);
   await collectApplicationCoverage(page, origin, report);
   await page.coverage.startJSCoverage();
   await page.reload();
   await message("Sales summary verified.").waitFor();
   assert.equal(await page.locator("#import-digest").textContent(), digest);
+  assert.deepEqual(await columns.locator("dd").allTextContents(), headings);
   await page.setViewportSize({ width: 375, height: 720 });
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   const { violations } = await new AxeBuilder({ page }).analyze();
@@ -157,7 +163,7 @@ async function exerciseImports(t, context, directory, report) {
   await message("Free space where OOUU saves imports, then summarize the file again.").waitFor();
   assert.ok(await submit.isEnabled());
   assert.equal(await check.isVisible(), false);
-  assert.equal(await page.locator("#import-total").textContent(), "MXN 3.50");
+  assert.equal(await page.locator("#import-total").textContent(), "MXN 0.09");
   await page.unroute(routePath);
 
   await page.route(routePath, (route) => route.abort());
@@ -183,6 +189,7 @@ async function exerciseImports(t, context, directory, report) {
   }
   assert.ok(await submit.isDisabled());
   assert.equal(await page.locator("#import-summary").isVisible(), false);
+  assert.deepEqual(await columns.locator("dd").allTextContents(), ["", "", ""]);
   await collectApplicationCoverage(page, origin, report);
 }
 

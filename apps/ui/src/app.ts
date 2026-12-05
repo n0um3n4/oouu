@@ -47,6 +47,12 @@ const importFields = {
   rows: element("import-rows", HTMLElement),
   digest: element("import-digest", HTMLElement),
 };
+const importColumns = element("import-columns", HTMLDListElement);
+const importColumnFields = {
+  orderId: element("import-order-column", HTMLElement),
+  currency: element("import-currency-column", HTMLElement),
+  amount: element("import-amount-column", HTMLElement),
+};
 const importMessages = {
   running: "Import is running. Check again in a moment.",
   complete: "Sales summary verified.",
@@ -156,7 +162,8 @@ async function perform(action: () => Promise<void>, failure: string) {
 
 function clearImportSummary() {
   importSummary.hidden = true;
-  for (const field of Object.values(importFields)) {
+  importColumns.hidden = true;
+  for (const field of [...Object.values(importFields), ...Object.values(importColumnFields)]) {
     field.textContent = "";
   }
 }
@@ -186,6 +193,13 @@ async function checkImport(token: string, key: string) {
       importFields.total.textContent = `MXN ${receipt.total}`;
       importFields.rows.textContent = String(receipt.rows);
       importFields.digest.textContent = receipt.digest;
+      const columns = receipt.sourceColumns;
+      importColumns.hidden = columns === undefined;
+      if (columns) {
+        importColumnFields.orderId.textContent = columns.orderId;
+        importColumnFields.currency.textContent = columns.currency;
+        importColumnFields.amount.textContent = columns.amount;
+      }
       importSummary.hidden = false;
     }
     importSubmit.disabled = receipt.status === "unavailable" && !receipt.retryAllowed;

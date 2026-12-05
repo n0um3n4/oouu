@@ -193,6 +193,8 @@ Run `npm --prefix apps/ui exec --offline -- playwright install chromium` once to
 
 On a non-root Linux account with a local Docker engine, run `make browser-imports`. Pair the browser, choose `examples/sales-previous.fixture.csv` under **Summarize a sales file**, then select **Summarize file** and **Check import**. The summary shows two rows, MXN 3.50, and the source SHA-256 digest.
 
+Choose `examples/sales-mapped.fixture.csv` to see MXN 0.09 and the headings matched to order ID, currency, and sale amount. The summary shows these headings when the import uses an alias or a different column order.
+
 Generate an XLSX demo and a cached-formula example in a private temporary folder.
 
 ```sh

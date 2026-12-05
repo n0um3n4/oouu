@@ -29,7 +29,7 @@
           <h2 id="import-title">Summarize a sales file</h2>
           <fieldset id="import-controls" aria-labelledby="import-title">
             <label for="import-file">Sales spreadsheet</label>
-            <p id="import-hint">Choose a CSV or value-only XLSX up to 1 MiB. Use order_id, currency and amount columns with MXN amounts.</p>
+            <p id="import-hint">Choose a CSV or value-only XLSX up to 1 MiB with order ID, currency, and sale amount columns. Use MXN amounts.</p>
             <div class="import-fields">
               <input id="import-file" type="file" accept=".csv,.xlsx" required aria-describedby="import-hint">
               <button id="submit-import" type="submit">Summarize file</button>
@@ -42,6 +42,11 @@
             <dl>
               <dt>Rows</dt><dd id="import-rows"></dd>
               <dt>Source SHA-256</dt><dd id="import-digest" class="digest"></dd>
+            </dl>
+            <dl id="import-columns" hidden>
+              <dt>Order ID column</dt><dd id="import-order-column"></dd>
+              <dt>Currency column</dt><dd id="import-currency-column"></dd>
+              <dt>Sale amount column</dt><dd id="import-amount-column"></dd>
             </dl>
           </div>
         </form>
