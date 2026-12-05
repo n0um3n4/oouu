@@ -11,7 +11,9 @@ from pathlib import Path
 import re
 from typing import TypedDict
 
-from scripts.smoke_local_model import BACKEND, BACKEND_SHA256, ROOT, CpuCandidate, LocalCpuBackend, local_cpu_backend
+from scripts.smoke_local_model import (
+    BACKEND, BACKEND_SHA256, ROOT, CpuCandidate, EvaluationProfile, LocalCpuBackend, local_cpu_backend,
+)
 from tools.sales_mapping import (
     HEADER_POLICY, HEADER_POLICY_SHA256, UNKNOWN, SalesField, UniqueHeader, check_proposal, inspect_header,
 )
@@ -296,7 +298,7 @@ def grading_evidence(
 
 
 def evaluate(
-    archive: Path, model: Path, *, candidate: CpuCandidate = CpuCandidate.SMALL,
+    archive: Path, model: Path, *, candidate: EvaluationProfile = CpuCandidate.SMALL,
     held_out_passes: int = 1, language: MappingLanguage = MappingLanguage.ENGLISH,
 ) -> dict[str, object]:
     if type(held_out_passes) is not int or not 1 <= held_out_passes <= MAX_HELD_OUT_PASSES:

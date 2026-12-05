@@ -40,6 +40,16 @@ Contributors need Python 3.12+ and GNU Make for blueprint work. End users of the
 
 `requirements-dev.txt` pins the directly used Python tools. A future product release must additionally produce reviewed transitive dependency locks and integrity information for all build/runtime environments. The blueprint's direct pins are not represented as a completed supply-chain lock.
 
+To reproduce the Qwen3 column-mapping comparison, set
+`OOUU_MODEL_CANDIDATE=qwen3-1.7b-q4-k-m-comparison` when running
+`make model-candidate-benchmark`. Supply the GGUF from the [pinned comparison
+manifest](../models/evaluation/qwen3-1.7b-q4-k-m-comparison.json) and the same
+llama.cpp archive as for the catalog candidates. Set
+`OOUU_MODEL_HELD_OUT_PASSES=3` and run once with each of
+`OOUU_MODEL_EVAL_LANGUAGE=en` and `OOUU_MODEL_EVAL_LANGUAGE=es`. The benchmark
+verifies both local files and records each trial. Pipe one saved report into
+`make model-evidence-check` to check the recorded identity and grades.
+
 Install the Rust measurement tool with `cargo install cargo-llvm-cov --version 0.8.5 --locked`. The preview's stable Rust toolchain measures lines and regions. For branch instrumentation, install `rustup toolchain install nightly-2026-06-30 --profile minimal --component llvm-tools`. The browser check measures the emitted contract module with Node and the emitted application module with Chromium. The supported-browser matrix remains release work.
 
 ## Verify the browser demo and Docker bundle

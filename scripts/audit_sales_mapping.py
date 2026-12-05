@@ -17,7 +17,9 @@ from scripts.evaluate_sales_mapping import (
     MAX_HELD_OUT_PASSES, MappingLanguage, Outcome, PreparedTrial, Split, TrialResult, grade_observation,
     grading_evidence, outcome_counts, prepare_corpus, unique_object,
 )
-from scripts.smoke_local_model import BACKEND, BACKEND_SHA256, CpuCandidate, read_candidate_manifest
+from scripts.smoke_local_model import (
+    BACKEND, BACKEND_SHA256, EVALUATION_PROFILES, CpuCandidate, EvaluationProfile, read_evaluation_manifest,
+)
 from tools.sales_mapping import UNKNOWN
 
 
@@ -30,7 +32,7 @@ class EvidenceStatus(StrEnum):
 
 
 class BenchmarkIdentity(TypedDict):
-    cpu_candidate: CpuCandidate
+    cpu_candidate: EvaluationProfile
     language: MappingLanguage
 
 
@@ -85,14 +87,14 @@ def reject_nonfinite(_: str) -> Never:
     raise ValueError("benchmark JSON contains a nonfinite number")
 
 
-def match_candidate(evaluation: dict) -> CpuCandidate:
-    for profile in CpuCandidate:
-        manifest = read_candidate_manifest(profile)
+def match_candidate(evaluation: dict) -> EvaluationProfile:
+    for profile in EVALUATION_PROFILES.values():
+        manifest = read_evaluation_manifest(profile)
         if (evaluation.get("model_revision"), evaluation.get("model_sha256")) == (
             manifest["revision"], manifest["sha256"],
         ):
             return profile
-    raise ValueError("benchmark model identity does not match a pinned candidate")
+    raise ValueError("benchmark model identity does not match a pinned candidate or comparison")
 
 
 def check_trials(value: object, inputs: Sequence[PreparedTrial]) -> list[TrialResult]:
@@ -217,7 +219,10 @@ def audit_matrix(paths: Sequence[Path]) -> MatrixAudit:
                 audit = audit_benchmark(source.read(MAX_REPORT_BYTES + 1))
             except (ValueError, RecursionError) as error:
                 raise ValueError(f"{path}: {error}") from error
-        key = audit["cpu_candidate"], audit["language"]
+        candidate = audit["cpu_candidate"]
+        if not isinstance(candidate, CpuCandidate):
+            raise ValueError(f"{path}: the catalog matrix requires a download candidate")
+        key = candidate, audit["language"]
         if key in reports:
             raise ValueError(f"duplicate benchmark for {key[0]} ({key[1]})")
         reports[key] = audit

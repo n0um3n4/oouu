@@ -17,11 +17,11 @@ from unittest.mock import patch
 from scripts import evaluate_sales_mapping as mapping
 from scripts.audit_sales_mapping import MAX_REPORT_BYTES, audit_benchmark, audit_matrix
 from scripts.benchmark_sales_mapping import benchmark_conditions
-from scripts.smoke_local_model import ROOT, CpuCandidate, read_candidate_manifest
+from scripts.smoke_local_model import ROOT, CpuCandidate, CpuComparison, EvaluationProfile, read_evaluation_manifest
 
 
 def example(
-    profile: CpuCandidate = CpuCandidate.REFERENCE,
+    profile: EvaluationProfile = CpuCandidate.REFERENCE,
     language: mapping.MappingLanguage = mapping.MappingLanguage.SPANISH,
     passes: int = 2,
 ) -> tuple[dict, str]:
@@ -32,7 +32,7 @@ def example(
         overrides.get(prepared.case.id, prepared.case.expected) for prepared in corpus.inputs
     ] + [prepared.case.expected for _ in range(passes - 1) for prepared in corpus.held_out])
     backend = SimpleNamespace(
-        manifest=read_candidate_manifest(profile),
+        manifest=read_evaluation_manifest(profile),
         complete=lambda prompt, **_: prompt + json.dumps({"column": next(answers)}),
     )
     with patch.object(mapping, "local_cpu_backend", return_value=nullcontext(backend)):
@@ -82,6 +82,19 @@ class SalesMappingAuditTests(unittest.TestCase):
         report, _ = example()
         del report["evaluation"]["header_review"]["policy_sha256"]
         self.assertEqual(audit_benchmark(encode(report))["missing_evidence"], ["header_review.policy_sha256"])
+
+    def test_comparison_can_be_audited_individually(self) -> None:
+        report, _ = example(CpuComparison.QWEN3)
+        audit = audit_benchmark(encode(report))
+        self.assertIs(audit["cpu_candidate"], CpuComparison.QWEN3)
+        self.assertEqual(audit["status"], "consistent")
+        self.assertFalse((ROOT / "models" / "catalog" / f"{CpuComparison.QWEN3.value}.json").exists())
+
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "comparison.json"
+            path.write_bytes(encode(report))
+            with self.assertRaisesRegex(ValueError, "matrix requires a download candidate"):
+                audit_matrix([path])
 
     def test_rejects_changed_identity_trials_and_derived_evidence(self) -> None:
         report, _ = example()

@@ -12,11 +12,13 @@ from scripts.evaluate_sales_mapping import MAX_HELD_OUT_PASSES, MappingLanguage,
 from scripts.smoke_local_model import (
     COMPLETION_TIMEOUT_SECONDS,
     CONTEXT_TOKENS,
+    EVALUATION_PROFILES,
     GENERATION_LIMIT,
     MAX_COMPLETION_BYTES,
     MAX_DIAGNOSTIC_BYTES,
     THREADS,
     CpuCandidate,
+    EvaluationProfile,
 )
 
 
@@ -38,7 +40,7 @@ def benchmark_conditions(held_out_passes: int) -> dict[str, object]:
 
 
 def benchmark(
-    archive: Path, model: Path, *, candidate: CpuCandidate = CpuCandidate.SMALL,
+    archive: Path, model: Path, *, candidate: EvaluationProfile = CpuCandidate.SMALL,
     held_out_passes: int = 1, language: MappingLanguage = MappingLanguage.ENGLISH,
 ) -> dict:
     system = platform.uname()
@@ -80,13 +82,20 @@ def benchmark(
     }
 
 
+def evaluation_profile(name: str) -> EvaluationProfile:
+    profile = EVALUATION_PROFILES.get(name)
+    if profile is None:
+        raise argparse.ArgumentTypeError(f"choose a pinned profile from {', '.join(EVALUATION_PROFILES)}")
+    return profile
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("backend_archive", type=Path)
     parser.add_argument("model_gguf", type=Path)
     parser.add_argument(
-        "--candidate", type=CpuCandidate, choices=list(CpuCandidate),
-        default=os.environ.get("OOUU_MODEL_CANDIDATE", CpuCandidate.SMALL),
+        "--candidate", type=evaluation_profile, choices=tuple(EVALUATION_PROFILES),
+        default=os.environ.get("OOUU_MODEL_CANDIDATE", CpuCandidate.SMALL.value),
     )
     parser.add_argument(
         "--held-out-passes", type=int, choices=range(1, MAX_HELD_OUT_PASSES + 1),

@@ -28,6 +28,7 @@ if not __package__:
 from scripts.cpu_workspace import CpuWorkspace, cpu_workspace  # noqa: E402
 
 CATALOG = ROOT / "models" / "catalog"
+COMPARISONS = ROOT / "models" / "evaluation"
 BACKEND = "llama.cpp b12972"
 BACKEND_BYTES = 23_771_043
 BACKEND_SHA256 = "8d3429e98b01976314212e41a2b710ecddccf3323692f3e6bb6e7ce6d628f639"
@@ -61,8 +62,22 @@ class CpuCandidate(StrEnum):
     REFERENCE = "qwen2.5-1.5b-q4-k-m"
 
 
+class CpuComparison(StrEnum):
+    QWEN3 = "qwen3-1.7b-q4-k-m-comparison"
+
+
+type EvaluationProfile = CpuCandidate | CpuComparison
+EVALUATION_PROFILES = {profile.value: profile for profile in (*CpuCandidate, *CpuComparison)}
+
+
 def read_candidate_manifest(candidate: CpuCandidate) -> dict[str, object]:
     return json.loads((CATALOG / f"{candidate.value}.json").read_text(encoding="utf-8"))
+
+
+def read_evaluation_manifest(profile: EvaluationProfile) -> dict[str, object]:
+    if isinstance(profile, CpuComparison):
+        return json.loads((COMPARISONS / f"{profile.value}.json").read_text(encoding="utf-8"))
+    return read_candidate_manifest(profile)
 
 
 @dataclass(frozen=True)
@@ -196,12 +211,12 @@ class LocalCpuBackend:
 
 @contextmanager
 def local_cpu_backend(
-    archive: Path, model: Path, *, candidate: CpuCandidate = CpuCandidate.SMALL,
+    archive: Path, model: Path, *, candidate: EvaluationProfile = CpuCandidate.SMALL,
 ) -> Iterator[LocalCpuBackend]:
     if (platform.system(), platform.machine()) != ("Linux", "x86_64"):
         raise ValueError("the pinned backend smoke requires Linux x86_64")
     launch_tools = CpuLaunchTools.from_host()
-    manifest = read_candidate_manifest(candidate)
+    manifest = read_evaluation_manifest(candidate)
 
     with ExitStack() as stage:
         try:

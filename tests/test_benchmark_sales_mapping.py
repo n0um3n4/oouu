@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from scripts import benchmark_sales_mapping as candidate
+from scripts.smoke_local_model import CpuComparison
 
 
 class SalesMappingBenchmarkTests(unittest.TestCase):
@@ -84,6 +85,27 @@ class SalesMappingBenchmarkTests(unittest.TestCase):
         args = ["benchmark_sales_mapping.py", str(self.archive), str(self.model),
                 "--candidate", "./custom.json"]
         with patch.object(sys, "argv", args), patch("sys.stderr"), self.assertRaises(SystemExit) as raised:
+            candidate.main()
+        self.assertEqual(raised.exception.code, 2)
+        self.evaluate.assert_not_called()
+
+    def test_cli_selects_the_pinned_comparison_from_the_environment(self) -> None:
+        args = ["benchmark_sales_mapping.py", str(self.archive), str(self.model)]
+        profile = CpuComparison.QWEN3
+        with patch.object(sys, "argv", args), patch("builtins.print") as output, \
+             patch.dict(candidate.os.environ, {"OOUU_MODEL_CANDIDATE": profile.value,
+                                               "OOUU_MODEL_HELD_OUT_PASSES": "3",
+                                               "OOUU_MODEL_EVAL_LANGUAGE": "es"}):
+            candidate.main()
+        self.assertEqual(json.loads(output.call_args.args[0])["cpu_candidate"], profile.value)
+        self.evaluate.assert_called_once_with(self.archive, self.model, candidate=profile,
+                                              held_out_passes=3, language=candidate.MappingLanguage.SPANISH)
+
+    def test_cli_rejects_an_unknown_profile_from_the_environment(self) -> None:
+        args = ["benchmark_sales_mapping.py", str(self.archive), str(self.model)]
+        with patch.object(sys, "argv", args), patch("sys.stderr"), \
+             patch.dict(candidate.os.environ, {"OOUU_MODEL_CANDIDATE": "./custom.json"}), \
+             self.assertRaises(SystemExit) as raised:
             candidate.main()
         self.assertEqual(raised.exception.code, 2)
         self.evaluate.assert_not_called()
