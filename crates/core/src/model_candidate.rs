@@ -8,6 +8,7 @@ use sha2::{Digest, Sha256};
 use crate::artifact::ArtifactId;
 
 const CANDIDATE: &str = include_str!("../../../models/catalog/qwen2.5-0.5b-q4-k-m.json");
+const REFERENCE: &str = include_str!("../../../models/catalog/qwen2.5-1.5b-q4-k-m.json");
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -38,6 +39,10 @@ pub struct VerifiedCandidate<'catalog> {
 
 pub fn evaluation_candidate() -> Result<ModelCandidate, serde_json::Error> {
     serde_json::from_str(CANDIDATE)
+}
+
+pub fn evaluation_candidates() -> Result<[ModelCandidate; 2], serde_json::Error> {
+    Ok([evaluation_candidate()?, serde_json::from_str(REFERENCE)?])
 }
 
 impl ModelCandidate {

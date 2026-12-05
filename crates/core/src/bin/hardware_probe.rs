@@ -1,15 +1,9 @@
-use std::{env, io};
+use std::io;
 
-use oouu_core::hardware::observe_linux_memory;
-use serde_json::json;
+use oouu_core::hardware::observe_local_hardware;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let report = json!({
-        "os": env::consts::OS,
-        "architecture": env::consts::ARCH,
-        "memory": observe_linux_memory(),
-    });
-    serde_json::to_writer_pretty(io::stdout().lock(), &report)?;
+    serde_json::to_writer_pretty(io::stdout().lock(), &observe_local_hardware())?;
     println!();
     Ok(())
 }

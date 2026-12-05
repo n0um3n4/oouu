@@ -15,6 +15,7 @@ INPUTS = (
     "examples/sales.fixture.csv",
     "examples/spreadsheet_report_deterministic.json",
     "models/catalog/qwen2.5-0.5b-q4-k-m.json",
+    "models/catalog/qwen2.5-1.5b-q4-k-m.json",
     "quality/demo-result.json",
     "tools/sales-header-evidence-v1.json",
 )

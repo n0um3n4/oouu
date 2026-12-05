@@ -110,4 +110,6 @@ Initial API concepts: list templates, inspect hardware, recommend models, approv
 
 Paired `GET /api/setup` returns `report` with the launcher's startup checks, or null for a regular preview. Version 1 reports contain `storage` and `docker` checks. A `passed` check contains `details`. Storage reports `available_bytes`, and Docker reports `engine_version`, `engine_memory_bytes`, and `required_container_memory_bytes`. A `blocked` check contains an `action` describing how to proceed. The launcher supplies the report on a private startup pipe with an 8 KiB input limit.
 
+In setup mode the response also includes the service's `hardware` snapshot and pinned `evaluation_candidates`. Hardware contains the OS, architecture, and the same process-visible memory observations as `hardware_probe`. The catalog entries carry their pinned artifact identities and candidate status. The service attaches both fields alongside the version 1 launcher report.
+
 A localhost session is authenticated. Approval requests require CSRF protection and exact operation binding. Render model/document content without arbitrary HTML or script execution. Never turn a model-generated URL into an automatic external navigation or connector call.

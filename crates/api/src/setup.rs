@@ -3,6 +3,8 @@
 use std::io::{self, Read};
 
 use hyper::body::Bytes;
+use oouu_core::hardware::observe_local_hardware;
+use oouu_core::model_candidate::evaluation_candidates;
 use serde::{Deserialize, Serialize};
 
 const MAX_REPORT_BYTES: u64 = 8 * 1024;
@@ -47,7 +49,12 @@ pub(crate) fn response_body(source: impl Read) -> io::Result<Bytes> {
     if report.schema_version != 1 {
         return Err(invalid("unsupported preview setup report version"));
     }
-    Ok(serde_json::to_vec(&serde_json::json!({ "report": report }))?.into())
+    let response = serde_json::json!({
+        "report": report,
+        "hardware": observe_local_hardware(),
+        "evaluation_candidates": evaluation_candidates()?,
+    });
+    Ok(serde_json::to_vec(&response)?.into())
 }
 
 fn invalid(message: &str) -> io::Error {

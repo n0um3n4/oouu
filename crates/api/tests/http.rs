@@ -148,10 +148,25 @@ fn setup_report_requires_pairing_and_the_listener_origin() {
     let response = preview.request("GET", route, &auth);
     assert!(response.starts_with("HTTP/1.1 200 "));
     assert!(response.contains("cache-control: no-store"));
-    assert_eq!(
-        serde_json::from_str::<Value>(body(&response)).unwrap()["report"],
-        report
-    );
+    let response: Value = serde_json::from_str(body(&response)).unwrap();
+    assert_eq!(response["report"], report);
+    let hardware = &response["hardware"];
+    assert_eq!(hardware["os"], std::env::consts::OS);
+    assert_eq!(hardware["architecture"], std::env::consts::ARCH);
+    let memory = &hardware["memory"];
+    assert!(memory["proc_available_bytes"].is_null() || memory["proc_available_bytes"].is_u64());
+    match memory["visible_cgroup"]["status"].as_str().unwrap() {
+        "limited" => assert!(memory["visible_cgroup"]["headroom_bytes"].is_u64()),
+        "unknown" | "no_visible_limit" => {}
+        status => panic!("unexpected cgroup observation {status}"),
+    }
+    let candidates = response["evaluation_candidates"].as_array().unwrap();
+    assert_eq!(candidates.len(), 2);
+    for (entry, size) in candidates.iter().zip([491_400_032, 1_117_320_736]) {
+        assert_eq!(entry["qualification"], "candidate");
+        assert_eq!(entry["license_id"], "Apache-2.0");
+        assert_eq!(entry["size_bytes"], size);
+    }
     assert!(
         preview
             .request(

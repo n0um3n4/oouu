@@ -1,5 +1,6 @@
 //! Local observations for the Linux CPU preview.
 
+use std::env::consts::{ARCH, OS};
 use std::fs::File;
 use std::io::{self, Read};
 use std::path::Path;
@@ -18,6 +19,21 @@ pub enum VisibleCgroupMemory {
 pub struct MemoryObservations {
     pub proc_available_bytes: Option<u64>,
     pub visible_cgroup: VisibleCgroupMemory,
+}
+
+#[derive(Debug, Serialize)]
+pub struct HardwareObservations {
+    pub os: &'static str,
+    pub architecture: &'static str,
+    pub memory: MemoryObservations,
+}
+
+pub fn observe_local_hardware() -> HardwareObservations {
+    HardwareObservations {
+        os: OS,
+        architecture: ARCH,
+        memory: observe_linux_memory(),
+    }
 }
 
 pub fn observe_linux_memory() -> MemoryObservations {
