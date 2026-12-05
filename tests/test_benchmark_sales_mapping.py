@@ -30,12 +30,14 @@ class SalesMappingBenchmarkTests(unittest.TestCase):
     def test_records_elapsed_time_peak_child_memory_and_quality(self) -> None:
         with patch.object(candidate, "perf_counter_ns", side_effect=[1_000, 19_001_000]):
             report = candidate.benchmark(self.archive, self.model)
-        self.evaluate.assert_called_once_with(self.archive, self.model, candidate=candidate.CpuCandidate.SMALL)
+        self.evaluate.assert_called_once_with(self.archive, self.model, candidate=candidate.CpuCandidate.SMALL,
+                                              held_out_passes=1)
         self.assertEqual(report["measurements"], {"elapsed_ms": 19, "max_waited_child_rss_kib": 1024})
         self.assertEqual(report["conditions"]["network_interfaces"], ["lo"])
         self.assertEqual(report["conditions"]["completion_network_namespace"], "private")
         self.assertEqual(report["conditions"]["stdout_limit_bytes"], 64 * 1024)
         self.assertEqual(report["conditions"]["stderr_limit_bytes"], 256 * 1024)
+        self.assertEqual(report["conditions"]["held_out_passes"], 1)
         self.assertEqual(report["host"]["logical_cpus_available"], 2)
         self.assertEqual(report["evaluation"], self.evaluation)
         self.assertEqual(report["qualification"], "candidate")
@@ -61,12 +63,15 @@ class SalesMappingBenchmarkTests(unittest.TestCase):
     def test_cli_emits_json_and_returns_nonzero_for_a_failed_preflight(self) -> None:
         args = ["benchmark_sales_mapping.py", str(self.archive), str(self.model)]
         with patch.object(sys, "argv", args), patch("builtins.print") as output, \
-             patch.dict(candidate.os.environ, {"OOUU_MODEL_CANDIDATE": "qwen2.5-1.5b-q4-k-m"}):
+             patch.dict(candidate.os.environ, {"OOUU_MODEL_CANDIDATE": "qwen2.5-1.5b-q4-k-m",
+                                               "OOUU_MODEL_HELD_OUT_PASSES": "3"}):
             candidate.main()
         report = json.loads(output.call_args.args[0])
         self.assertEqual(report["evaluation"], self.evaluation)
         self.assertEqual(report["cpu_candidate"], "qwen2.5-1.5b-q4-k-m")
-        self.evaluate.assert_called_once_with(self.archive, self.model, candidate=candidate.CpuCandidate.REFERENCE)
+        self.assertEqual(report["conditions"]["held_out_passes"], 3)
+        self.evaluate.assert_called_once_with(self.archive, self.model, candidate=candidate.CpuCandidate.REFERENCE,
+                                              held_out_passes=3)
         with patch.object(sys, "argv", args), patch.object(candidate.platform, "uname") as uname, \
                 patch("sys.stderr"):
             uname.return_value = SimpleNamespace(system="Darwin", machine="arm64")

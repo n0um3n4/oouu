@@ -2,19 +2,21 @@
 
 import argparse
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from hashlib import sha256
 import json
 from pathlib import Path
 import re
+from typing import TypedDict
 
-from scripts.smoke_local_model import BACKEND, BACKEND_SHA256, ROOT, CpuCandidate, local_cpu_backend
+from scripts.smoke_local_model import BACKEND, BACKEND_SHA256, ROOT, CpuCandidate, LocalCpuBackend, local_cpu_backend
 
 
 CORPUS = ROOT / "examples" / "evals" / "sales-column-mapping.v1.json"
 UNKNOWN = "UNKNOWN"
+MAX_HELD_OUT_PASSES = 3
 _IDENTIFIER = re.compile(r"[a-z][a-z0-9_-]{0,63}")
 
 
@@ -38,6 +40,21 @@ class MappingCase:
     columns: tuple[str, ...]
     field: str
     expected: str
+
+
+@dataclass(frozen=True)
+class PreparedTrial:
+    case: MappingCase
+    prompt: str
+    grammar: str
+
+
+class TrialResult(TypedDict):
+    id: str
+    split: Split
+    expected: str
+    observed: str | None
+    outcome: Outcome
 
 
 def unique_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
@@ -127,38 +144,77 @@ def grade(stdout: str, prompt: str, columns: Sequence[str], expected: str) -> tu
     return (Outcome.UNNECESSARY_ABSTENTION if observed == UNKNOWN else Outcome.WRONG_MAPPING), observed
 
 
-def evaluate(archive: Path, model: Path, *, candidate: CpuCandidate = CpuCandidate.SMALL) -> dict:
+def run_trials(backend: LocalCpuBackend, inputs: Sequence[PreparedTrial]) -> list[TrialResult]:
+    results: list[TrialResult] = []
+    for trial in inputs:
+        case = trial.case
+        response = backend.complete(trial.prompt, grammar=trial.grammar)
+        outcome, observed = grade(response, trial.prompt, case.columns, case.expected)
+        results.append({"id": case.id, "split": case.split, "expected": case.expected,
+                        "observed": observed, "outcome": outcome})
+    return results
+
+
+def outcome_counts(trials: Iterable[TrialResult]) -> dict[Outcome, int]:
+    return dict(sorted(Counter(trial["outcome"] for trial in trials).items()))
+
+
+def evaluate(
+    archive: Path, model: Path, *, candidate: CpuCandidate = CpuCandidate.SMALL, held_out_passes: int = 1,
+) -> dict[str, object]:
+    if type(held_out_passes) is not int or not 1 <= held_out_passes <= MAX_HELD_OUT_PASSES:
+        raise ValueError(f"held-out passes must be an integer from 1 to {MAX_HELD_OUT_PASSES}")
     data = CORPUS.read_bytes()
-    cases = load_cases(data)
-    trials = []
+    inputs = [
+        PreparedTrial(case, prompt_for(case.columns, case.field), grammar_for(case.columns))
+        for case in load_cases(data)
+    ]
+    held_out = [trial for trial in inputs if trial.case.split is Split.HELD_OUT]
+    prompt_grammar = json.dumps(
+        [(trial.case.id, trial.prompt, trial.grammar) for trial in inputs],
+        ensure_ascii=False, separators=(",", ":"),
+    ).encode("utf-8")
     with local_cpu_backend(archive, model, candidate=candidate) as backend:
-        for case in cases:
-            prompt = prompt_for(case.columns, case.field)
-            response = backend.complete(prompt, grammar=grammar_for(case.columns))
-            outcome, observed = grade(response, prompt, case.columns, case.expected)
-            trials.append({"id": case.id, "split": case.split, "expected": case.expected,
-                           "observed": observed, "outcome": outcome})
+        trials = run_trials(backend, inputs)
+        repeats = [run_trials(backend, held_out) for _ in range(held_out_passes - 1)]
         manifest = backend.manifest
-    return {
+    report: dict[str, object] = {
         "scope": "synthetic constrained column mapping; candidate evaluation only",
         "corpus_sha256": sha256(data).hexdigest(),
+        "prompt_grammar_sha256": sha256(prompt_grammar).hexdigest(),
         "backend": BACKEND,
         "backend_archive_sha256": BACKEND_SHA256,
         "model_revision": manifest["revision"],
         "model_sha256": manifest["sha256"],
-        "counts": {split: dict(sorted(Counter(trial["outcome"] for trial in trials
-                                               if trial["split"] == split).items()))
-                   for split in Split},
+        "counts": {split: outcome_counts(trial for trial in trials if trial["split"] is split) for split in Split},
         "trials": trials,
     }
+    if repeats:
+        baseline = {trial["id"]: trial for trial in trials if trial["split"] is Split.HELD_OUT}
+        report["held_out_repeatability"] = {
+            "passes": held_out_passes,
+            "cases_per_pass": len(held_out),
+            "changed_case_ids": sorted({trial["id"] for group in repeats for trial in group
+                                        if trial != baseline[trial["id"]]}),
+            "additional_passes": [
+                {"pass_number": number, "counts": outcome_counts(group), "trials": group}
+                for number, group in enumerate(repeats, start=2)
+            ],
+        }
+    return report
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("backend_archive", type=Path)
     parser.add_argument("model_gguf", type=Path)
+    parser.add_argument("--held-out-passes", type=int, choices=range(1, MAX_HELD_OUT_PASSES + 1), default=1)
     args = parser.parse_args()
-    print(json.dumps(evaluate(args.backend_archive, args.model_gguf), indent=2))
+    try:
+        report = evaluate(args.backend_archive, args.model_gguf, held_out_passes=args.held_out_passes)
+    except ValueError as error:
+        parser.exit(2, f"{error}\n")
+    print(json.dumps(report, indent=2))
 
 
 if __name__ == "__main__":

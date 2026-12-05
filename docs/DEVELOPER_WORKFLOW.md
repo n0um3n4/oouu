@@ -33,7 +33,7 @@ Contributors need Python 3.12+ and GNU Make for blueprint work. End users of the
 | `make ui-preview-check` | Compile the browser assets and enforce 90% line and branch coverage for the contract unit suite and Chromium application suite. |
 | `make worker-check`, `make ui-check` | Report missing production worker and consumer UI capabilities. |
 | `make cpu-isolation-check` | Verify that a synthetic CPU completion enters a private Linux network namespace as the current user, inherits its workspace lease, and exits when its evaluator is killed. Verify that the next evaluation reclaims the abandoned workspace. |
-| `make model-candidate-benchmark` | Measure the pinned synthetic Linux CPU candidate in a fresh network namespace. Supply both pinned public asset paths through the environment. |
+| `make model-candidate-benchmark` | Measure the pinned synthetic Linux CPU candidate in a fresh network namespace. Supply both pinned public asset paths and optionally set `OOUU_MODEL_HELD_OUT_PASSES` to 2 or 3. |
 | `make benchmark`, `make docker-check` | Report pending full workflow and hardware-tier benchmarks or the release Compose stack. |
 | `make sales-import` | Summarize a selected local CSV or XLSX in a single-use offline worker on Linux. Set `OOUU_SALES_INPUT` and `OOUU_SALES_FORMAT`. |
 

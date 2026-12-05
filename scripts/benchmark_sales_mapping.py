@@ -8,7 +8,7 @@ import platform
 import socket
 from time import perf_counter_ns
 
-from scripts.evaluate_sales_mapping import evaluate
+from scripts.evaluate_sales_mapping import MAX_HELD_OUT_PASSES, evaluate
 from scripts.smoke_local_model import (
     COMPLETION_TIMEOUT_SECONDS,
     CONTEXT_TOKENS,
@@ -20,7 +20,9 @@ from scripts.smoke_local_model import (
 )
 
 
-def benchmark(archive: Path, model: Path, *, candidate: CpuCandidate = CpuCandidate.SMALL) -> dict:
+def benchmark(
+    archive: Path, model: Path, *, candidate: CpuCandidate = CpuCandidate.SMALL, held_out_passes: int = 1,
+) -> dict:
     system = platform.uname()
     if (system.system, system.machine) != ("Linux", "x86_64"):
         raise ValueError("the CPU candidate benchmark requires Linux x86_64")
@@ -34,7 +36,7 @@ def benchmark(archive: Path, model: Path, *, candidate: CpuCandidate = CpuCandid
         raise ValueError("run the benchmark in a fresh process without previous children")
 
     start = perf_counter_ns()
-    evaluation = evaluate(archive, model, candidate=candidate)
+    evaluation = evaluate(archive, model, candidate=candidate, held_out_passes=held_out_passes)
     elapsed = perf_counter_ns() - start
     peak_child_kib = getrusage(RUSAGE_CHILDREN).ru_maxrss
     if peak_child_kib <= 0:
@@ -55,6 +57,7 @@ def benchmark(archive: Path, model: Path, *, candidate: CpuCandidate = CpuCandid
             "network_interfaces": interfaces,
             "completion_network_namespace": "private",
             "process_per_case": True,
+            "held_out_passes": held_out_passes,
             "context_tokens": CONTEXT_TOKENS,
             "generation_limit": GENERATION_LIMIT,
             "threads": THREADS,
@@ -80,9 +83,14 @@ def main() -> None:
         "--candidate", type=CpuCandidate, choices=list(CpuCandidate),
         default=os.environ.get("OOUU_MODEL_CANDIDATE", CpuCandidate.SMALL),
     )
+    parser.add_argument(
+        "--held-out-passes", type=int, choices=range(1, MAX_HELD_OUT_PASSES + 1),
+        default=os.environ.get("OOUU_MODEL_HELD_OUT_PASSES", "1"),
+    )
     args = parser.parse_args()
     try:
-        result = benchmark(args.backend_archive, args.model_gguf, candidate=args.candidate)
+        result = benchmark(args.backend_archive, args.model_gguf, candidate=args.candidate,
+                           held_out_passes=args.held_out_passes)
     except ValueError as error:
         parser.exit(2, f"{error}\n")
     print(json.dumps(result, indent=2))

@@ -1,6 +1,7 @@
 """Test the grader independently of model behavior."""
 
 from contextlib import nullcontext
+from hashlib import sha256
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -97,8 +98,80 @@ class SalesMappingEvaluationTests(unittest.TestCase):
             result = mapping.evaluate(Path("engine"), Path("model"))
         self.assertEqual(sum(result["counts"]["held_out"].values()), 8)
         self.assertEqual(result["counts"]["held_out"]["correct_abstention"], 3)
+        self.assertNotIn("held_out_repeatability", result)
         with patch.object(mapping, "evaluate", return_value=result), \
              patch("sys.argv", ["evaluate_sales_mapping.py", "engine", "model"]), \
              patch("builtins.print") as output:
             mapping.main()
         self.assertEqual(json.loads(output.call_args.args[0]), result)
+
+    def test_repeats_only_held_out_queries_with_pinned_inputs_and_detects_a_changed_answer(self) -> None:
+        cases = mapping.load_cases(mapping.CORPUS.read_bytes())
+        held_out = [case for case in cases if case.split is mapping.Split.HELD_OUT]
+        observed_inputs = []
+
+        def complete(prompt, *, grammar):
+            observed = held_out[0].columns[0] if len(observed_inputs) == len(cases) else mapping.UNKNOWN
+            observed_inputs.append((prompt, grammar))
+            return prompt + json.dumps({"column": observed})
+
+        fake = SimpleNamespace(manifest={"revision": "synthetic", "sha256": "synthetic"}, complete=complete)
+        with patch.object(mapping, "local_cpu_backend", return_value=nullcontext(fake)) as launch:
+            result = mapping.evaluate(Path("engine"), Path("model"), held_out_passes=3)
+
+        launch.assert_called_once()
+        initial = observed_inputs[:len(cases)]
+        reserved = [inputs for case, inputs in zip(cases, initial, strict=True) if case.split is mapping.Split.HELD_OUT]
+        self.assertEqual(observed_inputs[len(cases):], reserved * 2)
+        encoded = json.dumps([(case.id, *inputs) for case, inputs in zip(cases, initial, strict=True)],
+                             ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        self.assertEqual(result["prompt_grammar_sha256"], sha256(encoded).hexdigest())
+        repeated = result["held_out_repeatability"]
+        self.assertEqual(repeated["passes"], 3)
+        self.assertEqual(repeated["cases_per_pass"], 8)
+        self.assertEqual(repeated["changed_case_ids"], [held_out[0].id])
+        second, third = repeated["additional_passes"]
+        self.assertEqual((second["pass_number"], third["pass_number"]), (2, 3))
+        self.assertEqual(second["counts"]["wrong_mapping"], 1)
+        self.assertEqual(third["counts"], result["counts"]["held_out"])
+        self.assertEqual(len(result["trials"]), 20)
+
+    def test_rejects_invalid_repeat_counts_before_loading_the_backend(self) -> None:
+        with patch.object(mapping, "local_cpu_backend") as launch:
+            for passes in (0, 4, True, 1.0):
+                with self.subTest(passes=passes), self.assertRaisesRegex(ValueError, "held-out passes"):
+                    mapping.evaluate(Path("engine"), Path("model"), held_out_passes=passes)
+        launch.assert_not_called()
+
+    def test_a_failed_repeat_cannot_publish_a_partial_report(self) -> None:
+        backend = SimpleNamespace(manifest={"revision": "synthetic", "sha256": "synthetic"})
+        calls = 0
+
+        def complete(prompt, **_):
+            nonlocal calls
+            calls += 1
+            if calls == 21:
+                raise ValueError("synthetic backend stopped")
+            return prompt + '{"column":"UNKNOWN"}'
+
+        backend.complete = complete
+        args = ["evaluate_sales_mapping.py", "engine", "model", "--held-out-passes", "2"]
+        with (patch.object(mapping, "local_cpu_backend", return_value=nullcontext(backend)),
+              patch("sys.argv", args), patch("sys.stderr"), patch("builtins.print") as output,
+              self.assertRaises(SystemExit) as stopped):
+            mapping.main()
+        self.assertEqual(stopped.exception.code, 2)
+        self.assertEqual(calls, 21)
+        output.assert_not_called()
+
+    def test_evaluation_cli_preserves_the_repeat_count_and_reports_preflight_failures(self) -> None:
+        args = ["evaluate_sales_mapping.py", "engine", "model", "--held-out-passes", "2"]
+        with (patch("sys.argv", args), patch.object(mapping, "evaluate") as evaluate,
+              patch("builtins.print"), patch("sys.stderr")):
+            evaluate.return_value = {}
+            mapping.main()
+            evaluate.assert_called_once_with(Path("engine"), Path("model"), held_out_passes=2)
+            evaluate.side_effect = ValueError("invalid corpus")
+            with self.assertRaises(SystemExit) as stopped:
+                mapping.main()
+            self.assertEqual(stopped.exception.code, 2)
