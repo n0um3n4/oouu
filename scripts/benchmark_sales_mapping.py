@@ -19,6 +19,7 @@ from scripts.smoke_local_model import (
     THREADS,
     CpuCandidate,
     EvaluationProfile,
+    parse_evaluation_profile,
 )
 
 
@@ -82,19 +83,12 @@ def benchmark(
     }
 
 
-def evaluation_profile(name: str) -> EvaluationProfile:
-    profile = EVALUATION_PROFILES.get(name)
-    if profile is None:
-        raise argparse.ArgumentTypeError(f"choose a pinned profile from {', '.join(EVALUATION_PROFILES)}")
-    return profile
-
-
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("backend_archive", type=Path)
     parser.add_argument("model_gguf", type=Path)
     parser.add_argument(
-        "--candidate", type=evaluation_profile, choices=tuple(EVALUATION_PROFILES),
+        "--candidate", type=parse_evaluation_profile, choices=tuple(EVALUATION_PROFILES),
         default=os.environ.get("OOUU_MODEL_CANDIDATE", CpuCandidate.SMALL.value),
     )
     parser.add_argument(

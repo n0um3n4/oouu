@@ -8,10 +8,10 @@ import subprocess
 import sys
 from typing import Callable
 
-from scripts.evaluate_sales_mapping import grammar_for, prompt_for, read_column_answer
+from scripts.evaluate_sales_mapping import grammar_for, prompt_for, request_proposal
 from scripts.smoke_local_model import ROOT, local_cpu_backend
 from tools.sales_csv import HEADER
-from tools.sales_mapping import HEADER_POLICY, SalesField, UniqueHeader, check_proposal, inspect_header
+from tools.sales_mapping import HEADER_POLICY, SalesField, UniqueHeader, inspect_header
 
 
 @dataclass(frozen=True)
@@ -36,8 +36,7 @@ def guided_preview(
         raise ValueError("the guided fixture requires a unique amount header")
     prompt = prompt_for(HEADER, "sale amount")
     with local_cpu_backend(archive, model) as backend:
-        raw = backend.complete(prompt, grammar=grammar_for(HEADER))
-        proposal = check_proposal(evidence, read_column_answer(raw, prompt, HEADER))
+        proposal = request_proposal(backend, evidence, HEADER, prompt, grammar=grammar_for(HEADER))
         revision = str(backend.manifest["revision"])
     if isinstance(proposal, UniqueHeader):
         proposed_column, status = proposal.name, "supported"

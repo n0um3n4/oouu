@@ -6,9 +6,10 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, call, patch
 
 from scripts import evaluate_sales_mapping as mapping
+from scripts.smoke_local_model import CpuComparison
 
 
 ENGLISH_CORPUS = mapping.CORPORA[mapping.MappingLanguage.ENGLISH]
@@ -209,17 +210,66 @@ class SalesMappingEvaluationTests(unittest.TestCase):
         output.assert_not_called()
 
     def test_evaluation_cli_preserves_the_repeat_count_and_reports_preflight_failures(self) -> None:
-        args = ["evaluate_sales_mapping.py", "engine", "model", "--held-out-passes", "2", "--language", "es"]
+        profile = CpuComparison.QWEN3
+        args = ["evaluate_sales_mapping.py", "engine", "model", "--held-out-passes", "2", "--language", "es",
+                "--candidate", profile.value, "--guarded"]
         with (patch("sys.argv", args), patch.object(mapping, "evaluate") as evaluate,
               patch("builtins.print"), patch("sys.stderr")):
             evaluate.return_value = {}
             mapping.main()
-            evaluate.assert_called_once_with(Path("engine"), Path("model"), held_out_passes=2,
-                                             language=mapping.MappingLanguage.SPANISH)
+            evaluate.assert_called_once_with(Path("engine"), Path("model"), candidate=profile, held_out_passes=2,
+                                             language=mapping.MappingLanguage.SPANISH, guarded=True)
             evaluate.side_effect = ValueError("invalid corpus")
             with self.assertRaises(SystemExit) as stopped:
                 mapping.main()
             self.assertEqual(stopped.exception.code, 2)
+
+    def test_guard_rejects_unsupported_or_unresolved_headers_before_inference(self) -> None:
+        cases = [
+            ("unsupported", ("amount",), "customer name", mapping.UNKNOWN),
+            ("missing", ("amount",), "currency code", mapping.UNKNOWN),
+            ("ambiguous", ("currency", "currency_code"), "currency code", mapping.UNKNOWN),
+            ("disagreement", ("currency", "tax"), "currency code", "currency"),
+            ("supported", ("amount", "currency"), "sale amount", "amount"),
+        ]
+        trials = [
+            mapping.PreparedTrial(
+                mapping.MappingCase(case_id, mapping.Split.HELD_OUT, columns, field, expected),
+                mapping.prompt_for(columns, field), mapping.grammar_for(columns),
+            )
+            for case_id, columns, field, expected in cases
+        ]
+        backend = Mock()
+        backend.complete.side_effect = [
+            trials[3].prompt + '{"column":"tax"}', trials[4].prompt + '{"column":"amount"}',
+        ]
+        result = mapping.run_guarded_trials(backend, trials, mapping.MappingLanguage.ENGLISH)
+        self.assertEqual(backend.complete.call_args_list, [
+            call(trial.prompt, grammar=trial.grammar) for trial in trials[3:]
+        ])
+        self.assertEqual([(row["model_called"], row["proposal_status"], row["observed"]) for row in result], [
+            (False, "unsupported_field", "UNKNOWN"),
+            (False, "missing_header", "UNKNOWN"),
+            (False, "ambiguous_headers", "UNKNOWN"),
+            (True, "model_header_disagreement", "UNKNOWN"),
+            (True, "supported", "amount"),
+        ])
+
+    def test_guarded_evaluation_records_a_checked_pass_and_held_out_repeats(self) -> None:
+        language = mapping.MappingLanguage.SPANISH
+        backend = Mock(manifest={"revision": "synthetic", "sha256": "synthetic"})
+        backend.complete.side_effect = lambda prompt, **_: prompt + '{"column":"UNKNOWN"}'
+        with patch.object(mapping, "local_cpu_backend", return_value=nullcontext(backend)):
+            report = mapping.evaluate(Path("engine"), Path("model"), held_out_passes=2, language=language,
+                                      guarded=True)
+        self.assertEqual(report["header_policy_sha256"], mapping.HEADER_POLICY_SHA256)
+        first, second = report["guarded_passes"]
+        self.assertEqual((first["pass_number"], second["pass_number"]), (1, 2))
+        self.assertEqual(len(first["trials"]), 20)
+        self.assertEqual(second["trials"], [row for row in first["trials"] if row["split"] == "held_out"])
+        self.assertEqual(backend.complete.call_count, sum(
+            row["model_called"] for group in (first, second) for row in group["trials"]
+        ))
 
     def test_spanish_uses_its_own_reserved_cases_and_localized_prompts(self) -> None:
         language = mapping.MappingLanguage.SPANISH

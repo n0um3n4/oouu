@@ -12,10 +12,12 @@ import re
 from typing import TypedDict
 
 from scripts.smoke_local_model import (
-    BACKEND, BACKEND_SHA256, ROOT, CpuCandidate, EvaluationProfile, LocalCpuBackend, local_cpu_backend,
+    BACKEND, BACKEND_SHA256, EVALUATION_PROFILES, ROOT, CpuCandidate, EvaluationProfile, LocalCpuBackend,
+    local_cpu_backend, parse_evaluation_profile,
 )
 from tools.sales_mapping import (
-    HEADER_POLICY, HEADER_POLICY_SHA256, UNKNOWN, SalesField, UniqueHeader, check_proposal, inspect_header,
+    HEADER_POLICY, HEADER_POLICY_SHA256, UNKNOWN, CheckedProposal, SalesField, UniqueHeader, check_proposal,
+    inspect_header,
 )
 
 
@@ -107,6 +109,11 @@ class TrialResult(TypedDict):
     expected: str
     observed: str | None
     outcome: Outcome
+
+
+class GuardedTrial(TrialResult):
+    model_called: bool
+    proposal_status: str
 
 
 def unique_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
@@ -216,6 +223,13 @@ def grade(stdout: str, prompt: str, columns: Sequence[str], expected: str) -> tu
     return grade_observation(observed, expected), observed
 
 
+def request_proposal(
+    backend: LocalCpuBackend, evidence: UniqueHeader, columns: Sequence[str], prompt: str, *, grammar: str,
+) -> CheckedProposal:
+    response = backend.complete(prompt, grammar=grammar)
+    return check_proposal(evidence, read_column_answer(response, prompt, columns))
+
+
 def run_trials(backend: LocalCpuBackend, inputs: Sequence[PreparedTrial]) -> list[TrialResult]:
     results: list[TrialResult] = []
     for trial in inputs:
@@ -229,6 +243,32 @@ def run_trials(backend: LocalCpuBackend, inputs: Sequence[PreparedTrial]) -> lis
 
 def outcome_counts(trials: Iterable[TrialResult]) -> dict[Outcome, int]:
     return dict(sorted(Counter(trial["outcome"] for trial in trials).items()))
+
+
+def run_guarded_trials(
+    backend: LocalCpuBackend, inputs: Sequence[PreparedTrial], language: MappingLanguage,
+) -> list[GuardedTrial]:
+    results: list[GuardedTrial] = []
+    for trial in inputs:
+        case = trial.case
+        field = REVIEW_FIELDS[language].get(case.field.strip().casefold())
+        status, observed, called = "unsupported_field", UNKNOWN, False
+        if field is not None:
+            evidence = inspect_header(field, case.columns)
+            if isinstance(evidence, UniqueHeader):
+                called = True
+                proposal = request_proposal(backend, evidence, case.columns, trial.prompt, grammar=trial.grammar)
+                if isinstance(proposal, UniqueHeader):
+                    status, observed = "supported", proposal.name
+                else:
+                    status = proposal.value
+            else:
+                status = evidence.value
+        results.append({
+            "id": case.id, "split": case.split, "expected": case.expected, "observed": observed,
+            "outcome": grade_observation(observed, case.expected), "model_called": called, "proposal_status": status,
+        })
+    return results
 
 
 def review_headers(
@@ -300,16 +340,32 @@ def grading_evidence(
 def evaluate(
     archive: Path, model: Path, *, candidate: EvaluationProfile = CpuCandidate.SMALL,
     held_out_passes: int = 1, language: MappingLanguage = MappingLanguage.ENGLISH,
+    guarded: bool = False,
 ) -> dict[str, object]:
     if type(held_out_passes) is not int or not 1 <= held_out_passes <= MAX_HELD_OUT_PASSES:
         raise ValueError(f"held-out passes must be an integer from 1 to {MAX_HELD_OUT_PASSES}")
     corpus = prepare_corpus(MappingLanguage(language))
     with local_cpu_backend(archive, model, candidate=candidate) as backend:
-        trials = run_trials(backend, corpus.inputs)
-        repeats = [run_trials(backend, corpus.held_out) for _ in range(held_out_passes - 1)]
+        if guarded:
+            scope = "synthetic column-mapping suggestions with a header check before inference"
+            evidence = {
+                "header_policy": HEADER_POLICY,
+                "header_policy_sha256": HEADER_POLICY_SHA256,
+                "guarded_passes": [
+                    {"pass_number": number, "trials": run_guarded_trials(backend, inputs, corpus.language)}
+                    for number, inputs in enumerate(
+                        [corpus.inputs, *([corpus.held_out] * (held_out_passes - 1))], start=1,
+                    )
+                ],
+            }
+        else:
+            scope = "synthetic constrained column mapping; candidate evaluation only"
+            trials = run_trials(backend, corpus.inputs)
+            repeats = [run_trials(backend, corpus.held_out) for _ in range(held_out_passes - 1)]
+            evidence = grading_evidence(corpus, trials, repeats)
         manifest = backend.manifest
     return {
-        "scope": "synthetic constrained column mapping; candidate evaluation only",
+        "scope": scope,
         "language": corpus.language,
         "corpus_sha256": corpus.corpus_sha256,
         "prompt_grammar_sha256": corpus.prompt_grammar_sha256,
@@ -317,7 +373,7 @@ def evaluate(
         "backend_archive_sha256": BACKEND_SHA256,
         "model_revision": manifest["revision"],
         "model_sha256": manifest["sha256"],
-        **grading_evidence(corpus, trials, repeats),
+        **evidence,
     }
 
 
@@ -325,13 +381,16 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("backend_archive", type=Path)
     parser.add_argument("model_gguf", type=Path)
+    parser.add_argument("--candidate", type=parse_evaluation_profile, choices=tuple(EVALUATION_PROFILES),
+                        default=CpuCandidate.SMALL)
+    parser.add_argument("--guarded", action="store_true", help="require unique header evidence before a model call")
     parser.add_argument("--held-out-passes", type=int, choices=range(1, MAX_HELD_OUT_PASSES + 1), default=1)
     parser.add_argument("--language", type=MappingLanguage, choices=list(MappingLanguage),
                         default=MappingLanguage.ENGLISH)
     args = parser.parse_args()
     try:
-        report = evaluate(args.backend_archive, args.model_gguf, held_out_passes=args.held_out_passes,
-                          language=args.language)
+        report = evaluate(args.backend_archive, args.model_gguf, candidate=args.candidate,
+                          held_out_passes=args.held_out_passes, language=args.language, guarded=args.guarded)
     except ValueError as error:
         parser.exit(2, f"{error}\n")
     print(json.dumps(report, indent=2))

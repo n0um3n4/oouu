@@ -70,6 +70,13 @@ type EvaluationProfile = CpuCandidate | CpuComparison
 EVALUATION_PROFILES = {profile.value: profile for profile in (*CpuCandidate, *CpuComparison)}
 
 
+def parse_evaluation_profile(name: str) -> EvaluationProfile:
+    profile = EVALUATION_PROFILES.get(name)
+    if profile is None:
+        raise argparse.ArgumentTypeError(f"choose a pinned profile from {', '.join(EVALUATION_PROFILES)}")
+    return profile
+
+
 def read_candidate_manifest(candidate: CpuCandidate) -> dict[str, object]:
     return json.loads((CATALOG / f"{candidate.value}.json").read_text(encoding="utf-8"))
 

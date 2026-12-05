@@ -50,6 +50,12 @@ llama.cpp archive as for the catalog candidates. Set
 verifies both local files and records each trial. Pipe one saved report into
 `make model-evidence-check` to check the recorded identity and grades.
 
+Run `python3 -m scripts.evaluate_sales_mapping BACKEND GGUF --guarded` with
+`--candidate`, `--language`, and `--held-out-passes` to test the header check
+with the same pinned assets and corpus. The evaluator runs completions in a
+private network namespace. The report records which cases reached the model
+and which produced a checked suggestion.
+
 Install the Rust measurement tool with `cargo install cargo-llvm-cov --version 0.8.5 --locked`. The preview's stable Rust toolchain measures lines and regions. For branch instrumentation, install `rustup toolchain install nightly-2026-06-30 --profile minimal --component llvm-tools`. The browser check measures the emitted contract module with Node and the emitted application module with Chromium. The supported-browser matrix remains release work.
 
 ## Verify the browser demo and Docker bundle
