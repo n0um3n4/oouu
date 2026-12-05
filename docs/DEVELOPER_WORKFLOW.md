@@ -20,7 +20,7 @@ Contributors need Python 3.12+ and GNU Make for blueprint work. End users of the
 | `make check` | Run syntax checks, tests, and blueprint validation. |
 | `make demo` | Calculate the synthetic fixture's exact MXN total and record that no model/email ran. |
 | `make coverage` | Measure lines and branches for `tools/spec_harness.py`, with separate thresholds. |
-| `make fixture-worker-coverage` | Require 95% line and 90% branch coverage separately for the synthetic worker, Docker check harness and CPU candidate evaluation harness. |
+| `make fixture-worker-coverage` | Require 95% line and 90% branch coverage for each Python scope, including the synthetic worker, guided sales mapping, Docker check harness, and CPU candidate evaluation harness. |
 | `make package` | Recheck, then write the consolidated guide and source ZIP. |
 | `make clean` | Delete reproducible `dist` output and selected Python caches; preserve examples, reports, user/model directories. |
 | `make rust-check` | Fail explicitly until Rust source and a lockfile exist; then run format, clippy, tests. |

@@ -12,7 +12,7 @@ import re
 from typing import TypedDict
 
 from scripts.smoke_local_model import BACKEND, BACKEND_SHA256, ROOT, CpuCandidate, LocalCpuBackend, local_cpu_backend
-from tools.sales_mapping import UNKNOWN
+from tools.sales_mapping import HEADER_POLICY, UNKNOWN, SalesField, UniqueHeader, check_proposal, inspect_header
 
 
 MAX_HELD_OUT_PASSES = 3
@@ -39,6 +39,20 @@ PROMPTS = {
         "Si falta o es ambiguo, usa UNKNOWN. "
         "Devuelve solo un objeto JSON con la clave column. Respuesta:"
     ),
+}
+REVIEW_FIELDS = {
+    MappingLanguage.ENGLISH: {
+        "sale amount": SalesField.AMOUNT,
+        "currency code": SalesField.CURRENCY,
+        "order id": SalesField.ORDER_ID,
+    },
+    MappingLanguage.SPANISH: {
+        "el importe de la venta": SalesField.AMOUNT,
+        "la moneda de la operación": SalesField.CURRENCY,
+        "el código de moneda": SalesField.CURRENCY,
+        "la moneda de la venta": SalesField.CURRENCY,
+        "el folio del pedido": SalesField.ORDER_ID,
+    },
 }
 
 
@@ -184,6 +198,40 @@ def outcome_counts(trials: Iterable[TrialResult]) -> dict[Outcome, int]:
     return dict(sorted(Counter(trial["outcome"] for trial in trials).items()))
 
 
+def review_headers(
+    inputs: Sequence[PreparedTrial], trials: Sequence[TrialResult], language: MappingLanguage,
+) -> dict[str, object]:
+    metrics = ("supported_cases", "unsupported_cases", "raw_proposals", "wrong_raw_proposals",
+               "checked_proposals", "wrong_checked_proposals")
+    by_split = {split: dict.fromkeys(metrics, 0) for split in dict.fromkeys(trial["split"] for trial in trials)}
+    decisions = []
+    for prepared, trial in zip(inputs, trials, strict=True):
+        case = prepared.case
+        counts = by_split[case.split]
+        field = REVIEW_FIELDS[language].get(case.field.strip().casefold())
+        proposed_column = None
+        if field is None:
+            counts["unsupported_cases"] += 1
+            status = "unsupported_field"
+        else:
+            counts["supported_cases"] += 1
+            observed = trial["observed"]
+            if observed not in (None, UNKNOWN):
+                counts["raw_proposals"] += 1
+                counts["wrong_raw_proposals"] += int(observed != case.expected)
+
+            proposal = check_proposal(inspect_header(field, case.columns), observed)
+            if isinstance(proposal, UniqueHeader):
+                proposed_column, status = proposal.name, "supported"
+                counts["checked_proposals"] += 1
+                counts["wrong_checked_proposals"] += int(proposed_column != case.expected)
+            else:
+                status = proposal.value
+        decisions.append({"id": case.id, "split": case.split, "field": field,
+                          "status": status, "proposed_column": proposed_column})
+    return {"by_split": by_split, "trials": decisions}
+
+
 def evaluate(
     archive: Path, model: Path, *, candidate: CpuCandidate = CpuCandidate.SMALL,
     held_out_passes: int = 1, language: MappingLanguage = MappingLanguage.ENGLISH,
@@ -216,6 +264,14 @@ def evaluate(
         "model_sha256": manifest["sha256"],
         "counts": {split: outcome_counts(trial for trial in trials if trial["split"] is split) for split in Split},
         "trials": trials,
+        "header_review": {
+            "policy": HEADER_POLICY,
+            "initial_pass": review_headers(inputs, trials, language),
+            "additional_held_out_passes": [
+                {"pass_number": number, **review_headers(held_out, group, language)}
+                for number, group in enumerate(repeats, start=2)
+            ],
+        },
     }
     if repeats:
         baseline = {trial["id"]: trial for trial in trials if trial["split"] is Split.HELD_OUT}

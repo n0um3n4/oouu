@@ -103,6 +103,8 @@ Set `OOUU_MODEL_HELD_OUT_PASSES=3` on the benchmark command to run the full corp
 
 Set `OOUU_MODEL_EVAL_LANGUAGE=es` to use localized prompts and normalized Spanish headers. Use `--language es` with the standalone evaluator. Reports identify the language and corpus digest. English is the default. [Spanish corpus](examples/evals/sales-column-mapping.es.v1.json)
 
+The benchmark includes `header_review` results for the order ID, currency, and sale amount. It reports supported and unsupported case counts and compares raw and checked proposals within the supported cases. [Recorded results](quality/VALIDATION_REPORT.md)
+
 Set `OOUU_MODEL_CANDIDATE=qwen2.5-1.5b-q4-k-m` and supply the pinned larger model file to measure it on the same corpus and CPU settings. [1.5B candidate manifest](models/catalog/qwen2.5-1.5b-q4-k-m.json) · [Recorded reference benchmark](quality/linux-model-reference-benchmark.json)
 
 Build the Rust driver with `cargo build --locked -p oouu-core --bin sales_fixture`, then run `python3 -m scripts.assist_sales_mapping BACKEND_ARCHIVE MODEL_GGUF` for the guided local fixture. The fixture shows the candidate's proposal when it agrees with the uniquely supported header. The operator explicitly confirms `amount` before the Rust demo calculates a report and unsent draft.

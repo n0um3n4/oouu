@@ -108,6 +108,45 @@ class SalesMappingEvaluationTests(unittest.TestCase):
             mapping.main()
         self.assertEqual(json.loads(output.call_args.args[0]), result)
 
+    def test_header_review_reports_supported_scope_without_changing_raw_scores(self) -> None:
+        case_records = [
+            ("amount", "development", ["order_id", "sale_amount"], "sale amount", "sale_amount"),
+            ("ambiguous", "development", ["currency", "currency_code"], "currency code", "UNKNOWN"),
+            ("missing", "held_out", ["order_id", "amount"], "currency code", "UNKNOWN"),
+            ("disagreement", "held_out", ["order_id", "amount"], "order ID", "order_id"),
+            ("unsupported", "held_out", ["tax_amount", "amount"], "tax amount", "tax_amount"),
+        ]
+        cases = [dict(zip(("id", "split", "columns", "field", "expected"), record, strict=True))
+                 for record in case_records]
+        corpus = SimpleNamespace(read_bytes=lambda: json.dumps({"schema_version": 1, "cases": cases}).encode())
+        answers = iter(("sale_amount", "currency", "amount", "amount", "amount", "amount", "amount", "amount"))
+        fake = SimpleNamespace(
+            manifest={"revision": "synthetic", "sha256": "synthetic"},
+            complete=lambda prompt, **_: prompt + json.dumps({"column": next(answers)}),
+        )
+        with (patch.dict(mapping.CORPORA, {mapping.MappingLanguage.ENGLISH: corpus}),
+              patch.object(mapping, "local_cpu_backend", return_value=nullcontext(fake))):
+            report = mapping.evaluate(Path("engine"), Path("model"), held_out_passes=2)
+
+        self.assertEqual(report["counts"], {
+            "development": {"correct_mapping": 1, "wrong_mapping": 1},
+            "held_out": {"wrong_mapping": 3},
+        })
+        review = report["header_review"]
+        self.assertEqual(review["policy"], "sales-header-evidence-v1")
+        self.assertEqual(review["initial_pass"]["by_split"], {
+            "development": {"supported_cases": 2, "unsupported_cases": 0, "raw_proposals": 2,
+                            "wrong_raw_proposals": 1, "checked_proposals": 1, "wrong_checked_proposals": 0},
+            "held_out": {"supported_cases": 2, "unsupported_cases": 1, "raw_proposals": 2,
+                         "wrong_raw_proposals": 2, "checked_proposals": 0, "wrong_checked_proposals": 0},
+        })
+        self.assertEqual([trial["status"] for trial in review["initial_pass"]["trials"]], [
+            "supported", "ambiguous_headers", "missing_header", "model_header_disagreement", "unsupported_field",
+        ])
+        repeat, = review["additional_held_out_passes"]
+        self.assertEqual(repeat["pass_number"], 2)
+        self.assertEqual(repeat["by_split"], {"held_out": review["initial_pass"]["by_split"]["held_out"]})
+
     def test_repeats_only_held_out_queries_with_pinned_inputs_and_detects_a_changed_answer(self) -> None:
         cases = mapping.load_cases(ENGLISH_CORPUS.read_bytes())
         held_out = [case for case in cases if case.split is mapping.Split.HELD_OUT]
