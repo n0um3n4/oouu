@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::{fmt, io};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::{Compiled, Operation, PortType};
 use crate::sales_summary::{MAX_SNAPSHOT_BYTES, SalesRows, SalesSummary};
@@ -44,7 +44,7 @@ impl fmt::Display for RunError {
 
 impl std::error::Error for RunError {}
 
-#[derive(Debug, Eq, PartialEq, Serialize)]
+#[derive(Debug, Eq, PartialEq, Deserialize, Serialize)]
 pub struct RunOutput {
     pub name: String,
     pub text: String,
