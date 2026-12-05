@@ -51,7 +51,7 @@ def rewrite_links(text: str, origin: Path) -> str:
         if target.is_relative_to(ROOT) and target.suffix == ".md":
             return f"[{label}](#{anchor(target.relative_to(ROOT).as_posix())})"
         return f"{label} (included in the source ZIP: `{destination}`)"
-    return re.sub(r"\[([^\]]*)\]\(([^)]+)\)", replace, text)
+    return re.sub(r"!?\[([^\]]*)\]\(([^)]+)\)", replace, text)
 
 
 def main() -> None:

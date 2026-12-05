@@ -112,6 +112,7 @@ docs/engineering/PERFORMANCE.md
 docs/engineering/RELEASE_OPERATIONS.md
 docs/engineering/SECURITY_AND_PRIVACY.md
 docs/engineering/TEST_STRATEGY.md
+docs/media/sales-import-demo.gif
 docs/research_engineering_sources.json
 docs/research_hardware_sources.json
 docs/rfcs/README.md

@@ -60,7 +60,9 @@ class BlueprintPackagingTests(unittest.TestCase):
             body = "approved"
             if name == "README.md":
                 body = ("[Roadmap](docs/ROADMAP.md) "
-                        "[License](LICENSE) [Example](https://example.invalid)")
+                        "[License](LICENSE) [Example](https://example.invalid)\n"
+                        "![Sales import demo](docs/media/sales-import-demo.gif)\n"
+                        "![External image](https://example.invalid/image.png)")
             self.write_source(name, body)
         self.write_source(INVENTORY, "\n".join(names) + "\n")
         script = self.root / "scripts" / "package_blueprint.py"
@@ -83,6 +85,8 @@ class BlueprintPackagingTests(unittest.TestCase):
             manifest = ZIP_PREFIX + "DELIVERY_MANIFEST.json"
             self.assertEqual(set(bundle.namelist()), {ZIP_PREFIX + name for name in names} | {manifest})
             self.assertIn(ZIP_PREFIX + "LICENSE", bundle.namelist())
+            self.assertIn(b"![Sales import demo](docs/media/sales-import-demo.gif)",
+                          bundle.read(ZIP_PREFIX + "README.md"))
             self.assertIsNone(bundle.testzip())
             for entry in json.loads(bundle.read(manifest)):
                 data = bundle.read(ZIP_PREFIX + entry["path"])
@@ -93,6 +97,9 @@ class BlueprintPackagingTests(unittest.TestCase):
         self.assertIn("[Roadmap](#document-docs-roadmap-md)", guide)
         self.assertIn("[Example](https://example.invalid)", guide)
         self.assertIn("included in the source ZIP", guide)
+        self.assertIn("Sales import demo (included in the source ZIP: `docs/media/sales-import-demo.gif`)", guide)
+        self.assertNotIn("!Sales import demo", guide)
+        self.assertIn("![External image](https://example.invalid/image.png)", guide)
         first_build = archive.read_bytes()
         subprocess.run([sys.executable, str(script)], capture_output=True, check=True)
         self.assertEqual(archive.read_bytes(), first_build)
