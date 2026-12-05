@@ -764,7 +764,7 @@ As a non-developer, I want guided setup that explains what is needed so I can st
 
 **Verification:** First-run host matrix; absent/stopped Docker and low-VM-memory cases; privacy/consent screen checks; novice setup observation.
 
-**Planning:** P0; first completion target M3; size L. **Status:** Not started.
+**Planning:** P0; first completion target M3; size L. **Status:** Partially implemented in the Linux developer preview. [Setup demo](../README.md#local-browser-preview)
 
 ### US-12-02 — Offer templates and a typed visual workflow editor
 

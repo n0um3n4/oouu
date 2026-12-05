@@ -17,8 +17,8 @@ export async function downloadSalesReport(page) {
   return readFile(await download.path(), "utf8");
 }
 
-export function start(t, file, args, signal = "SIGTERM") {
-  const child = spawn(file, args, { cwd: root, stdio: ["ignore", "pipe", "inherit"] });
+export function start(t, file, args, signal = "SIGTERM", env) {
+  const child = spawn(file, args, { cwd: root, env, stdio: ["ignore", "pipe", "inherit"] });
   const exited = once(child, "exit");
   t.after(async () => {
     if (child.exitCode === null && child.signalCode === null) {
@@ -41,8 +41,8 @@ export async function readPreviewSession(child, fromLauncher = false) {
   return { origin, code };
 }
 
-export async function previewLauncher(t, python, args) {
-  const { child, exited } = start(t, python, args, "SIGINT");
+export async function previewLauncher(t, python, args, env) {
+  const { child, exited } = start(t, python, args, "SIGINT", env);
   const session = await readPreviewSession(child, true);
   return {
     ...session,

@@ -25,6 +25,16 @@
       </form>
       <p id="notice" role="status"></p>
       <div id="workspace" hidden>
+        <section id="setup-guide" aria-labelledby="setup-title" hidden>
+          <h2 id="setup-title" tabindex="-1">Linux preview setup</h2>
+          <dl>
+            <dt>Local browser connection</dt><dd>Paired on this device.</dd>
+            <dt>Local storage</dt><dd id="setup-storage"></dd>
+            <dt>Docker for spreadsheet imports</dt><dd id="setup-docker"></dd>
+          </dl>
+          <p id="setup-next" hidden>Run <code>make browser-imports</code> to enable spreadsheet imports. Each import checks available Docker memory before starting.</p>
+          <p>Start the setup preview again to refresh these checks.</p>
+        </section>
         <form id="sales-import" aria-labelledby="import-title" hidden>
           <h2 id="import-title">Summarize a sales file</h2>
           <fieldset id="import-controls" aria-labelledby="import-title">

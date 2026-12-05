@@ -27,6 +27,7 @@ body {
 
 .history,
 .review,
+#setup-guide,
 #sales-import,
 #pairing {
   background: white;
@@ -54,6 +55,7 @@ fieldset {
   min-inline-size: 0;
 }
 
+#setup-guide,
 #sales-import {
   grid-column: 1 / -1;
 }

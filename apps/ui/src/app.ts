@@ -1,8 +1,8 @@
 import {
   checkImportId, parseDemoCatalogue, parseDemoReport, parseImportAvailability, parseImportReceipt,
-  parsePreview, parseRunHistory, parseSession, parseStart, statusLabels,
+  parsePreview, parseRunHistory, parseSession, parseSetupReport, parseStart, statusLabels,
 } from "./contract.js";
-import type { Run } from "./contract.js";
+import type { Run, SetupReport } from "./contract.js";
 
 const SESSION_KEY = "oouu.preview.session";
 
@@ -27,6 +27,10 @@ const pairControls = element("pair-controls", HTMLFieldSetElement);
 const code = element("pairing-code", HTMLInputElement);
 const runControls = element("run-controls", HTMLFieldSetElement);
 const workspace = element("workspace", HTMLElement);
+const setupGuide = element("setup-guide", HTMLElement);
+const setupStorage = element("setup-storage", HTMLElement);
+const setupDocker = element("setup-docker", HTMLElement);
+const setupNext = element("setup-next", HTMLElement);
 const notice = element("notice", HTMLElement);
 const list = element("runs", HTMLUListElement);
 const preview = element("preview", HTMLElement);
@@ -89,6 +93,7 @@ function changeSession(next: Session) {
   session = next;
   displaySession();
   if (next.kind === "unpaired") {
+    showSetup();
     importForm.hidden = true;
     importFile.value = "";
     importStatus.textContent = "";
@@ -157,7 +162,8 @@ async function perform(action: () => Promise<void>, failure: string) {
     runControls.disabled = false;
     importControls.disabled = false;
     if (pairing.hidden !== startedPaired) {
-      const target = pairing.hidden ? element("history-title", HTMLElement) : code;
+      const heading = setupGuide.hidden ? "history-title" : "setup-title";
+      const target = pairing.hidden ? element(heading, HTMLElement) : code;
       target.focus();
     }
   }
@@ -370,7 +376,34 @@ async function refresh(token: string) {
   }
 }
 
+function mebibytes(bytes: number): string {
+  return Math.floor(bytes / 1024 ** 2).toLocaleString();
+}
+
+function showSetup(report?: SetupReport) {
+  setupGuide.hidden = report === undefined;
+  setupStorage.textContent = "";
+  setupDocker.textContent = "";
+  setupNext.hidden = true;
+  if (!report) {
+    return;
+  }
+  const { storage, docker } = report;
+  setupStorage.textContent = storage.status === "passed"
+    ? `Local write verified. ${mebibytes(storage.details.availableBytes)} MiB free.`
+    : `Action needed. ${storage.action}`;
+  if (docker.status === "passed") {
+    const { engineVersion, engineMemoryBytes, workerMemoryBytes } = docker.details;
+    setupDocker.textContent = `Docker ${engineVersion} reports ${mebibytes(engineMemoryBytes)} MiB total. The import worker needs ${mebibytes(workerMemoryBytes)} MiB.`;
+    setupNext.hidden = storage.status !== "passed";
+  } else {
+    setupDocker.textContent = `Action needed. ${docker.action}`;
+  }
+}
+
 async function loadWorkspace(token: string) {
+  const setup = await request("/api/setup", token);
+  showSetup(parseSetupReport(await setup.json()));
   await refresh(token);
   const response = await request("/api/demos", token);
   const catalogue = parseDemoCatalogue(await response.json());

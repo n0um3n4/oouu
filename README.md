@@ -152,6 +152,8 @@ The spreadsheet-to-draft example has its own `make rust-demo` command.
 
 With Node 22.22.2, run `npm --prefix apps/ui ci --ignore-scripts` to install the locked UI dependencies, then run `make browser-demos`. Open the printed loopback URL, pair, then choose an example and select **Run example**. Run history preserves the report until the launcher stops and removes its temporary state.
 
+On Linux, run `make browser-setup` to review the local prerequisites for spreadsheet imports. After pairing, the setup view shows the storage check, Docker's reported capacity, and actions for any check that is blocked. The bundled examples are available during setup. After changing a prerequisite, restart the setup preview to rerun the checks.
+
 To keep completed demo reports across browser sessions, choose a private state directory on the local filesystem. Pair again after each restart and reopen the saved runs from history.
 
 ```sh

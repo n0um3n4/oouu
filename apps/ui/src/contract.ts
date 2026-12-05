@@ -42,6 +42,19 @@ export interface Preview {
   readonly body: string;
 }
 
+type SetupCheck<T> =
+  | { readonly status: "passed"; readonly details: T }
+  | { readonly status: "blocked"; readonly action: string };
+
+export interface SetupReport {
+  readonly storage: SetupCheck<{ readonly availableBytes: number }>;
+  readonly docker: SetupCheck<{
+    readonly engineVersion: string;
+    readonly engineMemoryBytes: number;
+    readonly workerMemoryBytes: number;
+  }>;
+}
+
 interface SalesSourceColumns {
   readonly orderId: string;
   readonly currency: string;
@@ -126,6 +139,48 @@ function runId(value: unknown): string {
 
 export function parseStart(value: unknown): string {
   return runId(object(value).id);
+}
+
+function byteCount(value: unknown): number {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
+    throw new InvalidReply();
+  }
+  return value;
+}
+
+function setupCheck<T>(value: unknown, readDetails: (value: unknown) => T): SetupCheck<T> {
+  const { status, details, action } = object(value);
+  if (status === "passed") {
+    return { status, details: readDetails(details) };
+  }
+  if (status === "blocked" && typeof action === "string" && action.trim().length > 0) {
+    return { status, action };
+  }
+  throw new InvalidReply();
+}
+
+export function parseSetupReport(value: unknown): SetupReport | undefined {
+  const { report } = object(value);
+  if (report === null) {
+    return undefined;
+  }
+  const { schema_version: version, storage, docker } = object(report);
+  if (version !== 1) {
+    throw new InvalidReply();
+  }
+  return {
+    storage: setupCheck(storage, (details) => ({ availableBytes: byteCount(object(details).available_bytes) })),
+    docker: setupCheck(docker, (details) => {
+      const engine = object(details);
+      const engineVersion = text(engine.engine_version);
+      const engineMemoryBytes = byteCount(engine.engine_memory_bytes);
+      const workerMemoryBytes = byteCount(engine.required_container_memory_bytes);
+      if (engineVersion.trim().length === 0 || workerMemoryBytes === 0 || engineMemoryBytes < workerMemoryBytes) {
+        throw new InvalidReply();
+      }
+      return { engineVersion, engineMemoryBytes, workerMemoryBytes };
+    }),
+  };
 }
 
 export function parseImportAvailability(value: unknown): { readonly enabled: boolean; readonly latest?: string } {

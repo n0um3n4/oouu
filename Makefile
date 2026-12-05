@@ -5,7 +5,7 @@ PYTHON ?= $(if $(wildcard .venv/bin/python),.venv/bin/python,python3)
 .PHONY: help bootstrap test test-spec validate docs-check lint check demo coverage package clean \
         runtime-check rust-check rust-coverage rust-demo worker-check ui-check benchmark docker-check \
         fixture-worker-check fixture-worker-coverage compose-preview-check ui-preview-check \
-        compose-browser-preview demos browser-demos browser-imports browser-import-assets browser-imports-check \
+        compose-browser-preview demos browser-demos browser-setup browser-imports browser-import-assets browser-imports-check \
         browser-preview-assets rust-branch-coverage \
         cpu-isolation-check model-candidate-benchmark sales-import preview-preflight preview-storage-check
 
@@ -14,6 +14,7 @@ help: ## Show implemented blueprint commands and future-runtime boundaries.
 	  'Preview checks: rust-check rust-coverage rust-branch-coverage rust-demo fixture-worker-check fixture-worker-coverage compose-preview-check ui-preview-check' \
 	  'Launch the isolated sales preview in a browser: compose-browser-preview' \
 	  'Run the bundled everyday workflow examples: demos or browser-demos' \
+	  'Run browser-setup to review local Linux prerequisites in the demo browser' \
 	  'Summarize a selected CSV or XLSX in one offline worker: sales-import' \
 	  'Start the browser import preview on local Linux Docker: browser-imports' \
 	  'Check Chromium imports with the real offline Docker worker: browser-imports-check' \
@@ -118,6 +119,9 @@ browser-preview-assets: ## Build the Rust service and bundled TypeScript interfa
 
 browser-demos: browser-preview-assets ## Open an authenticated browser session for the bundled demos.
 	"$(PYTHON)" -m scripts.launch_preview --demos-only
+
+browser-setup: browser-preview-assets ## Open the demo browser with Linux spreadsheet setup checks.
+	"$(PYTHON)" -B -m scripts.launch_preview --setup
 
 browser-import-assets: browser-preview-assets
 	cargo build --locked --target-dir target --bin sales_fixture

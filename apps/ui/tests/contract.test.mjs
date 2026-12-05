@@ -3,11 +3,46 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
   checkImportId, parseDemoCatalogue, parseDemoReport, parseImportAvailability, parseImportReceipt,
-  parsePreview, parseRunHistory, parseSession, parseStart, statusLabels,
+  parsePreview, parseRunHistory, parseSession, parseSetupReport, parseStart, statusLabels,
 } from "../dist/contract.js";
 
 const fixture = JSON.parse(readFileSync(new URL("../../../quality/demo-result.json", import.meta.url), "utf8"));
 const parseRuns = (value) => parseRunHistory(value).runs;
+
+test("validates setup evidence and keeps blocked checks independent", () => {
+  assert.equal(parseSetupReport({ report: null }), undefined);
+  const docker = {
+    engine_version: "28.5.2", engine_memory_bytes: 536870912, required_container_memory_bytes: 134217728,
+  };
+  const report = {
+    schema_version: 1,
+    storage: { status: "blocked", action: "Free space for OOUU." },
+    docker: { status: "passed", details: docker },
+  };
+  assert.deepEqual(parseSetupReport({ report }), {
+    storage: { status: "blocked", action: "Free space for OOUU." },
+    docker: { status: "passed", details: {
+      engineVersion: "28.5.2", engineMemoryBytes: 536870912, workerMemoryBytes: 134217728,
+    } },
+  });
+  const state = (available_bytes) => ({ status: "passed", details: { available_bytes } });
+  const blocked = { status: "blocked", action: "Start the local engine." };
+  assert.deepEqual(parseSetupReport({ report: { ...report, storage: state(1024), docker: blocked } }), {
+    storage: { status: "passed", details: { availableBytes: 1024 } }, docker: blocked,
+  });
+
+  for (const change of [
+    { schema_version: 2 },
+    { storage: state("1024") }, { storage: state(1.5) }, { storage: state(-1) },
+    { storage: { status: "pending" } },
+    { storage: { status: "blocked", action: 42 } },
+    { storage: { status: "blocked", action: " " } },
+    ...[{ engine_version: " " }, { required_container_memory_bytes: 0 }, { engine_memory_bytes: 0 }]
+      .map((details) => ({ docker: { status: "passed", details: { ...docker, ...details } } })),
+  ]) {
+    assert.throws(() => parseSetupReport({ report: { ...report, ...change } }), /invalid response/);
+  }
+});
 
 test("keeps storage availability separate from committed run status", () => {
   assert.deepEqual(parseRunHistory({ runs: [] }), { runs: [], storageExhausted: false });

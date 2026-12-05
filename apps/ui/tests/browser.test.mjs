@@ -12,7 +12,7 @@ import AxeBuilder from "@axe-core/playwright";
 import coverage from "istanbul-lib-coverage";
 import { chromium } from "playwright";
 import v8ToIstanbul from "v8-to-istanbul";
-import { demoLauncher, downloadSalesReport, readPreviewSession, root, start } from "./browser-preview.mjs";
+import { demoLauncher, downloadSalesReport, previewLauncher, readPreviewSession, root, start } from "./browser-preview.mjs";
 
 const dist = join(root, "apps", "ui", "dist");
 const fixture = join(root, "target", "debug", "sales_fixture");
@@ -58,6 +58,56 @@ async function importFrame(server) {
   peer.on("data", (chunk) => chunks.push(chunk));
   await once(peer, "end", options);
   return { peer, frame: Buffer.concat(chunks) };
+}
+
+async function exerciseSetup(t, context, directory, python, coverageReport) {
+  const env = { ...process.env, DOCKER_HOST: `unix://${join(directory, "missing-docker.sock")}` };
+  delete env.DOCKER_CONTEXT;
+  const preview = await previewLauncher(t, python, ["-B", "-m", "scripts.launch_preview", "--setup"], env);
+  const page = await context.newPage();
+  page.setDefaultTimeout(5000);
+  await page.setViewportSize({ width: 375, height: 720 });
+  await page.coverage.startJSCoverage();
+  await page.goto(preview.origin);
+  const setup = page.getByRole("region", { name: "Linux preview setup" });
+  const next = page.getByText("make browser-imports", { exact: true });
+  assert.equal(await setup.isVisible(), false);
+  const pairing = page.getByLabel("Pairing code");
+  await pairing.fill(preview.code);
+  await pairing.press("Enter");
+  await setup.waitFor();
+  await page.locator("#setup-title:focus").waitFor();
+  assert.match(await page.locator("#setup-storage").textContent(), /^Local write verified\./);
+  assert.match(await page.locator("#setup-docker").textContent(), /^Action needed\. .*Docker/);
+  assert.equal(await next.isVisible(), false);
+  await page.getByRole("button", { name: "Run example" }).waitFor();
+  assert.equal(await page.getByLabel("Sales spreadsheet").isVisible(), false);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  assert.deepEqual((await new AxeBuilder({ page }).include("#setup-guide").analyze()).violations, []);
+  await collectApplicationCoverage(page, preview.origin, coverageReport);
+
+  const report = {
+    schema_version: 1,
+    storage: { status: "passed", details: { available_bytes: 268435456 } },
+    docker: { status: "passed", details: {
+      engine_version: "28.5.2", engine_memory_bytes: 536870912, required_container_memory_bytes: 134217728,
+    } },
+  };
+  await page.route(`${preview.origin}/api/setup`, (route) => route.fulfill({ json: { report } }));
+  await page.coverage.startJSCoverage();
+  await page.reload();
+  await next.waitFor();
+  assert.equal(await page.locator("#setup-docker").textContent(),
+    "Docker 28.5.2 reports 512 MiB total. The import worker needs 128 MiB.");
+  await collectApplicationCoverage(page, preview.origin, coverageReport);
+
+  report.storage = { status: "blocked", action: "Free space for OOUU." };
+  await page.coverage.startJSCoverage();
+  await page.reload();
+  await page.getByText("Action needed. Free space for OOUU.", { exact: true }).waitFor();
+  assert.equal(await next.isVisible(), false);
+  await collectApplicationCoverage(page, preview.origin, coverageReport);
+  await preview.stop();
 }
 
 async function exerciseImports(t, context, directory, report) {
@@ -252,6 +302,7 @@ test("Chromium pairs, reviews, cancels and safely recovers from errors", { timeo
   await input.press("Enter");
   await view.click();
   await message("MXN 10.00");
+  assert.equal(await page.getByRole("region", { name: "Linux preview setup" }).isVisible(), false);
   assert.equal(await page.getByLabel("Sales spreadsheet").isVisible(), false);
   await message("sales-preview@example.invalid");
   assert.equal(await input.inputValue(), "");
@@ -426,6 +477,7 @@ test("Chromium pairs, reviews, cancels and safely recovers from errors", { timeo
   await reopened.getByText(originalDigest, { exact: true }).waitFor();
 
   await exerciseImports(t, context, directory, report);
+  await exerciseSetup(t, context, directory, python, report);
 
   // The pure protocol parser has its own unit coverage gate.
   const { lines: lineSummary, branches } = report.getCoverageSummary().data;
