@@ -1,0 +1,34 @@
+services:
+  app:
+    environment:
+      OOUU_FOLDER_SOCKET: /folder-ipc/folder.sock
+    volumes:
+      - folder-ipc:/folder-ipc:ro
+    depends_on:
+      folder:
+        condition: service_healthy
+  folder:
+    image: ${OOUU_FOLDER_IMAGE:?Load the oouu watched-folder image}
+    pull_policy: never
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    network_mode: none
+    mem_limit: 64m
+    pids_limit: 16
+    volumes:
+      - folder-ipc:/folder-ipc
+      - type: bind
+        source: ${OOUU_WATCH_FOLDER:?Choose a dedicated local folder}
+        target: /input
+        read_only: true
+        bind: {create_host_path: false}
+    healthcheck:
+      test: ["CMD", "test", "-S", "/folder-ipc/folder.sock"]
+      interval: 2s
+      timeout: 1s
+      retries: 10
+
+volumes:
+  folder-ipc:

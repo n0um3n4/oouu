@@ -6,6 +6,16 @@ oouu runs on your computer and opens in your usual browser. Try a task with samp
 
 ![oouu imports the bundled sales CSV, shows two rows totaling MXN 3.50, and opens the email draft.](docs/media/sales-import-demo.gif)
 
+## Start the Docker preview
+
+The Linux x86-64 Docker bundle keeps your tasks, schedules, and results between starts. In the folder with the bundle’s compose.yaml, run:
+
+    docker compose up
+
+Open the address printed by oouu and enter the pairing code. Leave oouu running for scheduled tasks. Press **Ctrl+C** to stop and use the same bundle to start again.
+
+If you have the source folder, build the bundle once with **make package-preview**. It prints the command to start oouu. Building needs internet access to fetch the pinned images and dependencies. Starting the built bundle uses the images already on your computer.
+
 ## Local browser preview
 
 These steps are for the current Linux x86-64 preview. To start from the source folder, you'll need a browser, Python 3.12 or later, Node.js 22.22.2, Rust through rustup, Make, and a C compiler. The first start needs internet access to download dependencies. [Node.js download](https://nodejs.org/en/download/archive/v22.22.2) · [Rust installation](https://rust-lang.org/tools/install/)
@@ -49,6 +59,12 @@ In **My tasks**, select **Repeat**. Choose a daily, weekly, or monthly time and 
 oouu runs your repeats even when the browser is closed. Keep oouu running and use the same saved history folder between starts. After sleep or shutdown, oouu catches up on the latest missed repeat. Earlier missed times appear in **Activity**.
 
 When you attach a file, select **Reuse this file in future runs** to keep using it. Otherwise, open **Activity** when the repeat is due to attach a fresh file.
+
+### Watch a folder for new files
+
+In your Docker bundle, set **OOUU_WATCH_FOLDER** in the **.env** file to the full path of a dedicated folder accessible to Docker. Save a copy of **compose.folder.yaml** as **compose.override.yaml**, then start the bundle again.
+
+Open **Repeat** on your task. Under **Watched folder**, select **Connect folder** and enter a file name or its first few letters. For example, **sales-** matches **sales-week.csv**. Select **Save file choice**. When the task repeats, oouu uses one new matching file. If there are several, open **Activity** to select one yourself. Use **Disconnect folder** to stop reading new files.
 
 ## Download a model for evaluation
 

@@ -1,6 +1,9 @@
 """Exercise a fresh Compose preview with a synthetic file and persistent state."""
 
 import argparse
+from datetime import UTC, datetime, timedelta
+import os
+from tempfile import TemporaryDirectory
 import json
 from pathlib import Path
 import re
@@ -41,9 +44,12 @@ def preview_pair(compose: list[str]) -> str:
     raise RuntimeError("The packaged browser did not start.")
 
 
-def check(bundle: Path) -> None:
+def check(bundle: Path, watched: Path | None = None) -> None:
     compose = ["docker", "compose", "--project-directory", str(bundle),
                "--project-name", f"oouu-check-{uuid4().hex[:12]}"]
+    if watched is not None:
+        compose.extend(["-f", str(bundle / "compose.yaml"), "-f", str(bundle / "compose.folder.yaml")])
+        os.environ["OOUU_WATCH_FOLDER"] = str(watched)
     try:
         subprocess.run([*compose, "up", "--detach", "--wait", "--wait-timeout", "60"], timeout=100, check=True)
         key = preview_pair(compose)
@@ -85,14 +91,55 @@ def check(bundle: Path) -> None:
         else:
             raise RuntimeError("The packaged task took too long.")
         subprocess.run([*compose, "restart", "app"], timeout=30, check=True)
-        reopened = request(path, key=preview_pair(compose))
+        restored_key = preview_pair(compose)
+        reopened = request(path, key=restored_key)
         assert reopened == record
+        if watched is not None:
+            watched_task = request("/api/tasks", key=restored_key,
+                payload=json.dumps(create).encode(), headers=headers)
+            check_watched(watched_task, restored_key)
         print("The local Compose preview ran the synthetic task and restored its results.")
     finally:
         subprocess.run([*compose, "down", "--volumes"], timeout=45, check=True)
 
 
+def check_watched(task: dict, key: str) -> None:
+    def change(path: str, data: dict) -> dict:
+        return request(path, key=key, payload=json.dumps(data).encode(),
+                       headers={"Content-Type": "application/json"})
+
+    change("/api/folder", {"action": "connect"})
+    change("/api/folder", {"action": "watch", "task": task["id"], "revision": task["revision"],
+                         "port": "orders", "prefix": "sales-"})
+    due = (datetime.now(UTC) + timedelta(minutes=1)).strftime("%H:%M")
+    change(f"/api/tasks/{task['id']}/schedule", {"action":"set", "revision":task["revision"],
+        "rule":{"repeat":{"frequency":"daily"}, "time":due, "zone":"UTC"}})
+    deadline = monotonic() + 150
+    while monotonic() < deadline:
+        runs = request("/api/activity", key=key)["runs"]
+        run = next((record for record in runs if record["task_id"] == task["id"]), None)
+        if run and run["state"] == "finished":
+            result = request(f"/api/activity/{run['id']}", key=key)
+            assert result["files"]["orders"] == "sales-week.csv"
+            assert any("MXN 3.50" in item["text"] for item in result["results"])
+            change("/api/folder", {"action":"disconnect"})
+            assert not request("/api/folder", key=key)["connected"]
+            print("The packaged scheduler ran from the explicitly granted watched folder.")
+            return
+        sleep(1)
+    raise RuntimeError("The watched folder did not supply a scheduled task.")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("bundle", type=Path)
-    check(parser.parse_args().bundle)
+    parser.add_argument("--watch", action="store_true")
+    options = parser.parse_args()
+    if options.watch:
+        with TemporaryDirectory(prefix="oouu-watch-smoke-") as directory:
+            watched = Path(directory)
+            watched.chmod(0o755)
+            (watched / "sales-week.csv").write_bytes((ROOT / "examples/sales-previous.fixture.csv").read_bytes())
+            check(options.bundle, watched)
+    else:
+        check(options.bundle)

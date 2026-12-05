@@ -187,7 +187,7 @@ package-preview-check: ## Exercise the packaged browser and the isolated spreads
 	@oouu_test_package="$$(mktemp -d)"; \
 	trap 'rm -rf -- "$$oouu_test_package"' 0; \
 	"$(PYTHON)" -B -m scripts.package_preview "$$oouu_test_package/compose" && \
-	"$(PYTHON)" -B -m scripts.check_packaged_preview "$$oouu_test_package/compose"
+	"$(PYTHON)" -B -m scripts.check_packaged_preview "$$oouu_test_package/compose" --watch
 
 docker-check:
 	@printf '%s\n' 'BLOCKED: deploy/compose.reference.yaml is a design template; release images and product services do not exist.'

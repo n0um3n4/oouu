@@ -300,3 +300,7 @@ scripts/check_packaged_preview.py
 scripts/forward_packaged_browser.py
 scripts/package_preview.py
 scripts/serve_packaged_sales.py
+deploy/watched-folder.Dockerfile
+deploy/compose.folder.yaml
+scripts/serve_watched_folder.py
+tests/test_watched_folder.py

@@ -26,10 +26,16 @@ def package(output: Path, root: Path = ROOT) -> None:
         root, dockerfile="deploy/packaged-worker.Dockerfile",
         files=(*WORKER_FILES, "scripts/serve_packaged_sales.py", "scripts/forward_packaged_browser.py"), env=environment,
     )
+    folder = build_image(
+        root, dockerfile="deploy/watched-folder.Dockerfile",
+        files=("scripts/serve_watched_folder.py",), env=environment,
+    )
     output.mkdir(parents=True, exist_ok=False)
     shutil.copyfile(root / "deploy/compose.package.yaml", output / "compose.yaml")
+    shutil.copyfile(root / "deploy/compose.folder.yaml", output / "compose.folder.yaml")
     (output / ".env").write_text(
-        f"OOUU_APP_IMAGE={app}\nOOUU_SPREADSHEET_IMAGE={spreadsheet}\n", encoding="ascii",
+        f"OOUU_APP_IMAGE={app}\nOOUU_SPREADSHEET_IMAGE={spreadsheet}\nOOUU_FOLDER_IMAGE={folder}\n",
+        encoding="ascii",
     )
 
 
