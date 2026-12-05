@@ -96,6 +96,26 @@
             </details>
           </div>
         </form>
+        <details id="task-library" class="workspace-panel">
+          <summary>Task library</summary>
+          <div class="workflow-tools">
+            <button type="button" id="show-tasks" aria-pressed="true">My tasks</button>
+            <button type="button" id="show-templates" aria-pressed="false">Templates</button>
+            <button type="button" id="task-new"><svg class="icon" aria-hidden="true"><use href="#icon-plus"></use></svg>New task</button>
+            <label>Find by name or tag <input type="search" id="task-filter"></label>
+          </div>
+          <p id="task-status" role="status"></p>
+          <ul id="task-list" class="runs"></ul>
+          <form id="task-definition" hidden>
+            <label>Task name <input id="task-title" required maxlength="80"></label>
+            <label>What does it do? <input id="task-description" maxlength="256"></label>
+            <label>Tags separated by commas <input id="task-tags" maxlength="160"></label>
+            <div class="workflow-tools">
+              <button type="submit">Save task</button>
+              <button type="submit" id="task-save-template">Save as template</button>
+            </div>
+          </form>
+        </details>
         <details id="workflow-editor" class="workspace-panel">
           <summary>Workflows</summary>
           <div class="workflow-tools">

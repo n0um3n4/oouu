@@ -7,12 +7,14 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import gifenc from "gifenc";
+import gifuct from "gifuct-js";
 import { chromium } from "playwright";
 import pngjs from "pngjs";
 import { downloadSalesDraft, readPreviewSession, root } from "./browser-preview.mjs";
 
 const { GIFEncoder, applyPalette, quantize } = gifenc;
 const { PNG } = pngjs;
+const { parseGIF, decompressFrames } = gifuct;
 const [mode, python] = process.argv.slice(2);
 assert.ok(["--write", "--check"].includes(mode) && python, "Expected --write or --check and a Python interpreter");
 const file = join(root, "docs/media/sales-import-demo.gif");
@@ -160,6 +162,31 @@ try {
 const bytes = withFingerprint(recording, digest);
 if (mode === "--write") {
   await writeFile(file, bytes);
-} else if (!(await readFile(file)).equals(bytes)) {
-  throw new Error("The README demo differs from the recorded browser flow. Run make readme-gif.");
+} else {
+  compareRecording(await readFile(file), bytes, digest);
+}
+
+function compareRecording(saved, current, digest) {
+  const message = "The README demo is out of date. Run make readme-gif.";
+  assert.ok(saved.subarray(-90).includes(Buffer.from(digest)), message);
+  if (saved.equals(current)) return;
+  const recorded = decompressFrames(parseGIF(saved), true);
+  const fresh = decompressFrames(parseGIF(current), true);
+  assert.equal(recorded.length, fresh.length, message);
+  for (const [index, frame] of fresh.entries()) {
+    const expected = recorded[index];
+    assert.deepEqual(expected.dims, frame.dims, message);
+    assert.equal(expected.delay, frame.delay, message);
+    let different = 0;
+    for (let pixel = 0; pixel < frame.patch.length; pixel += 4) {
+      if (frame.patch[pixel] !== expected.patch[pixel] ||
+          frame.patch[pixel + 1] !== expected.patch[pixel + 1] ||
+          frame.patch[pixel + 2] !== expected.patch[pixel + 2]) {
+        different += 1;
+      }
+    }
+    // Platform rasterization can change the edge pixels of a few glyphs.
+    // The source fingerprint must still match exactly.
+    assert.ok(different <= frame.patch.length / 4000, message + " Frame " + (index + 1) + ".");
+  }
 }

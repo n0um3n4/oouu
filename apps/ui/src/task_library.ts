@@ -1,0 +1,176 @@
+import { icon, iconAction } from "./icons.js";
+import type { Icon } from "./icons.js";
+import type { WorkflowEditor, WorkspaceRequest } from "./workflow_editor.js";
+
+type Definition = { title: string; description: string; tags: string[]; source: string };
+export type Task = Definition & { id: number; revision: number; template: boolean; archived: boolean; copied_from: number | null };
+type Catalog = { tasks: Task[]; templates: Task[] };
+type Starter = { title: string; source: string };
+
+function field<T extends HTMLElement>(id: string, type: { new(): T }): T {
+  const node = document.getElementById(id);
+  if (!(node instanceof type)) throw new Error("A task workspace control is missing.");
+  return node;
+}
+
+export function action(label: string, glyph: Icon, run: () => void, compact = false): HTMLButtonElement {
+  const button = document.createElement("button");
+  button.type = "button";
+  if (compact) iconAction(button, glyph, label);
+  else button.append(icon(glyph), label);
+  button.addEventListener("click", run);
+  return button;
+}
+
+export async function taskResponse<T>(response: Promise<Response>): Promise<T> {
+  const reply = await response;
+  const value = await reply.json() as T & { error?: string };
+  if (!reply.ok) throw new Error(value.error ?? "Could not open your tasks.");
+  return value;
+}
+
+export class TaskLibrary {
+  private readonly panel = field("task-library", HTMLDetailsElement);
+  private readonly list = field("task-list", HTMLElement);
+  private readonly status = field("task-status", HTMLElement);
+  private readonly filters = field("task-filter", HTMLInputElement);
+  private readonly form = field("task-definition", HTMLFormElement);
+  private readonly title = field("task-title", HTMLInputElement);
+  private readonly description = field("task-description", HTMLInputElement);
+  private readonly tags = field("task-tags", HTMLInputElement);
+  private items: Catalog = { tasks: [], templates: [] };
+  private starters: Starter[] = [];
+  private showing: "tasks" | "templates" = "tasks";
+  private editing: Task | undefined;
+
+  constructor(private readonly request: WorkspaceRequest, private readonly editor: WorkflowEditor) {
+    this.panel.addEventListener("toggle", () => {
+      if (this.panel.open) void this.perform(() => this.open());
+    });
+    for (const name of ["tasks", "templates"] as const) {
+      field("show-" + name, HTMLButtonElement).addEventListener("click", () => {
+        this.showing = name;
+        this.render();
+      });
+    }
+    field("task-new", HTMLButtonElement).addEventListener("click", () => this.edit());
+    this.filters.addEventListener("input", () => this.render());
+    this.form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const template = (event.submitter as HTMLElement | null)?.id === "task-save-template";
+      void this.perform(() => this.save(template));
+    });
+  }
+
+  async refresh() {
+    this.items = await taskResponse<Catalog>(this.request("/api/tasks"));
+    this.render();
+  }
+
+  perform(change: () => Promise<void>): Promise<void> {
+    return change().catch((error: unknown) => {
+      this.status.textContent = error instanceof Error ? error.message : "Could not complete the change.";
+    });
+  }
+
+  private async open() {
+    if (this.starters.length === 0) {
+      const catalog = await taskResponse<{ templates: Starter[] }>(this.request("/api/workflows"));
+      this.starters = catalog.templates;
+    }
+    await this.refresh();
+  }
+
+  private edit(task?: Task) {
+    this.editing = task;
+    this.title.value = task?.title ?? "";
+    this.description.value = task?.description ?? "";
+    this.tags.value = task?.tags.join(", ") ?? "";
+    this.form.hidden = false;
+    this.title.focus();
+    void this.perform(() => task ? this.editor.openSource(task.source) : this.editor.open());
+  }
+
+  private async save(template: boolean) {
+    const { source } = await this.editor.validateGraph();
+    const definition = {
+      title: this.title.value, description: this.description.value,
+      tags: this.tags.value.split(",").map((tag) => tag.trim()).filter(Boolean), source,
+    };
+    const edit = this.editing;
+    await taskResponse(this.request("/api/tasks", edit && !template
+      ? { action: "update", id: edit.id, expected: edit.revision, definition }
+      : { action: "create", definition, template }));
+    this.form.hidden = true;
+    this.showing = template || (edit?.template ?? false) ? "templates" : "tasks";
+    this.status.textContent = template ? "Template saved." : "Task saved.";
+    await this.refresh();
+  }
+
+  private async useStarter(starter: Starter) {
+    await taskResponse(this.request("/api/tasks", { action: "create", template: false,
+      definition: { ...starter, description: "", tags: ["Sales"] } }));
+    this.showing = "tasks";
+    this.status.textContent = "Task added.";
+    await this.refresh();
+  }
+
+  private async copy(task: Task, template: boolean) {
+    await taskResponse(this.request("/api/tasks", { action: "copy", id: task.id, template }));
+    this.showing = template ? "templates" : "tasks";
+    this.status.textContent = template ? "Template saved." : "Copy added.";
+    await this.refresh();
+  }
+
+  private render() {
+    const query = this.filters.value.trim().toLowerCase();
+    const tasks = this.items[this.showing].filter((item) =>
+      [item.title, item.description, ...item.tags].some((text) => text.toLowerCase().includes(query)));
+    field("show-tasks", HTMLButtonElement).setAttribute("aria-pressed", String(this.showing === "tasks"));
+    field("show-templates", HTMLButtonElement).setAttribute("aria-pressed", String(this.showing === "templates"));
+    this.list.replaceChildren(...tasks.map((task) => this.card(task)));
+    if (this.showing === "templates") {
+      for (const starter of this.starters.filter((item) => item.title.toLowerCase().includes(query))) {
+        const card = document.createElement("li");
+        const title = document.createElement("strong");
+        title.textContent = starter.title;
+        card.append(title, action("Use template", "plus", () => void this.perform(() => this.useStarter(starter))));
+        this.list.append(card);
+      }
+    }
+    if (!this.list.childElementCount) {
+      const empty = document.createElement("li");
+      empty.textContent = query ? "No matching tasks." : "Choose a template or save a workflow as a task.";
+      this.list.append(empty);
+    }
+  }
+
+  private card(task: Task) {
+    const card = document.createElement("li");
+    const title = document.createElement("strong");
+    title.textContent = task.title;
+    const details = document.createElement("span");
+    details.textContent = task.description || task.tags.join(" · ");
+    if (task.description && task.tags.length) details.textContent += " · " + task.tags.join(" · ");
+    const tools = document.createElement("div");
+    tools.className = "workflow-tools";
+    tools.append(
+      action(task.template ? "Use template" : "Make a copy", "document-duplicate",
+        () => void this.perform(() => this.copy(task, false))),
+      action("Edit", "code-bracket", () => this.edit(task)),
+      action("Save as template", "plus", () => void this.perform(() => this.copy(task, true))),
+      action("Archive", "x-mark", () => void this.perform(async () => {
+        await taskResponse(this.request("/api/tasks", { action: "archive", id: task.id }));
+        this.status.textContent = "Task archived.";
+        await this.refresh();
+      })),
+    );
+    card.append(title, details, tools);
+    if (task.copied_from !== null) {
+      const source = document.createElement("small");
+      source.textContent = "Copied from a saved task or template.";
+      card.append(source);
+    }
+    return card;
+  }
+}

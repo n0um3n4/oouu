@@ -44,7 +44,7 @@ async function stallRun(t, directory) {
 
 async function collectApplicationCoverage(page, origin, report) {
   const entries = await page.coverage.stopJSCoverage();
-  for (const script of ["app.js", "model_downloads.js", "icons.js", "workflow_editor.js"]) {
+  for (const script of ["app.js", "model_downloads.js", "icons.js", "workflow_editor.js", "task_library.js"]) {
     const entry = entries.find(({ url }) => url === `${origin}/${script}`);
     assert.ok(entry?.source, `Chromium did not report ${script}`);
     const converter = v8ToIstanbul(join(dist, script), 0, { source: entry.source });
@@ -616,6 +616,24 @@ test("Chromium pairs, reviews, cancels and safely recovers from errors", { timeo
   await demoPage.getByLabel("Step", { exact: true }).selectOption("sales.summarize");
   await demoPage.getByRole("button", { name: "Add step" }).click();
   await demoPage.getByRole("button", { name: "Add result" }).click();
+  await demoPage.getByText("Task library", { exact: true }).click();
+  await demoPage.getByRole("button", { name: "Templates", exact: true }).click();
+  const starters = demoPage.locator("#task-list");
+  await starters.getByRole("listitem").filter({ hasText: "Sales report and email draft" }).getByRole("button", { name: "Use template" }).click();
+  await demoPage.getByText("Task added.", { exact: true }).waitFor();
+  await demoPage.getByLabel("Find by name or tag").fill("Sales");
+  await starters.getByRole("button", { name: "Make a copy" }).click();
+  await demoPage.getByText("Copy added.", { exact: true }).waitFor();
+  const copy = starters.getByRole("listitem").filter({ hasText: "Copy of Sales report and email draft" });
+  await copy.getByRole("button", { name: "Save as template" }).click();
+  await demoPage.getByText("Template saved.", { exact: true }).waitFor();
+  await demoPage.getByRole("button", { name: "My tasks", exact: true }).click();
+  await copy.getByRole("button", { name: "Edit", exact: true }).click();
+  await demoPage.getByLabel("Tags separated by commas").fill("Sales, Weekly");
+  await demoPage.getByRole("button", { name: "Save task", exact: true }).click();
+  await demoPage.getByText("Task saved.", { exact: true }).waitFor();
+  await demoPage.getByLabel("Find by name or tag").fill("Weekly");
+  assert.equal(await starters.getByRole("listitem").count(), 1);
   await collectApplicationCoverage(demoPage, demo.origin, report);
   await demo.stop();
   const restored = execFileSync(fixture, ["copy-state", stateDirectory, directory], {

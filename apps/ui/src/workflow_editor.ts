@@ -80,7 +80,13 @@ export class WorkflowEditor {
     }));
   }
 
+  async open() {
+    if (!this.catalog) await this.prepare();
+    this.panel.open = true;
+  }
+
   async openSource(source: string) {
+    await this.open();
     this.source.value = source;
     await this.validate({ source });
   }
@@ -108,7 +114,7 @@ export class WorkflowEditor {
       option(String(index), item.title)));
     this.taskChoice.replaceChildren(...this.catalog.operations.map((op) => option(op.op, op.label)));
     const first = this.catalog.templates[0];
-    if (!this.graph && first) await this.openSource(first.source);
+    if (!this.graph && first) await this.validate({ source: first.source });
   }
 
   private async perform(action: () => Promise<void>) {
