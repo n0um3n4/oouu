@@ -8,7 +8,25 @@ See where your money went, plan the week, or turn a spreadsheet into a report yo
 
 ## Start oouu
 
-The preview is for 64-bit Linux PCs (Intel or AMD). If you have the oouu bundle, start Docker and open a terminal in the oouu folder. [Install Docker](https://docs.docker.com/engine/install/) · [Install Docker Compose](https://docs.docker.com/compose/install/linux/)
+The preview is for 64-bit Linux PCs (Intel or AMD). Set up Docker and Docker Compose before opening oouu. [Install Docker](https://docs.docker.com/engine/install/) · [Install Docker Compose](https://docs.docker.com/compose/install/linux/)
+
+<details>
+<summary>Install a release from GitHub</summary>
+
+For a published release, save the project's trusted signing file as `oouu-release-signers` in a new folder. With curl and OpenSSH installed, open a terminal in that folder and paste this command.
+
+```sh
+curl -q -fsSL --proto '=https' --proto-redir '=https' \
+  https://raw.githubusercontent.com/n0um3n4/oouu/d5c38fbec61adf340c11971bf2b1673dc10e1991/deploy/install-oouu \
+  -o ./install-oouu &&
+  bash ./install-oouu --github ./oouu-release-signers "$HOME/oouu"
+```
+
+The command verifies the download and puts oouu in your home folder. [GitHub Releases](https://github.com/n0um3n4/oouu/releases)
+
+</details>
+
+Start Docker, open a terminal in the oouu folder, and run this command.
 
 ```sh
 ./start-oouu
