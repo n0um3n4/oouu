@@ -7,23 +7,91 @@ fail() {
     exit 1
 }
 
-[ "$#" -eq 4 ] || fail 'Usage: install-oouu TRUSTED_SIGNERS ARCHIVE SIGNATURE NEW_FOLDER'
+oouu_usage='Usage: install-oouu TRUSTED_SIGNERS ARCHIVE SIGNATURE NEW_FOLDER
+       install-oouu --github TRUSTED_SIGNERS NEW_FOLDER [TAG]'
+oouu_github=no
+oouu_expected_version=
+case "${1:-}" in
+    -h|--help)
+        printf '%s\n' "$oouu_usage"
+        exit 0
+        ;;
+    --github)
+        [ "$#" -eq 3 ] || [ "$#" -eq 4 ] || fail "$oouu_usage"
+        oouu_github=yes
+        oouu_signers=$2
+        oouu_destination=$3
+        oouu_tag=${4:-}
+        ;;
+    *)
+        [ "$#" -eq 4 ] || fail "$oouu_usage"
+        oouu_signers=$1
+        oouu_destination=$4
+        ;;
+esac
+
 [ "$(uname -s):$(uname -m)" = Linux:x86_64 ] || fail 'Use a Linux x86-64 computer for this release.'
 command -v ssh-keygen >/dev/null 2>&1 || fail 'Install your system OpenSSH client to verify the release.'
-[ -f "$1" ] && [ -f "$2" ] && [ -f "$3" ] || fail 'Choose the trusted signer list, release archive and detached signature.'
-[ ! -e "$4" ] && [ ! -L "$4" ] || fail 'Choose a new installation folder.'
-oouu_parent=$(CDPATH='' cd -- "$(dirname -- "$4")" && pwd -P) || fail 'Choose an existing parent folder.'
-oouu_destination=$oouu_parent/$(basename -- "$4")
+[ -f "$oouu_signers" ] && [ -r "$oouu_signers" ] || fail 'Choose a readable trusted signer list.'
+[ ! -e "$oouu_destination" ] && [ ! -L "$oouu_destination" ] || fail 'Choose a new installation folder.'
+oouu_parent=$(CDPATH='' cd -- "$(dirname -- "$oouu_destination")" && pwd -P) ||
+    fail 'Choose an existing parent folder.'
+oouu_destination=$oouu_parent/$(basename -- "$oouu_destination")
 oouu_staging=$(mktemp -d "$oouu_parent/.oouu-install.XXXXXXXX")
 trap 'rm -rf -- "$oouu_staging"' EXIT
 trap 'exit 1' HUP INT TERM
 
-[ "$(stat -c %s -- "$2")" -le 2147483648 ] && [ "$(stat -c %s -- "$3")" -le 16384 ] ||
-    fail 'The archive or signature exceeds the release size limit.'
-cp -- "$2" "$oouu_staging/release.tar.gz"
-cp -- "$3" "$oouu_staging/release.sig"
+oouu_max_archive=2147483648
+oouu_max_signature=16384
 oouu_archive=$oouu_staging/release.tar.gz
-if ! ssh-keygen -Y verify -I oouu-release -n oouu-release-v1 -f "$1" -s "$oouu_staging/release.sig" \
+oouu_signature=$oouu_staging/release.sig
+
+check_sizes() {
+    [ "$(stat -c %s -- "$1")" -le "$oouu_max_archive" ] &&
+        [ "$(stat -c %s -- "$2")" -le "$oouu_max_signature" ] ||
+        fail 'The archive or signature exceeds the release size limit.'
+}
+
+github_request() {
+    curl --disable --fail --silent --show-error --location --max-redirs 5 \
+        --proto '=https' --proto-redir '=https' --connect-timeout 10 "$@"
+}
+
+if [ "$oouu_github" = yes ]; then
+    command -v curl >/dev/null 2>&1 || fail 'Install curl to download oouu from GitHub.'
+    oouu_releases=https://github.com/n0um3n4/oouu/releases
+    if [ -z "$oouu_tag" ]; then
+        oouu_tag_url=$(github_request --head --max-time 30 --output /dev/null \
+            --write-out '%{url_effective}' "$oouu_releases/latest") ||
+            fail 'Could not find the latest oouu release on GitHub.'
+        case "$oouu_tag_url" in
+            "$oouu_releases/tag/"*) oouu_tag=${oouu_tag_url#"$oouu_releases/tag/"} ;;
+            *) fail 'Could not find the latest oouu release on GitHub.' ;;
+        esac
+    fi
+    oouu_expected_version=${oouu_tag#v}
+    case "$oouu_expected_version" in
+        ''|*[!0123456789.rc-]*) fail 'Choose a valid release tag, such as v1.0.0.' ;;
+    esac
+    [ "${#oouu_expected_version}" -le 32 ] &&
+        printf '%s\n' "$oouu_expected_version" |
+            LC_ALL=C grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-rc\.[1-9][0-9]*)?$' ||
+        fail 'Choose a valid release tag, such as v1.0.0.'
+    oouu_asset=$oouu_releases/download/$oouu_tag/oouu-$oouu_expected_version-linux-x86_64.tar.gz
+    printf 'Downloading oouu %s from GitHub.\n' "$oouu_expected_version"
+    github_request --max-time 60 --max-filesize "$oouu_max_signature" --output "$oouu_signature" "$oouu_asset.sig" ||
+        fail 'Could not download the release signature from GitHub.'
+    github_request --max-time 900 --max-filesize "$oouu_max_archive" --output "$oouu_archive" "$oouu_asset" ||
+        fail 'Could not download the Linux bundle from GitHub.'
+    check_sizes "$oouu_archive" "$oouu_signature"
+else
+    [ -f "$2" ] && [ -f "$3" ] || fail 'Choose the release archive and detached signature.'
+    check_sizes "$2" "$3"
+    cp -- "$2" "$oouu_archive"
+    cp -- "$3" "$oouu_signature"
+fi
+
+if ! ssh-keygen -Y verify -I oouu-release -n oouu-release-v1 -f "$oouu_signers" -s "$oouu_signature" \
     < "$oouu_archive" > /dev/null 2>&1; then
     fail 'The release signature failed verification. Check the archive and trusted signer list.'
 fi
@@ -48,7 +116,10 @@ tar -xzf "$oouu_archive" --no-same-owner --no-same-permissions -C "$oouu_staging
 (cd "$oouu_staging/bundle" && sha256sum --check --strict --status SHA256SUMS) ||
     fail 'The extracted files failed the release checksum check.'
 [ -x "$oouu_staging/bundle/start-oouu" ] || fail 'The release launcher is missing execute permission.'
+oouu_version=$(cat "$oouu_staging/bundle/VERSION")
+[ -z "$oouu_expected_version" ] || [ "$oouu_version" = "$oouu_expected_version" ] ||
+    fail 'The signed bundle version does not match the GitHub release tag.'
 
 mv -T --no-clobber -- "$oouu_staging/bundle" "$oouu_destination"
 [ ! -e "$oouu_staging/bundle" ] || fail 'The destination already exists.'
-printf 'Installed verified oouu %s in %s\n' "$(cat "$oouu_destination/VERSION")" "$oouu_destination"
+printf 'Installed verified oouu %s in %s\n' "$oouu_version" "$oouu_destination"

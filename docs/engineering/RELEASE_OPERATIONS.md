@@ -56,6 +56,11 @@ downloaded separately. Run `install-oouu TRUSTED_SIGNERS ARCHIVE SIGNATURE NEW_F
 before launching the app. Verify with a test key in development.
 [Release archive decision](../adrs/ADR-018.md)
 
+For GitHub downloads, attach the original archive and its `.sig` to a release
+whose tag matches the bundle version, with an optional `v` prefix. Run
+`bash deploy/install-oouu --github TRUSTED_SIGNERS NEW_FOLDER [TAG]` to download
+and install the signed bundle. Omit the tag to use GitHub's latest release.
+
 Do not bundle model weights by default. A reviewed catalog carries source, license, immutable revision, hashes, quantization/template provenance, measured qualification and minimum tested resource profile. A public URL alone does not authorize redistribution or commercial use. If redistributing a model later, record the explicit license basis and required notices.
 
 Include a manifest of tested runtime prerequisite versions and an upgrade policy. Dependency updates are deliberate changes with compatibility/evaluation tests. Running workflows remain pinned to compiled ordered fallback chains; each selected attempt profile is recorded and re-admitted before escalation. Profiles outside the chain require a revised plan. Do not fetch mutable latest versions during startup or an offline workflow.

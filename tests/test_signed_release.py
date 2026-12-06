@@ -1,9 +1,11 @@
 """Check offline signing and installation with disposable release keys."""
 
+from contextlib import redirect_stderr, redirect_stdout
 import io
 import json
-from contextlib import redirect_stderr, redirect_stdout
+import os
 from pathlib import Path
+import shutil
 import subprocess
 import tarfile
 from tempfile import TemporaryDirectory
@@ -15,6 +17,32 @@ from scripts.package_preview import write_bundle_manifest
 from scripts.package_release import NAMESPACE, PAYLOAD, main, package_release, validate_bundle
 
 
+GITHUB_RELEASES = "https://github.com/n0um3n4/oouu/releases"
+CURL = """#!/usr/bin/env python3
+import json
+from pathlib import Path
+import shutil
+import sys
+
+args = sys.argv[1:]
+with Path("curl-requests.jsonl").open("a", encoding="ascii") as log:
+    print(json.dumps(args), file=log)
+base = "https://github.com/n0um3n4/oouu/releases"
+url = args[-1]
+if url == base + "/latest":
+    if not Path("latest-url").is_file():
+        sys.exit(22)
+    sys.stdout.write(Path("latest-url").read_text(encoding="ascii"))
+elif url.startswith(base + "/download/"):
+    asset = Path("downloads") / url.removeprefix(base + "/download/")
+    if not asset.is_file():
+        sys.exit(22)
+    shutil.copyfile(asset, args[args.index("--output") + 1])
+else:
+    sys.exit(2)
+"""
+
+
 class SignedReleaseTests(unittest.TestCase):
     def setUp(self) -> None:
         temporary = TemporaryDirectory(prefix="oouu-release-test-")
@@ -24,7 +52,11 @@ class SignedReleaseTests(unittest.TestCase):
         self.bundle.mkdir()
         for name in PAYLOAD:
             (self.bundle / name).write_text(f"synthetic {name}\n", encoding="ascii")
-        write_bundle_manifest(self.bundle, ROOT, {
+        self.version = "1.2.3"
+        manifest_source = self.folder / "crates" / "api"
+        manifest_source.mkdir(parents=True)
+        (manifest_source / "Cargo.toml").write_text(f'[package]\nversion = "{self.version}"\n', encoding="ascii")
+        write_bundle_manifest(self.bundle, self.folder, {
             name: "sha256:" + str(index) * 64
             for index, name in enumerate(("app", "spreadsheet", "folder", "models"))
         })
@@ -49,6 +81,102 @@ class SignedReleaseTests(unittest.TestCase):
     def install(self, archive: Path, signature: Path) -> subprocess.CompletedProcess:
         return subprocess.run([ROOT / "deploy/install-oouu", self.signers, archive, signature, self.destination],
                               timeout=15, check=False, capture_output=True, text=True)
+
+    def serve_release(self, tag: str, archive: Path, signature: Path) -> None:
+        files = self.folder / "downloads" / tag
+        files.mkdir(parents=True)
+        name = f"oouu-{tag.removeprefix('v')}-linux-x86_64.tar.gz"
+        shutil.copyfile(archive, files / name)
+        shutil.copyfile(signature, files / f"{name}.sig")
+
+    def install_from_github(self, *tag: str) -> subprocess.CompletedProcess:
+        curl = self.folder / "curl"
+        curl.write_text(CURL, encoding="ascii")
+        curl.chmod(0o700)
+        return subprocess.run(
+            ["bash", ROOT / "deploy/install-oouu", "--github", self.signers, self.destination, *tag],
+            cwd=self.folder, env={"PATH": str(self.folder) + os.pathsep + os.defpath},
+            timeout=15, check=False, capture_output=True, text=True,
+        )
+
+    def requests(self) -> list[list[str]]:
+        log = self.folder / "curl-requests.jsonl"
+        return [json.loads(line) for line in log.read_text(encoding="ascii").splitlines()] if log.exists() else []
+
+    def test_installs_the_latest_pinned_github_release(self) -> None:
+        archive, signature = self.prepare()
+        tag = f"v{self.version}"
+        self.serve_release(tag, archive, signature)
+        (self.folder / "latest-url").write_text(f"{GITHUB_RELEASES}/tag/{tag}", encoding="ascii")
+
+        result = self.install_from_github()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(f"Installed verified oouu {self.version}", result.stdout)
+        self.assertEqual((self.destination / "images.tar").read_bytes(), (self.bundle / "images.tar").read_bytes())
+        asset = f"{GITHUB_RELEASES}/download/{tag}/{archive.name}"
+        requests = self.requests()
+        self.assertEqual([args[-1] for args in requests], [f"{GITHUB_RELEASES}/latest", f"{asset}.sig", asset])
+        self.assertIn("--head", requests[0])
+        for args in requests:
+            self.assertEqual(args[0], "--disable")
+            self.assertEqual(args[args.index("--proto") + 1], "=https")
+            self.assertEqual(args[args.index("--proto-redir") + 1], "=https")
+        self.assertEqual(requests[1][requests[1].index("--max-filesize") + 1], "16384")
+        self.assertEqual(requests[2][requests[2].index("--max-filesize") + 1], "2147483648")
+
+        self.assertNotEqual(self.install_from_github().returncode, 0)
+        self.assertEqual(self.requests(), requests)
+        self.assertFalse(list(self.folder.glob(".oouu-install.*")))
+
+    def test_installs_an_explicit_tag_without_looking_up_latest(self) -> None:
+        archive, signature = self.prepare()
+        self.serve_release(self.version, archive, signature)
+        result = self.install_from_github(self.version)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        asset = f"{GITHUB_RELEASES}/download/{self.version}/{archive.name}"
+        self.assertEqual([args[-1] for args in self.requests()], [f"{asset}.sig", asset])
+
+    def test_rejects_github_release_failures_without_installing(self) -> None:
+        unavailable = self.install_from_github()
+        self.assertNotEqual(unavailable.returncode, 0)
+        self.assertIn("Could not find the latest oouu release", unavailable.stderr)
+        (self.folder / "latest-url").write_text("https://example.invalid/tag/v1.2.3", encoding="ascii")
+        rejected = self.install_from_github()
+        self.assertNotEqual(rejected.returncode, 0)
+        self.assertIn("Could not find the latest oouu release", rejected.stderr)
+        self.assertEqual([args[-1] for args in self.requests()], [f"{GITHUB_RELEASES}/latest"] * 2)
+        for tag in ("../../bundle", "v1.2.3\n1.2.4", "v01.2.3"):
+            with self.subTest(tag=tag):
+                rejected = self.install_from_github(tag)
+                self.assertNotEqual(rejected.returncode, 0)
+                self.assertIn("Choose a valid release tag", rejected.stderr)
+        self.assertEqual(len(self.requests()), 2)
+        self.assertFalse(self.destination.exists())
+        self.assertFalse(list(self.folder.glob(".oouu-install.*")))
+
+    def test_rejects_a_missing_tampered_or_mislabeled_github_asset(self) -> None:
+        archive, signature = self.prepare()
+        tag = "v9.0.0"
+        self.serve_release(tag, archive, signature)
+        files = self.folder / "downloads" / tag
+        asset = files / "oouu-9.0.0-linux-x86_64.tar.gz"
+        mislabeled = self.install_from_github(tag)
+        self.assertNotEqual(mislabeled.returncode, 0)
+        self.assertIn("does not match the GitHub release tag", mislabeled.stderr)
+        asset.write_bytes(asset.read_bytes() + b"changed")
+        tampered = self.install_from_github(tag)
+        self.assertNotEqual(tampered.returncode, 0)
+        self.assertIn("signature failed verification", tampered.stderr)
+        asset.unlink()
+        missing_archive = self.install_from_github(tag)
+        self.assertNotEqual(missing_archive.returncode, 0)
+        self.assertIn("Could not download the Linux bundle", missing_archive.stderr)
+        (files / f"{asset.name}.sig").unlink()
+        missing_signature = self.install_from_github(tag)
+        self.assertNotEqual(missing_signature.returncode, 0)
+        self.assertIn("Could not download the release signature", missing_signature.stderr)
+        self.assertFalse(self.destination.exists())
+        self.assertFalse(list(self.folder.glob(".oouu-install.*")))
 
     def test_verifies_and_installs_only_the_signed_files(self) -> None:
         (self.bundle / "local-state").write_text("synthetic state", encoding="ascii")
