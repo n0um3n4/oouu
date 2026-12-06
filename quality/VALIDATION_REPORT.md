@@ -37,6 +37,44 @@ imports and repeats. Cargo Audit reported zero vulnerabilities and zero
 warnings for the migrated lockfile. Tests covered daylight-saving changes,
 leap seconds, saved repeats, and the browser flows. [Time-zone decision](../docs/adrs/ADR-019.md)
 
+### Source verification after stabilization fixes
+
+Idle dispatch now checks for pending work before taking a SQLite write lock.
+A regression test holds a write transaction on a second connection and checks
+that idle demo, task, and schedule dispatch can all return. The Chromium
+harness stops its services before removing the temporary journal.
+The Rust workspace reached 96.58% line coverage, with 90.64% branch coverage
+in both core and API. Chromium reached 94.68% line and 99.09% branch coverage.
+
+`make package-preview-check` rebuilt source at `305ec44` on Kali Linux
+x86-64 with Docker 28.5.2+dfsg4 and Compose 5.1.3. It installed the disposable
+signed bundle, verified a synthetic import totaling MXN 3.50, reopened the
+result after restart, and ran a repeat from the connected watched folder.
+The optional model downloader returned the two catalog candidates. A fresh
+workspace restored the saved report from the stopped-state backup.
+
+### Container advisory review
+
+The high findings in the candidate's image scans cover 11 distinct advisories
+across six Debian source packages. The rebuilt images reproduced those
+findings using the same advisory database snapshot. The runtime review used
+the image IDs in the signed manifest and the fixed Compose entrypoints.
+Each service runs as UID 10001 with a read-only root, dropped capabilities,
+and privilege gain disabled.
+
+| Source package | Candidate runtime exposure |
+| --- | --- |
+| util-linux | The images contain mount and namespace utilities. The model downloader invokes a fixed `setpriv` command for child cleanup. The Compose launcher starts services directly with their designated entrypoints. [Debian util-linux tracker](https://security-tracker.debian.org/tracker/source-package/util-linux) |
+| acl | `libacl1` is installed. The worker uses bounded file and socket access under its service UID. The Rust app's dynamic links are the C runtime, math, and GCC support libraries. [Debian ACL advisory](https://security-tracker.debian.org/tracker/CVE-2026-54369) |
+| ncurses | The image probe found `infocmp`. The browser and worker entrypoints use the documented web and socket interfaces. [Debian ncurses advisory](https://security-tracker.debian.org/tracker/CVE-2025-69720) |
+| perl | The images provide a Perl interpreter. The service entrypoints are the Rust app and Python workers. The advisory concerns Perl's `Archive::Tar` module. [Debian Perl advisory](https://security-tracker.debian.org/tracker/CVE-2026-9538) |
+| sqlite3 | The Python images expose system SQLite 3.46.1 through the Python standard library. The packaged services delegate the journal to the Rust app, which bundles SQLite 3.54.1. [Debian SQLite tracker](https://security-tracker.debian.org/tracker/source-package/sqlite3) |
+| systemd | The images contain systemd and udev libraries. The advisory applies to `systemd-homed`. Compose starts the app and workers using Docker's init process. [Debian systemd advisory](https://security-tracker.debian.org/tracker/CVE-2026-16742) |
+
+The advisory reports remain part of the release evidence for the owner's
+decision on residual exposure. Review and rescan the bundle selected for
+publication.
+
 ### Local model comparison
 
 Each profile completed three repeats of eight synthetic held-out cases per
@@ -52,10 +90,22 @@ waited child process.
 The Qwen3 comparison used the ggml-org revision
 `daeb8e2d528a760970442092f6bf1e55c3b659eb` and SHA-256
 `d2387ca2dbfee2ffabce7120d3770dadca0b293052bc2f0e138fdc940d9bc7b5`.
-It still guessed on a Spanish case that required abstention. These results
-cover column mapping. Production agent workflows require a supervised
-runtime and role and full-workflow qualification.
+The repository benchmark rerun reproduced the raw grades in both languages.
+The offline audit recomputed all three passes and found one guessed answer on
+a Spanish case that required abstention in every pass.
 [Pinned comparison model](https://huggingface.co/ggml-org/Qwen3-1.7B-GGUF/blob/daeb8e2d528a760970442092f6bf1e55c3b659eb/Qwen3-1.7B-Q4_K_M.gguf)
+
+The guarded run checked the same header evidence before each model call.
+Each held-out pass called the model for one case per language and produced
+one checked suggestion. It withheld suggestions for the other seven cases,
+including the ambiguous Spanish case. Each language had three correct
+abstentions and four withheld answers for fields outside the header policy.
+The first guarded English run reached the 40-second deadline during
+the Docker build. The retry staged the verified assets in memory and
+completed all passes with the 40-second per-call limit. These results cover
+the scoped header check and suggestions. Production agent workflows require
+a supervised runtime and role and full-workflow qualification.
+[Guarded evaluation command](../docs/DEVELOPER_WORKFLOW.md#prerequisites-and-commands)
 
 ### Real-user pilot
 
