@@ -84,13 +84,11 @@ The pinned 1.5B reference candidate reproduced 17 of 20 correct, including 7 of 
 
 The benchmark can repeat the held-out cases with the same pinned artifacts, prompts, and grammars. It records a digest of the exact inputs and identifies cases whose graded results vary across passes. [Preview validation](../quality/VALIDATION_REPORT.md)
 
-The separate Spanish column-mapping corpus covers 20 synthetic cases. The 0.5B and 1.5B profiles scored 2 and 5 of 8 held-out cases on both passes. Each profile selected a column on all three held-out cases that required abstention. [Preview validation](../quality/VALIDATION_REPORT.md)
-
 The guided sales fixture shows candidate proposals backed by a unique header match and requires the operator to confirm the amount column. The benchmark measures the same check for order ID, currency, and sale amount separately from raw model scores. [Preview validation](../quality/VALIDATION_REPORT.md)
 
 The offline benchmark audit checks saved records against pinned inputs and recalculates each held-out grade. It reports guesses on cases that require abstention and identifies missing pins in historical evidence. [Model evidence check](DEVELOPER_WORKFLOW.md#review-model-benchmark-evidence)
 
-The four current Linux CPU reports cover both pinned candidates in English and Spanish with three held-out passes per candidate and language. The matrix audit verifies all four records. Both candidates repeatedly selected columns where the cases required abstention and remain evaluation candidates. [Recorded CPU matrix](../quality/VALIDATION_REPORT.md#pinned-linux-cpu-evaluations)
+The release matrix verifies the two saved English Linux CPU reports, with three held-out passes per catalog candidate. Both candidates repeatedly selected columns where the cases required abstention and remain evaluation candidates. [Recorded CPU matrix](../quality/VALIDATION_REPORT.md#pinned-linux-cpu-evaluations)
 
 The Linux CPU evaluation records byte limits for completion text and diagnostics and stops the completion process group if a stream exceeds its limit or the deadline expires. The evaluator loads private copies of the archive and model after verifying their sizes and digests. Each completion enters a fresh network namespace, including when launched by the direct evaluation and guided demo commands. A running backend exits if its evaluator dies. The next evaluation using the same temporary location reclaims abandoned managed workspaces and preserves those with active leases. [Preview validation](../quality/VALIDATION_REPORT.md)
 
@@ -134,7 +132,7 @@ uses checked, deterministic steps. [Using oouu](../README.md)
 
 Both pinned model candidates guessed on missing or ambiguous evidence in each
 held-out repeat. Building a verified workflow with two local AI roles requires
-passing the bilingual role and full-workflow evaluations. Clean-host
+passing the English role and full-workflow evaluations. Clean-host
 installation, update and rollback evidence still controls production
 distribution. [Model evidence](../quality/model-eval)
 

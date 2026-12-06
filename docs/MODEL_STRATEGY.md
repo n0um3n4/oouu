@@ -42,7 +42,7 @@ Alternative cards can say Small / Balanced / Higher quality, but these are relat
 
 ## 5. Capability qualification
 
-Test models for the actual workflow: choose among permitted tools, construct schema-valid arguments, map columns, abstain when evidence is missing, preserve currency distinctions, use citations/artifact references, resist instructions embedded in data, and draft a faithful summary of provided deterministic results. Evaluate English and Spanish as the first localization lanes, with further languages added through demand and qualified fixtures.
+Evaluate English workflows for version 1.0. Test each model's tool selection, schema-valid arguments, column mapping, abstention when evidence is missing, handling of currencies, use of source references, response to instructions embedded in data, and faithful summaries of deterministic results.
 
 Tool-calling quality depends on model, template, engine, and sampling configuration. llama.cpp documents model-specific templates and differences in native/generic tool support [S02]. Grammar-constrained output can help syntax; it does not guarantee a correct decision. A model that emits valid JSON but repeatedly chooses the wrong column fails qualification.
 

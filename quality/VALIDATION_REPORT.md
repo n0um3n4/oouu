@@ -117,6 +117,12 @@ GitHub Releases as the download channel.
 
 ### Stable release decision
 
+The release owner scoped version 1.0 to English-speaking users. The release
+matrix audits the English reports and the role and workflow evaluations use
+English. In the English column-mapping tests, Qwen3 scored 8 of 8 on each
+held-out pass. Both catalog candidates guessed on an English case where
+abstention was required.
+
 The candidate remains at release-candidate status. Production publication
 requires the owner's release signing identity and review of the applicable
 supply-chain findings. Production agent workflows still require supervised
@@ -228,7 +234,7 @@ On 2026-12-05, each run verified the pinned llama.cpp and GGUF bytes and complet
 | 1.5B | English | 17/20 | 7/8 | 1/3 | 174.449 s | 1,814,668 KiB | [English report](model-eval/1.5b-en.json) |
 | 1.5B | Spanish | 14/20 | 5/8 | 3/3 | 238.129 s | 1,828,080 KiB | [Spanish report](model-eval/1.5b-es.json) |
 
-The matrix audit verified current input pins and grades for all four reports. Held-out observations stayed identical across the three passes of each run. Header review applied to 46 of the 144 trials, including repeats. Within that subset it withheld all 18 wrong proposals and retained all 22 correct ones. Both profiles remain evaluation candidates.
+The original evidence audit verified current input pins and grades for all four reports. The version 1.0 release matrix checks the two English reports. Held-out observations stayed identical across the three passes of each run. Header review applied to 46 of the 144 historical trials, including repeats. Within that subset it withheld all 18 wrong proposals and retained all 22 correct ones. Both profiles remain evaluation candidates.
 
 On the same host, the guided 0.5B fixture offered the supported amount header and produced an exact MXN 10.00 total and unsent draft after confirmation. A second run declined confirmation and produced no preview. The CPU isolation check passed namespace, evaluator-termination and workspace recovery scenarios.
 

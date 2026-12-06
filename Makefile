@@ -24,7 +24,7 @@ help: ## Show implemented blueprint commands and future-runtime boundaries.
 	  'Check CPU evaluation isolation and recovery: cpu-isolation-check' \
 	  'Measure the pinned Linux CPU candidate: model-candidate-benchmark' \
 	  'Run model-evidence-check to audit saved benchmark JSON from stdin' \
-	  'Audit saved reports for both candidates and languages: python3 -m scripts.audit_sales_mapping --matrix REPORT ...' \
+	  'Audit English reports for both candidates: python3 -m scripts.audit_sales_mapping --matrix REPORT ...' \
 	  'Future implementation gates: runtime-check worker-check ui-check benchmark docker-check' \
 	  'The Rust fixture driver runs the bundled sales demo. Product runtime gates remain separate.'
 

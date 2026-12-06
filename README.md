@@ -1,6 +1,6 @@
 <img align-center style="margin:0 auto;" src="apps/ui/brand.png" alt="oouu" width="110" height="110">
 
-oouu runs on your computer and opens in your usual browser. Check your spending, plan the family week, or prepare reports and drafts from your own files. Try a bundled example to get started.
+oouu runs on your computer and opens in your usual browser. The app and bundled examples are in English. Check your spending, plan the family week, or prepare reports and drafts from your own files. Try a bundled example to get started.
 
 ![oouu totals the sample sales file at MXN 3.50, opens the email draft, connects workflow steps, and sets up a repeat.](docs/media/sales-import-demo.gif)
 
@@ -127,7 +127,7 @@ Use `make browser-setup-imports` if you also want model recommendations and down
 
 Use one file up to **1 MiB (1,048,576 bytes)** with up to **1,000 data rows**. Each row needs a unique order ID, currency `MXN`, and a sale amount. Use a decimal point and up to two decimal digits.
 
-- **CSV** with UTF-8 text and commas. Put three headings on the first row. The headings `order_id`, `currency`, and `amount` work in any order. The Spanish sample shows another accepted set. [CSV with Spanish headings](examples/sales-mapped.fixture.csv)
+- **CSV** with UTF-8 text and commas. Put `order_id`, `currency`, and `amount` on the first row. These headings work in any order.
 - **XLSX** with one visible sheet named `Sales`. Put `order_id`, `currency`, and `amount` in columns A through C starting in the first row. Enter order IDs and currency as text, use values and General formatting for amounts, and keep rows and columns visible and unmerged.
 
 ## Keep your work

@@ -123,7 +123,7 @@ An internal alpha proves a complete synthetic vertical slice. Consumer M3 expose
 The release review checks:
 
 - All in-scope critical scenarios and coverage gates pass, with actual reports and denominators.
-- Each advertised per-agent model profile passes its role evaluation on the claimed hardware tier/mode, and every offered composed workflow passes end-to-end evaluation. Serial switching, optional multiple residency, fairness and aggregate peak accounting are tested.
+- Each advertised per-agent model profile passes its English role evaluation on the claimed hardware tier and mode. Every offered composed workflow passes English end-to-end evaluation. Serial switching, optional multiple residency, fairness and aggregate peak accounting are tested.
 - Arithmetic and output provenance are verified independently of model prose.
 - The required thin launcher and complete first-run path are usable by non-developers on clean supported systems.
 - Strict-offline execution blocks off-device egress while permitted local communication works; browser security and effective worker restrictions are demonstrated.

@@ -3,7 +3,6 @@
 from contextlib import nullcontext
 from copy import deepcopy
 from hashlib import sha256
-from itertools import product
 import json
 import os
 from pathlib import Path
@@ -162,9 +161,9 @@ class SalesMappingMatrixTests(unittest.TestCase):
         directory = TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.paths = []
-        for profile, language in product(CpuCandidate, mapping.MappingLanguage):
-            path = Path(directory.name, f"{profile} {language}.json")
-            report, _ = example(profile, language, mapping.MAX_HELD_OUT_PASSES)
+        for profile in CpuCandidate:
+            path = Path(directory.name, f"{profile} en.json")
+            report, _ = example(profile, mapping.MappingLanguage.ENGLISH, mapping.MAX_HELD_OUT_PASSES)
             path.write_bytes(encode(report))
             self.paths.append(path)
 
@@ -174,7 +173,7 @@ class SalesMappingMatrixTests(unittest.TestCase):
             cwd=ROOT, capture_output=True, check=False, timeout=10,
         )
 
-    def test_cli_audits_every_pair_in_canonical_order_and_preserves_guesses(self) -> None:
+    def test_cli_audits_english_candidates_in_canonical_order_and_preserves_guesses(self) -> None:
         result = self.run_matrix(self.paths[::-1])
         self.assertEqual(result.returncode, 0, result.stderr.decode())
         matrix = json.loads(result.stdout)
@@ -185,29 +184,29 @@ class SalesMappingMatrixTests(unittest.TestCase):
         benchmarks = matrix["benchmarks"]
         self.assertEqual(
             [(item["cpu_candidate"], item["language"]) for item in benchmarks],
-            list(product(CpuCandidate, mapping.MappingLanguage)),
+            [(candidate, mapping.MappingLanguage.ENGLISH) for candidate in CpuCandidate],
         )
         for benchmark, path in zip(benchmarks, self.paths, strict=True):
             self.assertEqual(benchmark["report_sha256"], sha256(path.read_bytes()).hexdigest())
             self.assertEqual(benchmark["qualification"], "candidate")
             self.assertEqual([len(run["guessed_on_abstention"]) for run in benchmark["held_out"]], [1, 0, 0])
 
-    def test_incomplete_matrix_identifies_missing_pairs_short_runs_and_missing_pins(self) -> None:
+    def test_incomplete_matrix_identifies_missing_candidates_short_runs_and_missing_pins(self) -> None:
         missing = self.run_matrix(self.paths[:-1])
         self.assertEqual(missing.returncode, 1, missing.stderr.decode())
         matrix = json.loads(missing.stdout)
-        identity = {"cpu_candidate": CpuCandidate.REFERENCE, "language": mapping.MappingLanguage.SPANISH}
+        identity = {"cpu_candidate": CpuCandidate.REFERENCE, "language": mapping.MappingLanguage.ENGLISH}
         self.assertEqual(matrix["status"], "incomplete")
         self.assertEqual(matrix["missing_benchmarks"], [identity])
 
-        report, _ = example()
+        report, _ = example(language=mapping.MappingLanguage.ENGLISH)
         self.paths[-1].write_bytes(encode(report))
         short = audit_matrix(self.paths)
         self.assertEqual(short["status"], "incomplete")
         self.assertEqual(short["missing_benchmarks"], [])
         self.assertEqual(short["short_benchmarks"], [identity])
 
-        report, _ = example(passes=3)
+        report, _ = example(language=mapping.MappingLanguage.ENGLISH, passes=3)
         del report["evaluation"]["prompt_grammar_sha256"]
         self.paths[-1].write_bytes(encode(report))
         incomplete = audit_matrix(self.paths)
@@ -218,7 +217,7 @@ class SalesMappingMatrixTests(unittest.TestCase):
     def test_refuses_duplicate_overlong_and_invalid_matrix_inputs(self) -> None:
         for paths, error in (
             ([self.paths[0]] * 2, "duplicate benchmark"),
-            (self.paths + [self.paths[0]], "expected at most 4 benchmark files"),
+            (self.paths + [self.paths[0]], "expected at most 2 benchmark files"),
             ([self.paths[0].with_suffix(".missing")], "No such file"),
         ):
             with self.subTest(error=error):
@@ -232,6 +231,14 @@ class SalesMappingMatrixTests(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
         self.assertEqual(result.stdout, b"")
         self.assertIn(f"{self.paths[0]}: benchmark report exceeds 128 KiB", result.stderr.decode())
+
+    def test_english_matrix_rejects_a_report_for_another_language(self) -> None:
+        spanish, _ = example(language=mapping.MappingLanguage.SPANISH, passes=3)
+        self.paths[-1].write_bytes(encode(spanish))
+        result = self.run_matrix(self.paths)
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(result.stdout, b"")
+        self.assertIn(b"the release matrix requires an English benchmark", result.stderr)
 
     @unittest.skipUnless(hasattr(os, "mkfifo"), "requires named pipes")
     def test_matrix_refuses_a_named_pipe_without_waiting_for_a_writer(self) -> None:

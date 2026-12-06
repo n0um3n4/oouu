@@ -13,6 +13,9 @@ Primary personas:
 
 General-public accessibility is a product requirement. Docker is the proposed packaging route, not a claim that every consumer already has Docker or can operate a terminal. Guided installation/preflight and a local web interface are required before a consumer release.
 
+Version 1.0 serves English-speaking users. The app, bundled workflow examples,
+user guide, and role and workflow qualification use English.
+
 ## 2. Scope and boundaries
 
 | Stage | Included | Deferred |

@@ -4,7 +4,6 @@ import argparse
 from collections.abc import Sequence
 from enum import StrEnum
 from hashlib import sha256
-from itertools import product
 import json
 import os
 from pathlib import Path
@@ -203,11 +202,10 @@ def audit_benchmark(data: bytes) -> BenchmarkAudit:
 
 
 def audit_matrix(paths: Sequence[Path]) -> MatrixAudit:
-    expected = tuple(product(CpuCandidate, MappingLanguage))
-    if len(paths) > len(expected):
-        raise ValueError(f"expected at most {len(expected)} benchmark files")
+    if len(paths) > len(CpuCandidate):
+        raise ValueError(f"expected at most {len(CpuCandidate)} benchmark files")
 
-    reports: dict[tuple[CpuCandidate, MappingLanguage], BenchmarkAudit] = {}
+    reports: dict[CpuCandidate, BenchmarkAudit] = {}
     for path in paths:
         # Open before checking the descriptor, and avoid blocking on named pipes.
         with open(
@@ -222,17 +220,18 @@ def audit_matrix(paths: Sequence[Path]) -> MatrixAudit:
         candidate = audit["cpu_candidate"]
         if not isinstance(candidate, CpuCandidate):
             raise ValueError(f"{path}: the catalog matrix requires a download candidate")
-        key = candidate, audit["language"]
-        if key in reports:
-            raise ValueError(f"duplicate benchmark for {key[0]} ({key[1]})")
-        reports[key] = audit
+        if audit["language"] is not MappingLanguage.ENGLISH:
+            raise ValueError(f"{path}: the release matrix requires an English benchmark")
+        if candidate in reports:
+            raise ValueError(f"duplicate benchmark for {candidate} ({MappingLanguage.ENGLISH})")
+        reports[candidate] = audit
 
     missing: list[BenchmarkIdentity] = []
     short: list[BenchmarkIdentity] = []
     benchmarks: list[BenchmarkAudit] = []
-    for candidate, language in expected:
-        identity: BenchmarkIdentity = {"cpu_candidate": candidate, "language": language}
-        evidence = reports.get((candidate, language))
+    for candidate in CpuCandidate:
+        identity: BenchmarkIdentity = {"cpu_candidate": candidate, "language": MappingLanguage.ENGLISH}
+        evidence = reports.get(candidate)
         if evidence is None:
             missing.append(identity)
         else:
@@ -254,7 +253,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--matrix", type=Path, nargs="+", metavar="REPORT",
-        help="check the candidate and language matrix from saved files (default: one report from stdin)",
+        help="check the English release matrix from saved files (default: one report from stdin)",
     )
     args = parser.parse_args()
     try:

@@ -5,7 +5,7 @@ use serde::Serialize;
 use crate::hardware::{HardwareObservations, VisibleCgroupMemory};
 use crate::model_candidate::ModelCandidate;
 
-// The highest observed child RSS per profile in the bilingual matrix. Add
+// The highest observed child RSS per profile across recorded evaluations. Add
 // headroom for evaluation overhead. These are estimates, not admission limits.
 const EVALUATION_HEADROOM_BYTES: u64 = 512 * 1024 * 1024;
 const SMALL_WORKING_BYTES: u64 = 622_116 * 1024 + EVALUATION_HEADROOM_BYTES;
@@ -67,7 +67,7 @@ pub fn recommend_cpu_evaluation<'a>(
         }
     };
 
-    // The reference candidate had the higher held-out score in both languages.
+    // The reference candidate had the higher English held-out score.
     let mut reason = InsufficientMemory;
     for (index, estimated_memory_bytes) in [(1, REFERENCE_WORKING_BYTES), (0, SMALL_WORKING_BYTES)]
     {
